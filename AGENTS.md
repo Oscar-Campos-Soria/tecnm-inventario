@@ -47,6 +47,18 @@ movimientos, incidentes, mantenimiento, baja formal, auditoría). Idioma de trab
     (`password_hash`, tokens, claves de licencia).
 17. **Build y test siempre con `backend/TecnmInventario.slnx`.**
 
+## Seguridad del repositorio
+18. **Nunca commitear secretos, archivos `.env`, rutas absolutas ni datos personales.**
+    - Los secretos van por user-secrets (desarrollo) o variables de entorno (CI/producción);
+      jamás en `appsettings*.json`, código, tests, documentación ni scripts.
+    - La configuración de almacenamiento usa rutas relativas al ContentRoot (nunca `/home/<usuario>/...`).
+    - Los datos de prueba deben ser ficticios (`@test.local`, `@example.com`); nada de correos,
+      nombres, RFC/CURP o datos institucionales reales.
+    - gitleaks corre en el hook `pre-commit` (`.githooks/pre-commit`, activarlo con
+      `git config core.hooksPath .githooks`) y en CI (`.github/workflows/security.yml`).
+      Si gitleaks local no está instalado, el CI es el control que bloquea.
+    - Antes de publicar cambios: `git ls-files` no debe contener `.env` ni rutas absolutas.
+
 ## Máquina de estados del activo
 DISPONIBLE, ASIGNADO, EN_MANTENIMIENTO, CON_FALLA, DADO_DE_BAJA (terminal).
 - Mover: solo DISPONIBLE o ASIGNADO. Asignar: solo DISPONIBLE y sin asignación activa.

@@ -33,16 +33,36 @@ backend/storage/documents/*
 !backend/storage/documents/.gitkeep
 
 # ==========================================
-# Logs
+# Respaldos, volcados y material criptográfico local
+# ==========================================
+*.bak
+*.dump
+*.sqlite
+*.sqlite3
+*.pfx
+*.pem
+*.key
+*.p12
+
+# ==========================================
+# Logs y resultados de pruebas/cobertura
 # ==========================================
 *.log
 logs/
+coverage/
+TestResults/
+*.trx
+*.coverage
 
 # ==========================================
 # IDE / Editores
 # ==========================================
 .vscode/
 .idea/
+.vs/
+.opencode/
+.obsidian/
+.microsoft/
 *.swp
 *.swo
 

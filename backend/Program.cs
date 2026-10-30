@@ -44,16 +44,26 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 
 builder.Services.Configure<FileStorageOptions>(builder.Configuration.GetSection(FileStorageOptions.SectionName));
+// Storage:LocalPath puede ser relativa (recomendado): se resuelve contra el
+// ContentRoot de la API para no depender de rutas absolutas de la máquina.
+builder.Services.PostConfigure<FileStorageOptions>(options =>
+    options.LocalPath = StoragePathResolver.Resolve(
+        options.LocalPath, builder.Environment.ContentRootPath));
 builder.Services.AddSingleton<IFileStorageService, LocalDiskFileStorageService>();
 
-var jwtSecret = builder.Configuration["Jwt:Secret"]
-    ?? throw new InvalidOperationException("Falta configurar Jwt:Secret en user-secrets.");
+var jwtSecret = builder.Configuration["Jwt:Secret"] ?? string.Empty;
 var jwtIssuer = builder.Configuration["Jwt:Issuer"]
     ?? throw new InvalidOperationException("Falta configurar Jwt:Issuer en user-secrets.");
 var jwtAudience = builder.Configuration["Jwt:Audience"]
     ?? throw new InvalidOperationException("Falta configurar Jwt:Audience en user-secrets.");
 
 var authOptions = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>() ?? new AuthOptions();
+
+// Falla al arrancar (no en la primera petición) si la configuración de
+// seguridad es insegura: secreto JWT débil o de ejemplo, o cookies sin Secure
+// fuera de Development.
+SecurityStartupValidator.Validate(jwtSecret, builder.Environment.IsDevelopment(), authOptions.CookieSecure);
+
 var externalCookiePolicy = authOptions.CookieSecure ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
 
 var authentication = builder.Services
