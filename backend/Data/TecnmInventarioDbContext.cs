@@ -2159,6 +2159,7 @@ public partial class TecnmInventarioDbContext : DbContext
             entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
             entity.Property(e => e.Version)
                 .HasDefaultValue(1)
+                .IsConcurrencyToken()
                 .HasColumnName("version");
 
             entity.HasMany(d => d.Permissions).WithMany(p => p.Roles)

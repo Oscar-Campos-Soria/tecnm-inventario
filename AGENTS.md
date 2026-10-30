@@ -87,3 +87,6 @@ evidencia SQL, y "Hecho / Pendiente / Riesgos".
 - Incidentes (frontend): USUARIO_GENERAL tiene `incidents.create` pero no `incidents.view`; la UI le oculta el menú y la lista del módulo (puede reportar desde la ficha del activo). Pendiente: "Mis incidentes" (sus propios reportes) para ese rol.
 - Selector de activo en "Reportar incidente" limitado a 100 resultados (`GET /api/assets` no tiene búsqueda ni filtros); depende de la búsqueda avanzada de activos.
 - GET /api/users devuelve como máximo 50 resultados (GetUsersHandler.cs:30) y no filtra por rol; el selector de técnicos filtra ADMIN/TECNICO en el cliente. Pendiente: parámetro de rol en el backend al completar Users.
+- PUT /api/roles/{roleId}/permissions exige `ExpectedVersion` (> 0) y devuelve la `Version` nueva, pero `GET /api/roles`
+  (GetRolesResponse) no expone `Version`: un cliente real no puede obtener la versión actual de un rol existente.
+  Pendiente: añadir `Version` a `GetRolesResponse` al implementar el módulo Roles del frontend (hoy solo planificado).
