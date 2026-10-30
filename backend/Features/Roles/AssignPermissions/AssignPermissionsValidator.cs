@@ -18,6 +18,9 @@ public class AssignPermissionsValidator : AbstractValidator<AssignPermissionsCom
         RuleFor(x => x.RoleId)
             .MustAsync(RoleExists).WithMessage("El rol especificado no existe.");
 
+        RuleFor(x => x.ExpectedVersion)
+            .GreaterThan(0).WithMessage("La versión esperada del rol es obligatoria.");
+
         RuleFor(x => x.PermissionCodes)
             .MustAsync(AllPermissionCodesExist)
             .WithMessage("Uno o más códigos de permiso no existen o están inactivos.");
