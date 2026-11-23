@@ -6,6 +6,8 @@ export interface Role {
   name: string
   description: string | null
   permissions: string[]
+  // Versión del rol para la concurrencia optimista: va como expectedVersion al guardar permisos.
+  version: number
 }
 
 export interface Permission {

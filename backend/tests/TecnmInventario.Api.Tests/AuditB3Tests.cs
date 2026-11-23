@@ -7,6 +7,7 @@ using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Features.Auth.Register;
 using TecnmInventario.Api.Features.Roles.AssignPermissions;
 using TecnmInventario.Api.Features.Roles.CreateRole;
+using TecnmInventario.Api.Features.Roles.GetRoles;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -346,5 +347,48 @@ public class AuditB3Tests
         Assert.Empty(rolePermissions.InvalidatedCodes);
         Assert.Equal(1, factory.Scope!.CommitCount);
         Assert.Equal(1, factory.Scope.RollbackCount);
+    }
+
+    [Fact]
+    public async Task GetRoles_expone_la_Version_actual_del_rol()
+    {
+        var (context, _) = CreateAssignHarness(null, new[] { "assets.view" }, roleVersion: 4);
+        using var __ = context;
+
+        var roles = await new GetRolesHandler(context).Handle(new GetRolesQuery(), CancellationToken.None);
+
+        var role = Assert.Single(roles);
+        Assert.Equal(4, role.Version);
+    }
+
+    [Fact]
+    public async Task AssignPermissions_con_la_version_de_GetRoles_ya_superada_da_conflicto_409()
+    {
+        // Flujo de la pantalla de Roles: el cliente lee la versión con GET /api/roles,
+        // otro administrador guarda antes (la versión sube) y el PUT con la versión
+        // leída falla con DbUpdateConcurrencyException, que el middleware traduce a 409.
+        var counter = new SaveChangesCounter();
+        var (context, role) = CreateAssignHarness(
+            counter, new[] { "assets.view" }, new[] { "assets.view", "assets.create" }, roleVersion: 1);
+        using var __ = context;
+
+        var leida = Assert.Single(
+            await new GetRolesHandler(context).Handle(new GetRolesQuery(), CancellationToken.None)).Version;
+        role.Version = leida + 1; // otro administrador guardó primero
+        context.SaveChanges();
+        counter.Reset();
+
+        var audit = new RecordingAuditLogService();
+        var rolePermissions = new RecordingRolePermissionService();
+        var hooks = new TransactionHooks(NullLogger<TransactionHooks>.Instance);
+        var handler = CreateAssignHandler(context, rolePermissions, audit, hooks);
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => handler.Handle(
+            new AssignPermissionsCommand(role.RoleId, leida, new[] { "assets.view", "assets.create" }),
+            CancellationToken.None).AsTask());
+
+        Assert.Equal(0, counter.Count);
+        Assert.Empty(audit.Entries);
+        Assert.Empty(rolePermissions.InvalidatedCodes);
     }
 }

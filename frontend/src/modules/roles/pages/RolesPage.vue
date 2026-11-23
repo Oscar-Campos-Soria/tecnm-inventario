@@ -90,11 +90,15 @@ async function save() {
   error.value = ''
   try {
     const id = selected.value.roleId
-    await rolesApi.assign(id, [...checked.value])
+    await rolesApi.assign(id, selected.value.version, [...checked.value])
     await load(id)
     notice.value = 'Permisos guardados. Quien tenga este rol los verá al renovar su sesión.'
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : 'No se pudieron guardar los permisos.'
+    if (err instanceof ApiError && err.status === 409) {
+      error.value = 'Otro administrador modificó este rol mientras lo editabas. Recarga la página para ver los permisos actuales antes de guardar.'
+    } else {
+      error.value = err instanceof ApiError ? err.message : 'No se pudieron guardar los permisos.'
+    }
   } finally {
     saving.value = false
   }
