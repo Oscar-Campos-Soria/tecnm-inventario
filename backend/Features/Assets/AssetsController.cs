@@ -15,6 +15,9 @@ using TecnmInventario.Api.Features.Assets.Assignments.EndAssetAssignment;
 using TecnmInventario.Api.Features.Procurement.Warranties.GetWarrantiesByAsset;
 using TecnmInventario.Api.Features.Incidents.GetIncidents;
 
+using TecnmInventario.Api.Features.Assets.GetAssetLabels;
+using TecnmInventario.Api.Features.Assets.GetMyAssets;
+
 namespace TecnmInventario.Api.Features.Assets;
 
 [ApiController]
@@ -28,15 +31,36 @@ public class AssetsController : ControllerBase
         _mediator = mediator;
     }
 
+    // Equipos asignados al usuario que pregunta. Sin assets.view: cada quien ve solo lo suyo.
+    [HttpGet("mine")]
+    [Authorize]
+    public async Task<ActionResult<IReadOnlyList<MyAssetResponse>>> GetMyAssets(CancellationToken cancellationToken)
+        => Ok(await _mediator.Send(new GetMyAssetsQuery(), cancellationToken));
+
+    public sealed record AssetFilters(
+        string? Search, string? Status, long? AssetTypeId, long? LocationId, bool IncludeDisposed = false);
+
     [HttpGet]
     [Authorize(Policy = "assets.view")]
     public async Task<ActionResult<PagedResult<GetAssetsResponse>>> GetAssets(
         [FromQuery] PagedRequest pagination,
+        [FromQuery] AssetFilters filters,
         CancellationToken cancellationToken)
     {
-        var query = new GetAssetsQuery(pagination.PageNumber, pagination.PageSize);
+        var query = new GetAssetsQuery(
+            pagination.PageNumber, pagination.PageSize,
+            filters.Search, filters.Status, filters.AssetTypeId, filters.LocationId, filters.IncludeDisposed);
         var result = await _mediator.Send(query, cancellationToken);
         return Ok(result);
+    }
+
+    // Etiquetas con QR en hoja carta: ?ids=1&ids=2 (máximo 90).
+    [HttpGet("labels.pdf")]
+    [Authorize(Policy = "assets.view")]
+    public async Task<IActionResult> GetLabels([FromQuery] long[] ids, CancellationToken cancellationToken)
+    {
+        var file = await _mediator.Send(new GetAssetLabelsQuery(ids), cancellationToken);
+        return File(file.Content, file.ContentType, file.FileName);
     }
 
     [HttpGet("{assetId:long}")]

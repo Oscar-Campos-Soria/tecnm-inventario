@@ -54,4 +54,21 @@ public static class DbFieldLengths
     {
         public const int WarrantyNumber = 100;
     }
+
+    public static class Software
+    {
+        public const int Name = 150;
+        public const int Vendor = 150;
+    }
+
+    public static class AssetSoftware
+    {
+        public const int VersionInstalled = 60;
+    }
+
+    public static class Components
+    {
+        public const int Description = 250;
+        public const int SerialNumber = 150;
+    }
 }

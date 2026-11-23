@@ -32,6 +32,9 @@ pnpm-debug.log*
 backend/storage/documents/*
 !backend/storage/documents/.gitkeep
 
+# Modelo de IA local (~1.9 GB): lo descarga `tecnm ia instalar`
+database/models/
+
 # ==========================================
 # Respaldos, volcados y material criptográfico local
 # ==========================================
@@ -96,3 +99,14 @@ Thumbs.db
 /.zcode/
 /skills/
 /skills-lock.json
+
+# MemPalace per-project files (issue #185)
+mempalace.yaml
+entities.json
+
+# graphify (grafo de conocimiento local; herramienta de agente, no se versiona)
+graphify-out/
+
+# Certificados del despliegue (los genera el CLI tecnm)
+database/certs/
+database/backups/

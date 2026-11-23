@@ -1,9 +1,23 @@
 import { http } from '../../shared/api/http'
 import type {
   AssetAssignment,
+  AssetComponentItem,
+  AssetSoftwareItem,
+  SoftwareOption,
+  AssetDisposalInfo,
+  AuditLogItem,
+  CreateWarrantyInput,
+  SupplierOption,
+  WarrantyItem,
+  AssetFilters,
+  AssetIncidentOption,
+  CreateDisposalInput,
+  CreateMaintenanceInput,
+  MaintenanceItem,
   AssetDetail,
   AssetMovement,
   AssetSummary,
+  MyAsset,
   CatalogItem,
   CreateAssignmentInput,
   CreateMovementInput,
@@ -13,7 +27,7 @@ import type {
   UserItem,
 } from './types'
 
-function buildQuery(params: Record<string, string | number | undefined>): string {
+function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) search.set(key, String(value))
@@ -23,9 +37,13 @@ function buildQuery(params: Record<string, string | number | undefined>): string
 }
 
 export const assetsApi = {
-  list(pageNumber = 1, pageSize = 20) {
+  // Equipos asignados al usuario actual (sin assets.view: cada quien ve solo lo suyo).
+  mine() {
+    return http.get<MyAsset[]>('/api/assets/mine')
+  },
+  list(pageNumber = 1, pageSize = 20, filters: AssetFilters = {}) {
     return http.get<PagedResult<AssetSummary>>(
-      `/api/assets${buildQuery({ pageNumber, pageSize })}`,
+      `/api/assets${buildQuery({ pageNumber, pageSize, ...filters })}`,
     )
   },
   getById(assetId: number) {
@@ -65,6 +83,80 @@ export const assetsApi = {
   },
   catalogs() {
     return http.get<GetCatalogsResponse>('/api/catalogs')
+  },
+  maintenance(assetId: number, pageNumber = 1) {
+    return http.get<PagedResult<MaintenanceItem>>(`/api/maintenance${buildQuery({ assetId, pageNumber, pageSize: 10 })}`)
+  },
+  addMaintenance(input: CreateMaintenanceInput) {
+    return http.post<{ maintenanceRecordId: number }>('/api/maintenance', input)
+  },
+  removeMaintenance(recordId: number, expectedVersion: number) {
+    return http.delete(`/api/maintenance/${recordId}?expectedVersion=${expectedVersion}`)
+  },
+  // Para ligar un correctivo a su incidente (requiere incidents.view).
+  incidents(assetId: number) {
+    return http
+      .get<PagedResult<AssetIncidentOption>>(`/api/assets/${assetId}/incidents${buildQuery({ pageSize: 50 })}`)
+      .then((page) => page.items)
+  },
+  // Baja formal: única vía a DADO_DE_BAJA (el cambio manual de estado no la acepta).
+  disposal(assetId: number) {
+    return http
+      .get<PagedResult<AssetDisposalInfo>>(`/api/disposals${buildQuery({ assetId, pageSize: 1 })}`)
+      .then((page) => page.items[0] ?? null)
+  },
+  dispose(expectedVersion: number, input: CreateDisposalInput) {
+    return http.post<{ assetDisposalId: number }>(`/api/disposals?expectedVersion=${expectedVersion}`, input)
+  },
+  // Línea de tiempo (history.view, solo ADMIN).
+  timeline(assetId: number) {
+    return http.get<AuditLogItem[]>(`/api/history/assets/${assetId}`)
+  },
+  // Garantías (procurement.manage, solo ADMIN).
+  warranties(assetId: number) {
+    return http.get<WarrantyItem[]>(`/api/assets/${assetId}/warranties`)
+  },
+  addWarranty(input: CreateWarrantyInput) {
+    return http.post<{ warrantyId: number }>('/api/warranties', input)
+  },
+  removeWarranty(warrantyId: number, expectedVersion: number) {
+    return http.delete(`/api/warranties/${warrantyId}?expectedVersion=${expectedVersion}`)
+  },
+  suppliers() {
+    return http.get<PagedResult<SupplierOption>>('/api/suppliers?pageSize=100').then((page) => page.items)
+  },
+  // Componentes internos (components.manage: ADMIN y TECNICO).
+  components(assetId: number, includeRemoved: boolean) {
+    return http.get<AssetComponentItem[]>(`/api/assets/${assetId}/components${buildQuery({ includeRemoved })}`)
+  },
+  addComponent(assetId: number, input: { componentTypeId: number; description: string | null; serialNumber: string | null; installedAt: string | null }) {
+    return http.post<{ assetComponentId: number }>(`/api/assets/${assetId}/components`, input)
+  },
+  replaceComponent(assetId: number, c: AssetComponentItem, input: { description: string | null; serialNumber: string | null; replacedAt: string | null }) {
+    return http.post(`/api/assets/${assetId}/components/${c.assetComponentId}/replace?expectedVersion=${c.version}`, input)
+  },
+  removeComponent(assetId: number, c: AssetComponentItem) {
+    return http.post(`/api/assets/${assetId}/components/${c.assetComponentId}/remove?expectedVersion=${c.version}`, {})
+  },
+  deleteComponent(assetId: number, c: AssetComponentItem) {
+    return http.delete(`/api/assets/${assetId}/components/${c.assetComponentId}?expectedVersion=${c.version}`)
+  },
+  // Software instalado (software.manage: ADMIN y TECNICO).
+  software(assetId: number, includeHistory: boolean) {
+    return http.get<AssetSoftwareItem[]>(`/api/assets/${assetId}/software${buildQuery({ includeHistory })}`)
+  },
+  // shortcut: trae hasta 100 programas (tope de PagedRequest); con más, cambiar a buscador.
+  softwareCatalog() {
+    return http.get<PagedResult<SoftwareOption>>('/api/software?pageSize=100').then((page) => page.items)
+  },
+  installSoftware(assetId: number, input: { softwareId: number; versionInstalled: string | null; installedAt: string | null }) {
+    return http.post<{ assetSoftwareId: number }>(`/api/assets/${assetId}/software`, input)
+  },
+  uninstallSoftware(assetId: number, item: AssetSoftwareItem) {
+    return http.post<{ hasActiveLicense: boolean }>(
+      `/api/assets/${assetId}/software/${item.assetSoftwareId}/uninstall?expectedVersion=${item.version}`,
+      {},
+    )
   },
 }
 
