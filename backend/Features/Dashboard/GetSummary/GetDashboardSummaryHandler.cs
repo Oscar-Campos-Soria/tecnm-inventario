@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Maintenance.GetUpcomingMaintenance;
+using TecnmInventario.Api.Features.Maintenance.GetMaintenanceSchedule;
 
 namespace TecnmInventario.Api.Features.Dashboard.GetSummary;
 
@@ -21,11 +21,16 @@ public sealed class GetDashboardSummaryHandler
 
     private readonly TecnmInventarioDbContext _context;
     private readonly IMemoryCache _cache;
+    private readonly TimeProvider _timeProvider;
+    private readonly IConfiguration _configuration;
 
-    public GetDashboardSummaryHandler(TecnmInventarioDbContext context, IMemoryCache cache)
+    public GetDashboardSummaryHandler(
+        TecnmInventarioDbContext context, IMemoryCache cache, TimeProvider timeProvider, IConfiguration configuration)
     {
         _context = context;
         _cache = cache;
+        _timeProvider = timeProvider;
+        _configuration = configuration;
     }
 
     public async ValueTask<GetDashboardSummaryResponse> Handle(
@@ -77,11 +82,15 @@ public sealed class GetDashboardSummaryHandler
                 p.Incidents.Count(i => !closed.Contains(i.IncidentStatus.Code))))
             .ToListAsync(ct);
 
-        // Misma regla que el calendario de /maintenance (preventivo más reciente por activo).
-        var upcoming = await new GetUpcomingMaintenanceHandler(_context)
-            .Handle(new GetUpcomingMaintenanceQuery(WindowDays), ct);
-        var now = DateTime.UtcNow;
-        var overdue = upcoming.Count(m => m.NextMaintenanceAt < now);
+        // Misma regla que el calendario de /maintenance (GET /api/maintenance/schedule):
+        // vencidos = PROGRAMADO con fecha pasada + preventivo completado cuya próxima
+        // fecha ya pasó sin nada programado; por vencer = el resto dentro de la ventana.
+        var schedule = await new GetMaintenanceScheduleHandler(_context, _timeProvider, _configuration)
+            .Handle(new GetMaintenanceScheduleQuery(WindowDays), ct);
+        var now = schedule.GeneratedAt;
+        var dueOverdue = schedule.DueWithoutSchedule.Count(m => m.NextMaintenanceAt < now);
+        var overdue = schedule.Counts.Overdue + dueOverdue;
+        var dueSoon = schedule.Counts.Upcoming + schedule.Counts.DueWithoutSchedule - dueOverdue;
 
         var today = DateOnly.FromDateTime(now);
         var limit = today.AddDays(WindowDays);
@@ -95,7 +104,7 @@ public sealed class GetDashboardSummaryHandler
             AssetsByType: byType.OrderByDescending(t => t.Count).ThenBy(t => t.Name).ToList(),
             OpenIncidentsByPriority: incidents,
             PreventiveOverdue: overdue,
-            PreventiveDueSoon: upcoming.Count - overdue,
+            PreventiveDueSoon: dueSoon,
             AssetsByLocation: byLocation,
             LicensesExpired: licensesExpired,
             LicensesExpiringSoon: licensesSoon,

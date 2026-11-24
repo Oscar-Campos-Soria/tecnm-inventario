@@ -7,6 +7,6 @@ public class DeleteMaintenanceValidator : AbstractValidator<DeleteMaintenanceCom
     public DeleteMaintenanceValidator()
     {
         RuleFor(x => x.ExpectedVersion)
-            .GreaterThan(0).WithMessage("Debe indicar la versión del registro que está viendo (expectedVersion).");
+            .GreaterThan(0).WithMessage("Debe indicar la versión del mantenimiento que está viendo (expectedVersion).");
     }
 }

@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Middleware;
@@ -18,8 +17,6 @@ using TecnmInventario.Api.Features.Documents;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Deletion;
 using TecnmInventario.Api.Features.Auth.Shared;
-using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.RateLimiting;
 
 // QuestPDF Community: gratis para instituciones públicas/educativas y organizaciones con
 // ingresos menores a 1 M USD (https://www.questpdf.com/license/). El TecNM califica.
@@ -44,6 +41,7 @@ builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptio
 builder.Services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
 
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.SectionName));
+builder.Services.Configure<SessionValidationOptions>(builder.Configuration.GetSection(SessionValidationOptions.SectionName));
 builder.Services.AddScoped<IAuthCookieWriter, AuthCookieWriter>();
 builder.Services.AddScoped<IAuthSessionIssuer, AuthSessionIssuer>();
 
@@ -69,7 +67,8 @@ var authOptions = builder.Configuration.GetSection(AuthOptions.SectionName).Get<
 // Falla al arrancar (no en la primera petición) si la configuración de
 // seguridad es insegura: secreto JWT débil o de ejemplo, o cookies sin Secure
 // fuera de Development.
-SecurityStartupValidator.Validate(jwtSecret, builder.Environment.IsDevelopment(), authOptions.CookieSecure);
+SecurityStartupValidator.Validate(jwtSecret, builder.Environment.IsDevelopment(), authOptions.CookieSecure, authOptions);
+SecurityStartupValidator.ValidateAllowedHosts(builder.Environment.IsDevelopment(), builder.Configuration["AllowedHosts"]);
 
 var externalCookiePolicy = authOptions.CookieSecure ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
 
@@ -90,7 +89,9 @@ var authentication = builder.Services
                     context.Token = token;
                 }
                 return Task.CompletedTask;
-            }
+            },
+            // S4: el token vale solo si el usuario sigue activo y con el mismo rol.
+            OnTokenValidated = SessionPrincipalValidator.ValidateAsync
         };
         options.TokenValidationParameters = new TokenValidationParameters
         {
@@ -173,7 +174,6 @@ builder.Services.AddScoped<IDocumentAccessAuthorizer, DocumentAccessAuthorizer>(
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<ISoftDeleteAuditor, SoftDeleteAuditor>();
 builder.Services.AddScoped<TecnmInventario.Api.Features.Assets.Shared.IAssetStatusChanger, TecnmInventario.Api.Features.Assets.Shared.AssetStatusChanger>();
-builder.Services.AddScoped<TecnmInventario.Api.Features.Incidents.Shared.IncidentResolver>();
 builder.Services.AddScoped<TecnmInventario.Api.Features.BulkImport.Shared.AssetImportChecker>();
 // Asistente IA local (servicio "ia"): conversión de archivos para la carga masiva.
 builder.Services.Configure<TecnmInventario.Api.Common.Ai.AiOptions>(
@@ -213,49 +213,6 @@ if (corsOrigins.Length > 0)
         .WithExposedHeaders("Content-Disposition")));
 }
 
-// Detrás de nginx: la IP real llega en X-Forwarded-For. Solo se cree a los proxies de
-// las redes configuradas (la red de Docker); sin configurar, se usa la IP de conexión.
-var trustedProxyNetworks = builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [];
-builder.Services.Configure<ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.ForwardLimit = 1;
-    options.KnownProxies.Clear();
-    options.KnownIPNetworks.Clear();
-    foreach (var network in trustedProxyNetworks)
-        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
-});
-
-// Freno a la fuerza bruta en el login (rate limiter integrado de ASP.NET, sin librerías).
-// shortcut: se limita por IP (la real si ForwardedHeaders:KnownNetworks está configurado);
-// en una red con NAT compartida habría que sumar un límite por usuario.
-builder.Services.AddRateLimiter(options =>
-{
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy(AuthRateLimits.LoginPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
-        _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = AuthRateLimits.LoginAttemptsPerMinute,
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0
-        }));
-    options.OnRejected = async (context, ct) =>
-    {
-        context.HttpContext.Response.Headers.RetryAfter = "60";
-        await context.HttpContext.Response.WriteAsJsonAsync(new
-        {
-            title = "Demasiados intentos",
-            status = StatusCodes.Status429TooManyRequests,
-            detail = "Demasiados intentos de inicio de sesión. Espera un minuto e intenta de nuevo."
-        }, ct);
-    };
-});
-
-
-
-
-
 builder.Services.AddAuthorization(options =>
 {
     options.FallbackPolicy = new AuthorizationPolicyBuilder()
@@ -263,18 +220,24 @@ builder.Services.AddAuthorization(options =>
         .Build();
 });
 
+// IP real detrás del proxy + límites de intentos por IP y por cuenta.
+builder.Services.AddPerimeterSecurity(builder.Configuration);
+
 var app = builder.Build();
 
-if (trustedProxyNetworks.Length > 0)
-{
-    app.UseForwardedHeaders();
-}
-
+// Primero: todo lo que sigue (límites por IP, created_ip, esquema HTTPS) debe
+// ver la IP y el esquema del cliente, no los del proxy.
+app.UseForwardedHeaders();
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+}
+else
+{
+    app.UseHsts();
 }
 
 app.UseHttpsRedirection();
@@ -282,10 +245,10 @@ if (corsOrigins.Length > 0)
 {
     app.UseCors();
 }
+app.UseRateLimiter();
 app.UseMiddleware<CsrfMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseRateLimiter();
 app.MapControllers();
 
 // Salud para el CLI y Docker: API arriba y BD alcanzable. Sin datos del inventario.
@@ -298,3 +261,6 @@ app.MapGet("/api/health", async (TecnmInventarioDbContext db, CancellationToken 
 }).AllowAnonymous();
 
 app.Run();
+
+// Expuesto para WebApplicationFactory<Program> en los tests de integración HTTP.
+public partial class Program { }

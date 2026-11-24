@@ -34,7 +34,12 @@ public sealed class GetTicketByIdHandler : IQueryHandler<GetTicketByIdQuery, Get
         var userId = _currentUser.UserId ?? throw new UnauthorizedAccessException();
         var isManager = await TicketAccess.IsManagerAsync(_rolePermissions, _currentUser, cancellationToken);
 
+        // Historial (regla 20): IgnoreQueryFilters para que un solicitante borrado
+        // lógicamente (FK requerida) no oculte el ticket. Quita el filtro de toda la
+        // consulta: técnico, activo, ubicación e incidente borrados se muestran como
+        // dato histórico. Ticket no tiene is_deleted.
         var ticket = await _context.Tickets.AsNoTracking()
+            .IgnoreQueryFilters(["SoftDelete"])
             .Where(t => t.TicketId == query.TicketId && (isManager || t.RequesterId == userId))
             .Select(t => new
             {
@@ -74,7 +79,10 @@ public sealed class GetTicketByIdHandler : IQueryHandler<GetTicketByIdQuery, Get
             ?? throw new KeyNotFoundException(TicketAccess.NotFoundMessage);
 
         // Las notas internas nunca salen del servidor hacia quien no atiende tickets.
+        // Un comentario de un autor borrado lógicamente sigue apareciendo (historial).
+        // TicketComment no tiene is_deleted; Author es su única navegación.
         var comments = await _context.TicketComments.AsNoTracking()
+            .IgnoreQueryFilters(["SoftDelete"])
             .Where(c => c.TicketId == ticket.TicketId && (isManager || !c.IsInternal))
             .OrderBy(c => c.CreatedAt)
             .ThenBy(c => c.TicketCommentId)

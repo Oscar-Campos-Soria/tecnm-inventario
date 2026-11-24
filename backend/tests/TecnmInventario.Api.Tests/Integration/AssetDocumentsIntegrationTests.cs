@@ -1,4 +1,5 @@
 using TecnmInventario.Api.Common.Domain;
+using TecnmInventario.Api.Features.Maintenance.Shared;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Features.Documents;
@@ -53,6 +54,8 @@ public sealed class AssetDocumentsIntegrationTests : PostgresTestBase
         var maintenance = new MaintenanceRecord
         {
             AssetId = asset.AssetId, MaintenanceTypeId = h.Context.MaintenanceTypes.First().MaintenanceTypeId,
+            // Flujo M.1: un mantenimiento realizado es COMPLETADO con inicio y cierre (CHECK).
+            Status = MaintenanceStatusCodes.Completado, StartedAt = now,
             PerformedAt = now, Description = "Limpieza", CreatedAt = now, UpdatedAt = now, Version = 1
         };
         var acquisition = new Acquisition { PurchaseOrder = "OC-77", CurrencyCode = "MXN", CreatedAt = now, UpdatedAt = now, Version = 1 };

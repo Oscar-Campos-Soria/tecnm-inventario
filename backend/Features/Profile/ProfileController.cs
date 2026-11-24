@@ -1,6 +1,7 @@
 using Mediator;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Features.Auth.Shared;
 using TecnmInventario.Api.Features.Profile.ChangePassword;
 using TecnmInventario.Api.Features.Profile.GetProfile;
@@ -28,7 +29,7 @@ public class ProfileController : ControllerBase
 
     // Mismo freno que el login: la contraseña actual no se puede adivinar desde aquí.
     [HttpPost("password")]
-    [EnableRateLimiting(AuthRateLimits.LoginPolicy)]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
     public async Task<ActionResult<ChangePasswordResponse>> ChangePassword(
         ChangePasswordCommand command, CancellationToken cancellationToken)
         => Ok(await _mediator.Send(command, cancellationToken));

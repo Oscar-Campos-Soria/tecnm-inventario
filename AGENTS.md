@@ -48,6 +48,11 @@ movimientos, incidentes, mantenimiento, baja formal, auditoría). Idioma de trab
 16. **Los snapshots de auditoría son proyecciones explícitas; nunca incluyen secretos**
     (`password_hash`, tokens, claves de licencia).
 17. **Build y test siempre con `backend/TecnmInventario.slnx`.**
+19. **Todo handler que cambie el estado de un activo en función de otras filas (incidentes, asignaciones)
+    debe abrir su transacción, tomar `AssetRowLock.LockAsync` sobre el activo PRIMERO, recargar el activo,
+    comparar `ExpectedVersion` con la versión fresca y solo entonces contar, decidir y mutar.
+    El activo es siempre el primer lock. Es una excepción deliberada a la regla 13: estos handlers
+    gestionan su propia transacción y no implementan `ITransactionalCommand`.**
 
 ## Seguridad del repositorio
 18. **Nunca commitear secretos, archivos `.env`, rutas absolutas ni datos personales.**
@@ -60,6 +65,25 @@ movimientos, incidentes, mantenimiento, baja formal, auditoría). Idioma de trab
       `git config core.hooksPath .githooks`) y en CI (`.github/workflows/security.yml`).
       Si gitleaks local no está instalado, el CI es el control que bloquea.
     - Antes de publicar cambios: `git ls-files` no debe contener `.env` ni rutas absolutas.
+20. **Borrado lógico (soft delete):**
+    - Nada se borra físicamente. `is_deleted` significa "registro creado por error" y es reversible. La baja de un equipo es el estado `DADO_DE_BAJA`, nunca `is_deleted`.
+    - Toda entidad con `IsDeleted` recibe por convención el filtro con nombre `"SoftDelete"` (`TecnmInventarioDbContext.Custom.cs`). Las únicas excepciones están en `SoftDeleteExemptCatalogs` (catálogos) y `SoftDeleteExemptSecurity` (`Role`), cada una justificada en el código. `SoftDeletePendingPhase` debe permanecer vacía.
+    - El historial siempre se ve: sus consultas usan `IgnoreQueryFilters(["SoftDelete"])` y, si la raíz tiene `is_deleted`, un `Where(!raiz.IsDeleted)` explícito. Única excepción deliberada (y comentada): comprobar la existencia de un activo para consultar su historial.
+    - Los listados operativos y los combos ocultan lo borrado; los validadores rechazan elegir un registro borrado.
+    - Toda FK requerida hacia un principal con filtro debe estar en la lista aprobada de `Guardian_RelacionesRequeridasHaciaPrincipalesConSoftDelete`. Añadir una exige revisar sus consultas: con filtro, el INNER JOIN oculta filas completas.
+    - Borrar algo referenciado por cualquier fila, en cualquier estado → `ReferenceInUseException` (409). Operar sobre algo cuyo activo está borrado → `BusinessRuleViolationException` (400). Ningún handler responde 404 ni 500 por una navegación filtrada.
+    - El código de seguridad (roles, permisos, sesiones) filtra `IsDeleted` de forma explícita además del filtro global.
+    - Deuda conocida: ventana de carrera entre la comprobación "en uso" y el borrado; la reactivación de bajas se diseñará con el módulo AssetDisposal.
+21. **Seguridad (Lote 5):**
+    - Login: `username` y `email` se guardan y comparan en minúsculas (`RegisterValidator.Normalize`). Con `@` se busca solo por correo, sin él solo por usuario: nunca un OR. Límite por IP (`auth-login`, `auth-refresh`) y por identificador (`LoginAttemptLimiter`); toda rama de rechazo paga un `BCrypt.Verify` (tiempo igualado). Configuración en `Security:RateLimiting`.
+    - Sesión: las cookies se escriben DESPUÉS de `SaveChanges`/`Commit` (`IAuthSessionIssuer.WriteCookies`). El CSRF solo se omite con `Bearer` y sin cookies de sesión. `OnTokenValidated` revalida estado, borrado y rol en cada petición (caché `Security:SessionValidation:CacheSeconds`, 30 s). Gracia de reúso del refresh: `Auth:RefreshReuseGraceSeconds` (5 s).
+    - Login externo: Entra solo con los dominios de `Auth:AllowedEmailDomains` (igualdad exacta) y con tenant fijo (nunca `common`, `organizations` ni `consumers`); Google exige `HostedDomain`. Si un correo tiene más de un candidato, no se vincula.
+    - Permisos: toda ruta usa `[Authorize(Policy = "<permiso>")]`, nunca `Roles = "..."`. Todo endpoint nuevo de escritura necesita su permiso (script idempotente, regla 7) y un test de 403. La caché de permisos por rol dura 5 min y solo se invalida desde `AssignPermissions`: un cambio por SQL exige reiniciar la API.
+    - Storage: la ruta se resuelve con raíz + separador y sin enlaces simbólicos (`LocalDiskFileStorageService.ResolveSafePath`). El tipo sale de los magic bytes (PDF, JPEG, PNG), nunca de la extensión ni del Content-Type. En disco el nombre es GUID + extensión detectada; el nombre del cliente se sanitiza (`DocumentFileNames`), también al descargar. Nada se borra físicamente (solo se compensa un Upload cuya transacción falló). Archivo ausente → 404; subida mayor que 5 MB + 64 KB → 413.
+    - Errores: todo 403 lleva el texto fijo "No tienes permiso para realizar esta acción." (el detalle va solo al log). Un P0001 solo sale tal cual si su texto exacto está en `FunctionalRaiseMessages`; si no, "La operación no cumple las reglas del sistema." y el original va al log.
+    - La autorización de documentos es por `OwnerType`, no por objeto, y es INTENCIONAL (`DocumentAuthorizationMap`): quien tiene el permiso de un tipo accede a cualquier documento de ese tipo.
+    - Despliegue: `docs/DESPLIEGUE.md`. Pendientes de la SPA: `docs/FRONTEND-PENDIENTES-SEGURIDAD.md`.
+    - `refresh_tokens` se borra físicamente (`RefreshTokenCleanupService`, familias vencidas hace más de 30 días); es la única excepción a la regla 20 y es intencional (sesiones, no datos de negocio).
 
 ## Máquina de estados del activo
 DISPONIBLE, ASIGNADO, EN_MANTENIMIENTO, CON_FALLA, DADO_DE_BAJA (terminal).
@@ -93,12 +117,14 @@ evidencia SQL, y "Hecho / Pendiente / Riesgos".
 - Tests de integración con PostgreSQL real vía Testcontainers (`Category=Integration`); la suite rápida
   sigue en InMemory (`--filter "Category!=Integration"`). Sin Docker se omiten salvo
   `REQUIRE_DOCKER_TESTS=1`, que los convierte en fallo.
+  Los tests `Eval`/`EvalEngine` requieren API viva, modelo IA y variables `TECNM_EVAL_*` (sin ellos se omiten); la regla
+  "0 omitidos" se mide con `--filter "Category!=Eval&Category!=EvalEngine"`.
 - Cuenta técnica `system`: inactiva (scripts/deactivate-system-account.sql); firma el cierre automático de tickets, nadie inicia sesión con ella.
 - Datos de prueba en la BD de desarrollo (usuario prueba_movimientos id 5 ADMIN, ubicación PRUEBA-LAB id 4, activos 3 a 7): desactivar, no borrar, porque audit_log los referencia. Usuarios zz_admin_test (id 6, ADMIN) y zz_tecnico_test (id 7, TECNICO): creados en el checkpoint 1 de Incidentes y desactivados (status inactivo). test_responsable y test_usuario (RESPONSABLE_AREA y USUARIO_GENERAL) se crean con scripts/seed-test-users.sql (hash por variable psql).
-- Sesión: login limitado a 10 intentos por minuto por IP (429; detrás de nginx usa la IP real vía `ForwardedHeaders:KnownNetworks`). Limpieza diaria de familias de `refresh_tokens` vencidas hace más de 30 días (`RefreshTokenCleanupService`). Perfil propio en `/profile` (`/api/auth/profile`: cambio de contraseña que conserva la sesión actual y desvincular Microsoft/Google). Login federado sin probar contra app registrations reales.
+- Sesión: límites de login y refresh por IP y por cuenta (regla 21, `Security:RateLimiting`; 429; detrás de nginx usa la IP real vía `ForwardedHeaders:KnownNetworks`). Limpieza diaria de familias de `refresh_tokens` vencidas hace más de 30 días (`RefreshTokenCleanupService`). Perfil propio en `/profile` (`/api/auth/profile`: cambio de contraseña que conserva la sesión actual y desvincular Microsoft/Google). Login federado sin probar contra app registrations reales.
 - USUARIO_GENERAL solo ve lo suyo (scripts/restrict-general-user.sql): sin `assets.view` ni `incidents.create`; ve sus equipos asignados en "Mis equipos" (`GET /api/assets/mine`, `/my-assets`) y sus tickets; un ticket solo puede ligar un equipo suyo. RESPONSABLE_AREA sin cambios.
 - Usuarios de demostración activos en la BD de desarrollo: demo_admin (id 9, ADMIN) y demo_usuario (id 10, USUARIO_GENERAL); contraseñas entregadas al usuario, no viven en el repo. Desactivar al terminar las pruebas.
-- Bajas, mantenimiento, búsqueda de activos y levantamiento físico implementados (specs/disposal, maintenance, inventory). Cancelar conteo, mantenimientos programados y correctivo que resuelve su incidente en un paso: hechos. Acta de baja en PDF (`GET /api/disposals/{id}/act.pdf`) y etiquetas QR en hoja carta (`GET /api/assets/labels.pdf?ids=`, máx. 90; el QR lleva el código de inventario): hechos. En Linux/Docker QuestPDF necesita fuentes instaladas. Datos de prueba: activos TEC-PRUEBA-TK-01..06 (01 y 02 dados de baja), incidentes, mantenimientos y conteos 1-2.
+- Bajas, mantenimiento, búsqueda de activos y levantamiento físico implementados (specs/disposal, maintenance, inventory). Cancelar conteo y mantenimientos programados: hechos (mantenimiento = flujo M.1-M.5 desde el merge con profe/main). Correctivo que resuelve su incidente en un paso: retirado en el merge, pendiente en plans/pendientes-backend.md. Acta de baja en PDF (`GET /api/disposals/{id}/act.pdf`) y etiquetas QR en hoja carta (`GET /api/assets/labels.pdf?ids=`, máx. 90; el QR lleva el código de inventario): hechos. En Linux/Docker QuestPDF necesita fuentes instaladas. Datos de prueba: activos TEC-PRUEBA-TK-01..06 (01 y 02 dados de baja), incidentes, mantenimientos y conteos 1-2.
 - Tickets (mesa de ayuda): backend y frontend listos (specs/tickets.spec.md, frontend/src/modules/tickets). Contador de "sin asignar" en el menú (`meta.nav.badge`) y ubicación en el formulario: hechos. Usuario zz_tk_admin (id 8, ADMIN) creado para la verificación en navegador y desactivado; activo TEC-PRUEBA-TK-01 (id 1, queda CON_FALLA por el incidente de prueba) y tickets 5-13 son datos de prueba. Usuarios zz_tk_tecnico, zz_tk_usuario_a, zz_tk_usuario_b (ids 5-7) creados para la verificación y desactivados; tickets 1-4 son datos de prueba (el 4 se cerró con resolved_at adelantado a mano para probar el cierre automático).
 - GET /api/users (selector) devuelve como máximo 50 activos; ya acepta `roles=ADMIN,TECNICO`. La administración usa GET /api/users/manage (paginado).
 - Componentes internos en la ficha del activo (specs/components.spec.md, `components.manage`). Pendiente: editar y buscar por serie. Datos de prueba: componentes 1-2 (RAM, retirados) sobre el activo 5.
