@@ -1,5 +1,16 @@
 # Pendientes del backend tras el merge con profe/main
 
+## PRIORIDAD ALTA: registro retroactivo de mantenimiento ya realizado
+
+- **Primer bloque de backend después de 1b** (adaptación de las pantallas Vue de mantenimiento).
+- Hoy no se puede capturar un mantenimiento que ya ocurrió: `POST /api/maintenance` programa,
+  `POST /start` lo deja EN_CURSO "ahora" y `complete` fija `performed_at` en el momento del cierre
+  (no acepta `performedAt`). La pantalla anterior de Ero-2 sí lo permitía (fecha de realización).
+- Diseñar: alta directa en COMPLETADO con `startedAt`/`performedAt` pasados (no futuros,
+  `performed_at >= started_at`, CHECK `ck_maintenance_records_completado`), sin bloquear el activo
+  ni cambiar su estado, con auditoría INSERT y permiso `maintenance.manage`. Decidir si se permite
+  con un mantenimiento EN_CURSO del mismo activo y cómo cuenta en el calendario de preventivos.
+
 ## Correctivo que resuelve su incidente en un paso
 
 - **Origen:** Ero-2 (`CreateMaintenance` con `ResolveIncident` / `IncidentSolution`, commit `cbebc14`).

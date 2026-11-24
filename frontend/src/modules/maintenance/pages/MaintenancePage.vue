@@ -3,10 +3,11 @@ import { ref, watch } from 'vue'
 import { ApiError } from '../../../shared/api/http'
 import UiButton from '../../../shared/components/UiButton.vue'
 import { formatDate } from '../../../shared/utils/format'
-import { maintenanceApi } from '../api'
+import { legacyMaintenanceApi as maintenanceApi } from '../legacy'
 import ScheduledMaintenance from '../components/ScheduledMaintenance.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
-import type { MaintenanceItem, PagedResult } from '../types'
+import type { MaintenanceItem } from '../legacy'
+import type { PagedResult } from '../types'
 
 const days = ref(30)
 const upcoming = ref<MaintenanceItem[] | null>(null)

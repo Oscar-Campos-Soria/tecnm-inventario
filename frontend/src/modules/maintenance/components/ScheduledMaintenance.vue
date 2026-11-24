@@ -5,8 +5,8 @@ import UiButton from '../../../shared/components/UiButton.vue'
 import UiModal from '../../../shared/components/UiModal.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import { formatDate, todayIso } from '../../../shared/utils/format'
-import { maintenanceApi } from '../api'
-import type { MaintenanceItem } from '../types'
+import { legacyMaintenanceApi as maintenanceApi } from '../legacy'
+import type { MaintenanceItem } from '../legacy'
 
 // Mantenimientos programados a futuro: se agendan aquí y se marcan como realizados.
 const emit = defineEmits<{ completed: [] }>()

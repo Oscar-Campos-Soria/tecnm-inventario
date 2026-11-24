@@ -23,5 +23,7 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/**/*.ts", "src/**/*.vue"]
+  "include": ["src/**/*.ts", "src/**/*.vue"],
+  // Los *.test.ts usan node:test: los revisa tsconfig.test.json (tipos de Node).
+  "exclude": ["src/**/*.test.ts"]
 }
