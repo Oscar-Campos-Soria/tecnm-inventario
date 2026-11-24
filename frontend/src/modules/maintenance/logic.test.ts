@@ -7,6 +7,15 @@ import {
   buildUpdateBody,
   conflictKind,
   dateInputToIso,
+  dateRangeError,
+  daysUntil,
+  dueLabel,
+  hasActiveFilters,
+  pageQuery,
+  readPageView,
+  referenceDate,
+  scheduleSections,
+  toApiFilters,
   filtersToQuery,
   isoToDateInput,
   maintenanceActions,
@@ -18,7 +27,7 @@ import {
   validateCost,
   validateSchedule,
 } from './logic.ts'
-import type { MaintenanceDetail, MaintenanceStatus } from './types.ts'
+import type { MaintenanceDetail, MaintenanceListItem, MaintenanceSchedule, MaintenanceStatus } from './types.ts'
 
 const ALL = { view: true, manage: true, delete: true }
 const VIEW_ONLY = { view: true, manage: false, delete: false }
@@ -321,5 +330,118 @@ describe('mensajes de resultado y conflictos', () => {
     assert.equal(conflictKind(409, 'El mantenimiento fue modificado por otro usuario mientras tanto.'), 'version')
     assert.equal(conflictKind(409, 'El mantenimiento tiene documentos asociados.'), 'documents')
     assert.equal(conflictKind(400, 'Otro error'), null)
+  })
+})
+
+// ---------- Commit B: listado, calendario y URL ----------
+
+function listItem(overrides: Partial<MaintenanceListItem> = {}): MaintenanceListItem {
+  return {
+    maintenanceRecordId: 7,
+    status: 'PROGRAMADO',
+    assetId: 3,
+    assetInventoryCode: 'TEC-0003',
+    assetHostname: null,
+    assetIsDeleted: false,
+    maintenanceTypeCode: 'PREVENTIVO',
+    maintenanceTypeName: 'Preventivo',
+    performedBy: null,
+    scheduledAt: '2026-12-01T18:00:00Z',
+    startedAt: null,
+    performedAt: null,
+    nextMaintenanceAt: null,
+    incidentId: null,
+    version: 1,
+    ...overrides,
+  }
+}
+
+describe('vista de la página en la URL (pestaña y ventana)', () => {
+  test('por omisión: calendario a 30 días', () => {
+    assert.deepEqual(readPageView({}), { tab: 'calendario', days: 30 })
+  })
+  test('lee pestaña y ventana válidas; descarta lo demás', () => {
+    assert.deepEqual(readPageView({ tab: 'lista', days: '90' }), { tab: 'lista', days: 90 })
+    assert.deepEqual(readPageView({ tab: 'otra', days: '45' }), { tab: 'calendario', days: 30 })
+  })
+  test('pageQuery junta pestaña, ventana y filtros (status como arreglo)', () => {
+    assert.deepEqual(
+      pageQuery({ tab: 'lista', days: 60 }, { pageNumber: 2, pageSize: 20, status: ['EN_CURSO', 'PROGRAMADO'], search: 'disco' }),
+      { tab: 'lista', days: '60', pageNumber: '2', pageSize: '20', status: ['EN_CURSO', 'PROGRAMADO'], search: 'disco' },
+    )
+  })
+  test('pageQuery -> URL -> readPageView/queryToFilters vuelve a lo mismo', () => {
+    const view = { tab: 'lista' as const, days: 90 as const }
+    const filters = { pageNumber: 3, pageSize: 20, status: ['CANCELADO' as const], maintenanceTypeId: 2, from: '2026-01-01', onlyOpen: true }
+    const query = pageQuery(view, filters)
+    assert.deepEqual(readPageView(query), view)
+    assert.deepEqual(queryToFilters(query), filters)
+  })
+})
+
+describe('filtros de la lista', () => {
+  test('desde/hasta (días locales) se envían como inicio y fin del día local en ISO', () => {
+    const api = toApiFilters({ pageNumber: 1, pageSize: 20, from: '2026-11-01', to: '2026-11-30', search: 'x' })
+    assert.equal(api.from, new Date(2026, 10, 1, 0, 0, 0, 0).toISOString())
+    assert.equal(api.to, new Date(2026, 10, 30, 23, 59, 59, 999).toISOString())
+    assert.equal(api.search, 'x')
+  })
+  test('rango invertido se rechaza; rango parcial o vacío se acepta', () => {
+    assert.equal(dateRangeError('2026-11-30', '2026-11-01'), MESSAGES.dateRange)
+    assert.equal(dateRangeError('2026-11-01', '2026-11-01'), null)
+    assert.equal(dateRangeError('2026-11-01', undefined), null)
+    assert.equal(dateRangeError(undefined, undefined), null)
+  })
+  test('hasActiveFilters ignora la paginación', () => {
+    assert.equal(hasActiveFilters({ pageNumber: 4, pageSize: 50 }), false)
+    assert.equal(hasActiveFilters({ pageNumber: 1, pageSize: 20, onlyOpen: true }), true)
+    assert.equal(hasActiveFilters({ pageNumber: 1, pageSize: 20, status: [] }), false)
+  })
+  test('referenceDate: realizado, si no iniciado, si no programado (como ordena el backend)', () => {
+    assert.equal(referenceDate(listItem({ performedAt: 'P', startedAt: 'S', scheduledAt: 'C' })), 'P')
+    assert.equal(referenceDate(listItem({ performedAt: null, startedAt: 'S', scheduledAt: 'C' })), 'S')
+    assert.equal(referenceDate(listItem({ performedAt: null, startedAt: null, scheduledAt: 'C' })), 'C')
+    assert.equal(referenceDate(listItem({ performedAt: null, startedAt: null, scheduledAt: null })), null)
+  })
+})
+
+describe('calendario', () => {
+  const schedule: MaintenanceSchedule = {
+    generatedAt: '2026-11-10T12:00:00Z',
+    windowDays: 30,
+    overdue: [listItem({ maintenanceRecordId: 1, scheduledAt: '2026-11-01T18:00:00Z' })],
+    upcoming: [listItem({ maintenanceRecordId: 2, scheduledAt: '2026-11-20T18:00:00Z' }), listItem({ maintenanceRecordId: 3 })],
+    dueWithoutSchedule: [listItem({ maintenanceRecordId: 4, status: 'COMPLETADO', scheduledAt: null, nextMaintenanceAt: '2026-11-25T18:00:00Z' })],
+    counts: { overdue: 1, upcoming: 2, dueWithoutSchedule: 1 },
+  }
+
+  test('tres secciones en orden, con los contadores del servidor', () => {
+    const sections = scheduleSections(schedule)
+    assert.deepEqual(sections.map((s) => [s.key, s.count, s.items.length]), [
+      ['overdue', 1, 1], ['upcoming', 2, 2], ['dueWithoutSchedule', 1, 1],
+    ])
+    assert.deepEqual(sections.map((s) => s.title), ['Vencidos', 'Próximos', 'Preventivos sin programar'])
+  })
+
+  test('fecha que cuenta: programada en vencidos/próximos; próxima en sin programar', () => {
+    const [overdue, upcoming, due] = scheduleSections(schedule)
+    assert.equal(overdue.items[0].dueAt, '2026-11-01T18:00:00Z')
+    assert.equal(upcoming.items[0].dueAt, '2026-11-20T18:00:00Z')
+    assert.equal(due.items[0].dueAt, '2026-11-25T18:00:00Z')
+    // "Sin programar" enlaza al último preventivo completado: su propio registro.
+    assert.equal(due.items[0].item.maintenanceRecordId, 4)
+  })
+
+  test('daysUntil y dueLabel cuentan por día local', () => {
+    const at = (d: number) => new Date(2026, 10, d, 9, 0).toISOString()
+    assert.equal(daysUntil(at(8), '2026-11-10'), -2)
+    assert.equal(daysUntil(at(10), '2026-11-10'), 0)
+    assert.equal(daysUntil(at(11), '2026-11-10'), 1)
+    assert.equal(dueLabel(at(8), '2026-11-10'), 'Vencido hace 2 días')
+    assert.equal(dueLabel(at(9), '2026-11-10'), 'Vencido hace 1 día')
+    assert.equal(dueLabel(at(10), '2026-11-10'), 'Vence hoy')
+    assert.equal(dueLabel(at(11), '2026-11-10'), 'En 1 día')
+    assert.equal(dueLabel(at(15), '2026-11-10'), 'En 5 días')
+    assert.equal(dueLabel(null, '2026-11-10'), 'Sin fecha')
   })
 })

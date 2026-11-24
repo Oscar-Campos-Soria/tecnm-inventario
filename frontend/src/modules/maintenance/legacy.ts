@@ -1,7 +1,7 @@
 // TEMPORAL (commit A de 1b): API y tipo de la pantalla de mantenimiento ANTERIOR,
-// copiados tal cual para que MaintenancePage.vue y ScheduledMaintenance.vue sigan
-// compilando. Sus endpoints (/upcoming, /scheduled) ya no existen en el backend.
-// Se borra al rediseñar esas pantallas (commits B y D). No usar en código nuevo.
+// copiados tal cual. Desde el commit B solo los usa ScheduledMaintenance.vue, que
+// ya no se monta en ninguna página. Sus endpoints (/upcoming, /scheduled) ya no
+// existen en el backend. Se borra en D junto con ScheduledMaintenance.vue.
 import { http } from '../../shared/api/http'
 import type { PagedResult } from './types'
 

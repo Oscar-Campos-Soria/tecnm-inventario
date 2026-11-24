@@ -67,10 +67,10 @@ const attention = computed<Attention[]>(() => {
       level: level(open.some((p) => p.code === 'ALTA' || p.code === 'CRITICA'), openCount),
     },
     {
-      label: 'Preventivos vencidos',
+      label: 'Mantenimientos vencidos',
       detail: `${s.preventiveDueSoon} más vencen en ${s.windowDays} días`,
       count: s.preventiveOverdue,
-      to: hasPermission('maintenance.manage') ? '/maintenance' : null,
+      to: hasPermission('maintenance.view') ? '/maintenance' : null,
       level: level(s.preventiveOverdue > 0, s.preventiveDueSoon),
     },
     {

@@ -49,7 +49,7 @@ const SHORTCUTS: Shortcut[] = [
     title: 'Mantenimiento',
     text: 'Preventivos por vencer y bitácora.',
     icon: ['M12 12a3 3 0 100-6 3 3 0 000 6z', 'M12 2v3M12 19v3M2 12h3M19 12h3'],
-    permission: 'maintenance.manage',
+    permission: 'maintenance.view',
   },
   {
     to: '/incidents',

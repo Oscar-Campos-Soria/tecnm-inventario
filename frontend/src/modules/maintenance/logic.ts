@@ -7,6 +7,7 @@ import type {
   MaintenanceDetail,
   MaintenanceFilters,
   MaintenanceListItem,
+  MaintenanceSchedule,
   MaintenanceStatus,
   ReleaseResult,
   ScheduleMaintenanceBody,
@@ -41,7 +42,15 @@ export const MESSAGES = {
   dateRequired: 'La fecha programada es obligatoria.',
   pastDate: 'La fecha ya pasó, quedará como vencido.',
   notEditable: 'Un mantenimiento completado o cancelado no se puede editar.',
+  dateRange: 'La fecha final no puede ser anterior a la inicial.',
 } as const
+
+export const MAINTENANCE_STATUS_LABELS: Record<MaintenanceStatus, string> = {
+  PROGRAMADO: 'Programado',
+  EN_CURSO: 'En curso',
+  COMPLETADO: 'Completado',
+  CANCELADO: 'Cancelado',
+}
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -333,4 +342,139 @@ const DOCUMENTS_CONFLICT = 'El mantenimiento tiene documentos asociados.'
 export function conflictKind(status: number, message: string): 'version' | 'documents' | null {
   if (status !== 409) return null
   return message === DOCUMENTS_CONFLICT ? 'documents' : 'version'
+}
+
+// ---------- Página: pestaña y ventana del calendario en la URL ----------
+
+export type MaintenanceTab = 'calendario' | 'lista'
+export const SCHEDULE_WINDOWS = [30, 60, 90] as const
+export type ScheduleWindow = (typeof SCHEDULE_WINDOWS)[number]
+
+export interface PageView {
+  tab: MaintenanceTab
+  days: ScheduleWindow
+}
+
+export function readPageView(query: Record<string, QueryValue>): PageView {
+  const tab = first(query.tab) === 'lista' ? 'lista' : 'calendario'
+  const days = Number(first(query.days))
+  return { tab, days: (SCHEDULE_WINDOWS as readonly number[]).includes(days) ? (days as ScheduleWindow) : 30 }
+}
+
+/** Query completa de la página para router.push: pestaña, ventana y filtros de la lista. */
+export function pageQuery(view: PageView, filters: MaintenanceFilters): Record<string, string | string[]> {
+  const query: Record<string, string | string[]> = { tab: view.tab, days: String(view.days) }
+  const params = new URLSearchParams(filtersToQuery(filters).slice(1))
+  for (const key of new Set(params.keys())) {
+    query[key] = key === 'status' ? params.getAll(key) : params.get(key)!
+  }
+  return query
+}
+
+// ---------- Lista: filtros hacia la API ----------
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * Desde/hasta son días locales en la URL; el backend compara instantes
+ * (GetMaintenanceHandler: fecha de referencia >= from y <= to), así que se
+ * envían como inicio y fin del día local en ISO UTC.
+ */
+export function toApiFilters(filters: MaintenanceFilters): MaintenanceFilters {
+  const api: MaintenanceFilters = { ...filters }
+  if (filters.from && DATE_ONLY.test(filters.from)) {
+    const [y, m, d] = filters.from.split('-').map(Number)
+    api.from = new Date(y, m - 1, d, 0, 0, 0, 0).toISOString()
+  }
+  if (filters.to && DATE_ONLY.test(filters.to)) {
+    const [y, m, d] = filters.to.split('-').map(Number)
+    api.to = new Date(y, m - 1, d, 23, 59, 59, 999).toISOString()
+  }
+  return api
+}
+
+export function dateRangeError(from: string | undefined, to: string | undefined): string | null {
+  return from && to && to < from ? MESSAGES.dateRange : null
+}
+
+/** ¿Hay algún filtro aplicado? (la paginación no cuenta). */
+export function hasActiveFilters(filters: MaintenanceFilters): boolean {
+  return (
+    filters.assetId !== undefined
+    || (filters.status?.length ?? 0) > 0
+    || filters.maintenanceTypeId !== undefined
+    || filters.performedBy !== undefined
+    || !!filters.from
+    || !!filters.to
+    || !!filters.search
+    || filters.onlyOpen === true
+  )
+}
+
+/** Fecha que ordena la lista (igual que el backend): realizado, iniciado o programado. */
+export function referenceDate(item: Pick<MaintenanceListItem, 'performedAt' | 'startedAt' | 'scheduledAt'>): string | null {
+  return item.performedAt ?? item.startedAt ?? item.scheduledAt
+}
+
+// ---------- Calendario ----------
+
+export interface ScheduleRow {
+  item: MaintenanceListItem
+  // Fecha que vence: programada (vencidos y próximos) o próxima (preventivos sin programar).
+  dueAt: string | null
+}
+
+export interface ScheduleSection {
+  key: 'overdue' | 'upcoming' | 'dueWithoutSchedule'
+  title: string
+  emptyText: string
+  count: number
+  items: ScheduleRow[]
+}
+
+/**
+ * Secciones del calendario. "Preventivos sin programar" trae el último preventivo
+ * completado de cada activo: su fila enlaza a ese registro y vence en nextMaintenanceAt.
+ */
+export function scheduleSections(schedule: MaintenanceSchedule): ScheduleSection[] {
+  return [
+    {
+      key: 'overdue',
+      title: 'Vencidos',
+      emptyText: 'Ningún mantenimiento programado está vencido.',
+      count: schedule.counts.overdue,
+      items: schedule.overdue.map((item) => ({ item, dueAt: item.scheduledAt })),
+    },
+    {
+      key: 'upcoming',
+      title: 'Próximos',
+      emptyText: 'Nada programado en este periodo.',
+      count: schedule.counts.upcoming,
+      items: schedule.upcoming.map((item) => ({ item, dueAt: item.scheduledAt })),
+    },
+    {
+      key: 'dueWithoutSchedule',
+      title: 'Preventivos sin programar',
+      emptyText: 'Ningún preventivo vence sin tener uno programado.',
+      count: schedule.counts.dueWithoutSchedule,
+      items: schedule.dueWithoutSchedule.map((item) => ({ item, dueAt: item.nextMaintenanceAt })),
+    },
+  ]
+}
+
+/** Días entre hoy ("YYYY-MM-DD" local) y la fecha, por día local (negativo = vencido). */
+export function daysUntil(iso: string, today: string): number {
+  const toUtcDay = (date: string) => {
+    const [y, m, d] = date.split('-').map(Number)
+    return Date.UTC(y, m - 1, d)
+  }
+  return Math.round((toUtcDay(isoToDateInput(iso)) - toUtcDay(today)) / 86_400_000)
+}
+
+export function dueLabel(iso: string | null, today: string): string {
+  if (!iso) return 'Sin fecha'
+  const days = daysUntil(iso, today)
+  if (days < 0) return `Vencido hace ${-days} ${days === -1 ? 'día' : 'días'}`
+  if (days === 0) return 'Vence hoy'
+  return `En ${days} ${days === 1 ? 'día' : 'días'}`
 }
