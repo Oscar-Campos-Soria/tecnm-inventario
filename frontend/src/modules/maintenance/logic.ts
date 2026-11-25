@@ -11,6 +11,8 @@ import type {
   MaintenanceStatus,
   ReleaseResult,
   ScheduleMaintenanceBody,
+  StartDirectMaintenanceBody,
+  StartMaintenanceBody,
   UpdateMaintenanceBody,
 } from './types.ts'
 
@@ -43,6 +45,8 @@ export const MESSAGES = {
   pastDate: 'La fecha ya pasó, quedará como vencido.',
   notEditable: 'Un mantenimiento completado o cancelado no se puede editar.',
   dateRange: 'La fecha final no puede ser anterior a la inicial.',
+  costComma: 'Usa punto para los decimales y sin separador de miles (por ejemplo 1234.50).',
+  versionConflict: 'Otra persona modificó este mantenimiento mientras lo veías. Recarga para ver los datos actuales antes de intentarlo de nuevo.',
 } as const
 
 export const MAINTENANCE_STATUS_LABELS: Record<MaintenanceStatus, string> = {
@@ -127,6 +131,7 @@ const trimOrNull = (text: string): string | null => (text.trim() === '' ? null :
 export function validateCost(text: string): Result<number | null> {
   const value = text.trim()
   if (value === '') return { ok: true, value: null }
+  if (value.includes(',')) return { ok: false, error: MESSAGES.costComma }
   if (/^-\d+(\.\d+)?$/.test(value)) return { ok: false, error: MESSAGES.costNegative }
   const match = /^\d+(?:\.(\d+))?$/.exec(value)
   if (!match) return { ok: false, error: MESSAGES.costNumber }
@@ -477,4 +482,104 @@ export function dueLabel(iso: string | null, today: string): string {
   if (days < 0) return `Vencido hace ${-days} ${days === -1 ? 'día' : 'días'}`
   if (days === 0) return 'Vence hoy'
   return `En ${days} ${days === 1 ? 'día' : 'días'}`
+}
+
+// ---------- Commit C: acciones y modales ----------
+
+export interface CatalogOption {
+  id: number
+  code: string
+  name: string
+}
+
+/** Formulario de Editar con los valores guardados (el tipo se busca por código en el catálogo). */
+export function editFormFrom(detail: MaintenanceDetail, types: readonly CatalogOption[]): EditForm {
+  return {
+    date: isoToDateInput(detail.scheduledAt),
+    maintenanceTypeId: types.find((t) => t.code === detail.maintenanceTypeCode)?.id ?? null,
+    performedBy: detail.performedBy?.id ?? null,
+    description: detail.description ?? '',
+  }
+}
+
+/**
+ * Formulario de Completar: descripción y piezas precargadas. En el backend un
+ * texto vacío CONSERVA lo guardado (CompleteMaintenanceHandler), no lo borra.
+ */
+export function completeFormFrom(detail: Pick<MaintenanceDetail, 'description' | 'partsUsed'>): CompleteForm {
+  return { description: detail.description ?? '', partsUsed: detail.partsUsed ?? '', cost: '', nextDate: '' }
+}
+
+/** Aviso en Editar cuando el PUT va a borrar el técnico o la descripción (null explícito). */
+export function clearedWarning(cleared: readonly ClearedField[]): string | null {
+  const names = cleared.map((field) => (field === 'performedBy' ? 'el técnico asignado' : 'la descripción'))
+  if (names.length === 0) return null
+  return names.length === 1 ? `Se quitará ${names[0]}.` : `Se quitarán ${names.join(' y ')}.`
+}
+
+export interface StartDirectForm {
+  assetId: number | null
+  maintenanceTypeId: number | null
+  performedBy: number | null
+  description: string
+  incidentId: number | null
+}
+
+/** POST /api/maintenance/start: queda EN_CURSO (técnico vacío = quien lo inicia, lo decide el backend). */
+export function validateStartDirect(form: StartDirectForm): Result<StartDirectMaintenanceBody> {
+  if (form.assetId === null) return { ok: false, error: MESSAGES.assetRequired }
+  if (form.maintenanceTypeId === null) return { ok: false, error: MESSAGES.typeRequired }
+  if (form.description.trim().length > LIMITS.textLength) return { ok: false, error: MESSAGES.descriptionLength }
+  return {
+    ok: true,
+    value: {
+      assetId: form.assetId,
+      maintenanceTypeId: form.maintenanceTypeId,
+      performedBy: form.performedBy,
+      description: trimOrNull(form.description),
+      incidentId: form.incidentId,
+    },
+  }
+}
+
+/** POST /{id}/start de un PROGRAMADO. */
+export function buildStartBody(expectedVersion: number, incidentId: number | null): StartMaintenanceBody {
+  return { expectedVersion, incidentId }
+}
+
+export interface IncidentOptionSource {
+  incidentId: number
+  title: string
+  statusCode: string
+  statusName: string
+}
+
+const OPEN_INCIDENT_STATUSES = ['ABIERTO', 'EN_DIAGNOSTICO', 'EN_REPARACION']
+
+/** Incidentes que se pueden ligar: solo los abiertos (el backend rechaza los demás). */
+export function openIncidentOptions(items: readonly IncidentOptionSource[]): { id: number; label: string }[] {
+  return items
+    .filter((i) => OPEN_INCIDENT_STATUSES.includes(i.statusCode))
+    .map((i) => ({ id: i.incidentId, label: `#${i.incidentId} ${i.title} (${i.statusName})` }))
+}
+
+/** Aviso tras iniciar: el activo queda fuera de circulación. */
+export function startMessage(assetStatusCode: string): string {
+  return `Mantenimiento iniciado. El activo pasó a ${ASSET_STATUS_LABELS[assetStatusCode] ?? assetStatusCode}.`
+}
+
+/** Contador del motivo de cancelación (cuenta el texto recortado, como el backend). */
+export function reasonCounter(reason: string): { count: number; over: boolean; label: string } {
+  const count = reason.trim().length
+  return { count, over: count > LIMITS.reasonLength, label: `${count}/${LIMITS.reasonLength}` }
+}
+
+/**
+ * Clasifica el error de una acción. 409 de versión: mensaje propio y "Recargar"
+ * (nunca se reintenta solo). 409 por documentos y el resto: el mensaje del servidor.
+ */
+export function actionError(status: number, message: string): { kind: 'version' | 'documents' | 'error'; message: string } {
+  const kind = conflictKind(status, message)
+  if (kind === 'version') return { kind, message: MESSAGES.versionConflict }
+  return { kind: kind ?? 'error', message }
 }

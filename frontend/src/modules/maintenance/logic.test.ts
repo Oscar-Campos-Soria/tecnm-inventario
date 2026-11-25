@@ -5,8 +5,17 @@ import assert from 'node:assert/strict'
 import {
   MESSAGES,
   buildUpdateBody,
+  actionError,
+  buildStartBody,
+  clearedWarning,
+  completeFormFrom,
   conflictKind,
   dateInputToIso,
+  editFormFrom,
+  openIncidentOptions,
+  reasonCounter,
+  startMessage,
+  validateStartDirect,
   dateRangeError,
   daysUntil,
   dueLabel,
@@ -443,5 +452,116 @@ describe('calendario', () => {
     assert.equal(dueLabel(at(11), '2026-11-10'), 'En 1 día')
     assert.equal(dueLabel(at(15), '2026-11-10'), 'En 5 días')
     assert.equal(dueLabel(null, '2026-11-10'), 'Sin fecha')
+  })
+})
+
+// ---------- Commit C: acciones y modales ----------
+
+describe('costo escrito con coma', () => {
+  test('validateCost explica que se usa punto', () => {
+    assert.deepEqual(validateCost('850,50'), { ok: false, error: MESSAGES.costComma })
+    assert.deepEqual(validateCost('1,234.50'), { ok: false, error: MESSAGES.costComma })
+  })
+  test('validateComplete propaga el mensaje de la coma', () => {
+    assert.deepEqual(
+      validateComplete(4, { description: '', partsUsed: '', cost: '10,5', nextDate: '' }, '2026-11-10'),
+      { ok: false, error: MESSAGES.costComma },
+    )
+  })
+})
+
+describe('formularios iniciales desde el detalle', () => {
+  const types = [{ id: 1, code: 'PREVENTIVO', name: 'Preventivo' }, { id: 2, code: 'CORRECTIVO', name: 'Correctivo' }]
+
+  test('editFormFrom: fecha local, id del tipo por código, técnico y descripción', () => {
+    const d = detail()
+    assert.deepEqual(editFormFrom(d, types), {
+      date: isoToDateInput(d.scheduledAt),
+      maintenanceTypeId: 1,
+      performedBy: 2,
+      description: 'Limpieza interna',
+    })
+  })
+  test('editFormFrom sin tipo conocido ni técnico', () => {
+    const d = detail({ maintenanceTypeCode: 'OTRO', performedBy: null, description: null })
+    assert.deepEqual(editFormFrom(d, types), { date: isoToDateInput(d.scheduledAt), maintenanceTypeId: null, performedBy: null, description: '' })
+  })
+  test('el formulario de edición sin cambios produce el PUT sin cambio falso', () => {
+    const d = detail()
+    const result = buildUpdateBody(d, editFormFrom(d, types))
+    assert.equal(result.ok, true)
+    if (result.ok) assert.equal(result.value.scheduledAt, d.scheduledAt)
+  })
+  test('completeFormFrom precarga descripción y piezas (vacías conservan lo guardado en el backend)', () => {
+    assert.deepEqual(completeFormFrom(detail({ partsUsed: 'Pasta' })), { description: 'Limpieza interna', partsUsed: 'Pasta', cost: '', nextDate: '' })
+    assert.deepEqual(completeFormFrom(detail({ description: null })), { description: '', partsUsed: '', cost: '', nextDate: '' })
+  })
+})
+
+describe('aviso al vaciar en Editar', () => {
+  test('nombra lo que se quitará', () => {
+    assert.equal(clearedWarning([]), null)
+    assert.equal(clearedWarning(['performedBy']), 'Se quitará el técnico asignado.')
+    assert.equal(clearedWarning(['description']), 'Se quitará la descripción.')
+    assert.equal(clearedWarning(['performedBy', 'description']), 'Se quitarán el técnico asignado y la descripción.')
+  })
+})
+
+describe('iniciar', () => {
+  const form = { assetId: 3, maintenanceTypeId: 2, performedBy: null, description: ' Falla de disco ', incidentId: 9 }
+
+  test('validateStartDirect arma el cuerpo', () => {
+    assert.deepEqual(validateStartDirect(form), {
+      ok: true,
+      value: { assetId: 3, maintenanceTypeId: 2, performedBy: null, description: 'Falla de disco', incidentId: 9 },
+    })
+  })
+  test('validateStartDirect exige equipo y tipo', () => {
+    assert.deepEqual(validateStartDirect({ ...form, assetId: null }), { ok: false, error: MESSAGES.assetRequired })
+    assert.deepEqual(validateStartDirect({ ...form, maintenanceTypeId: null }), { ok: false, error: MESSAGES.typeRequired })
+    assert.deepEqual(validateStartDirect({ ...form, description: 'x'.repeat(4001) }), { ok: false, error: MESSAGES.descriptionLength })
+  })
+  test('buildStartBody lleva la versión vista y el incidente opcional', () => {
+    assert.deepEqual(buildStartBody(4, null), { expectedVersion: 4, incidentId: null })
+    assert.deepEqual(buildStartBody(4, 9), { expectedVersion: 4, incidentId: 9 })
+  })
+  test('openIncidentOptions: solo abiertos, con etiqueta legible', () => {
+    const items = [
+      { incidentId: 9, title: 'No enciende', statusCode: 'ABIERTO', statusName: 'Abierto' },
+      { incidentId: 8, title: 'Ruido', statusCode: 'RESUELTO', statusName: 'Resuelto' },
+      { incidentId: 7, title: 'Pantalla', statusCode: 'EN_REPARACION', statusName: 'En reparación' },
+      { incidentId: 6, title: 'Disco', statusCode: 'EN_DIAGNOSTICO', statusName: 'En diagnóstico' },
+      { incidentId: 5, title: 'Viejo', statusCode: 'CERRADO', statusName: 'Cerrado' },
+    ]
+    assert.deepEqual(openIncidentOptions(items), [
+      { id: 9, label: '#9 No enciende (Abierto)' },
+      { id: 7, label: '#7 Pantalla (En reparación)' },
+      { id: 6, label: '#6 Disco (En diagnóstico)' },
+    ])
+  })
+  test('startMessage dice a qué estado pasó el activo', () => {
+    assert.equal(startMessage('EN_MANTENIMIENTO'), 'Mantenimiento iniciado. El activo pasó a En mantenimiento.')
+  })
+})
+
+describe('motivo de cancelación: contador', () => {
+  test('cuenta el texto recortado y marca el exceso', () => {
+    assert.deepEqual(reasonCounter(' abc '), { count: 3, over: false, label: '3/500' })
+    assert.deepEqual(reasonCounter('x'.repeat(501)), { count: 501, over: true, label: '501/500' })
+  })
+})
+
+describe('errores de una acción', () => {
+  test('409 de versión: mensaje propio y se ofrece recargar', () => {
+    assert.deepEqual(actionError(409, 'El recurso fue modificado por otro usuario mientras tanto. Vuelve a cargarlo e intenta de nuevo.'),
+      { kind: 'version', message: MESSAGES.versionConflict })
+  })
+  test('409 por documentos: el mensaje del servidor tal cual, sin recargar', () => {
+    assert.deepEqual(actionError(409, 'El mantenimiento tiene documentos asociados.'),
+      { kind: 'documents', message: 'El mantenimiento tiene documentos asociados.' })
+  })
+  test('cualquier otro error: el mensaje del servidor', () => {
+    assert.deepEqual(actionError(400, 'El activo ya tiene un mantenimiento en curso.'),
+      { kind: 'error', message: 'El activo ya tiene un mantenimiento en curso.' })
   })
 })

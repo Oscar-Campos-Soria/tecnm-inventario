@@ -1,5 +1,6 @@
 import { http } from '../../shared/api/http'
 import { filtersToQuery } from './logic'
+import type { IncidentOptionSource } from './logic'
 import type {
   CancelMaintenanceBody,
   CancelMaintenanceResponse,
@@ -63,6 +64,12 @@ export const maintenanceApi = {
   },
   catalogs() {
     return http.get<{ maintenanceTypes: { id: number; code: string; name: string }[] }>('/api/catalogs')
+  },
+  // Incidentes abiertos del activo para ligarlos al iniciar (GET /api/incidents exige incidents.view).
+  openIncidents(assetId: number) {
+    return http
+      .get<PagedResult<IncidentOptionSource>>(`/api/incidents?assetId=${assetId}&onlyOpen=true&pageSize=50`)
+      .then((page) => page.items)
   },
   searchAssets(search: string) {
     return http
