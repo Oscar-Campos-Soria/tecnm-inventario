@@ -1,6 +1,14 @@
 # Pendientes del backend tras el merge con profe/main
 
-## PRIORIDAD ALTA: registro retroactivo de mantenimiento ya realizado
+## HECHO: registro retroactivo de mantenimiento ya realizado
+
+- `POST /api/maintenance/record` (`maintenance.manage`): nace COMPLETADO, no cambia el estado del activo
+  ni el del incidente (solo lo vincula); regla 19 (lock del activo primero); auditoría INSERT.
+  Código: `backend/Features/Maintenance/RecordMaintenance/`. Tests: `Integration/MaintenanceRecordTests.cs` (20).
+- Pendiente en el frontend (commit D): usarlo desde "Registrar mantenimiento" de la ficha del activo.
+
+<details><summary>Diseño original</summary>
+
 
 - **Primer bloque de backend después de 1b** (adaptación de las pantallas Vue de mantenimiento).
 - Hoy no se puede capturar un mantenimiento que ya ocurrió: `POST /api/maintenance` programa,
@@ -10,6 +18,9 @@
   `performed_at >= started_at`, CHECK `ck_maintenance_records_completado`), sin bloquear el activo
   ni cambiar su estado, con auditoría INSERT y permiso `maintenance.manage`. Decidir si se permite
   con un mantenimiento EN_CURSO del mismo activo y cómo cuenta en el calendario de preventivos.
+
+
+</details>
 
 ## Correctivo que resuelve su incidente en un paso
 

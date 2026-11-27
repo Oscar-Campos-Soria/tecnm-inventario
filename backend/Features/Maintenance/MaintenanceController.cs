@@ -9,6 +9,7 @@ using TecnmInventario.Api.Features.Maintenance.GetMaintenance;
 using TecnmInventario.Api.Features.Maintenance.GetMaintenanceById;
 using TecnmInventario.Api.Features.Maintenance.GetMaintenanceSchedule;
 using TecnmInventario.Api.Features.Maintenance.GetMaintenanceTechnicians;
+using TecnmInventario.Api.Features.Maintenance.RecordMaintenance;
 using TecnmInventario.Api.Features.Maintenance.ScheduleMaintenance;
 using TecnmInventario.Api.Features.Maintenance.Shared;
 using TecnmInventario.Api.Features.Maintenance.StartDirectMaintenance;
@@ -87,6 +88,18 @@ public class MaintenanceController : ControllerBase
     {
         var result = await _mediator.Send(command, cancellationToken);
         // GET /api/maintenance/{id} llega en M.4; la URL ya es la definitiva.
+        return Created($"/api/maintenance/{result.MaintenanceRecordId}", result);
+    }
+
+    // Registro retroactivo de un mantenimiento ya realizado: nace COMPLETADO y no
+    // cambia el estado del activo.
+    [HttpPost("record")]
+    [Authorize(Policy = MaintenancePermissions.Manage)]
+    public async Task<ActionResult<RecordMaintenanceResponse>> Record(
+        RecordMaintenanceCommand command,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(command, cancellationToken);
         return Created($"/api/maintenance/{result.MaintenanceRecordId}", result);
     }
 
