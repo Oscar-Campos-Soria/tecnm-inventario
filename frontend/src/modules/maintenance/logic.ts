@@ -652,3 +652,35 @@ export function validateRecord(form: RecordForm, today: string, now: Date = new 
 export function allIncidentOptions(items: readonly IncidentOptionSource[]): { id: number; label: string }[] {
   return items.map((i) => ({ id: i.incidentId, label: `#${i.incidentId} ${i.title} (${i.statusName})` }))
 }
+
+// ---------- Commit E: aviso al dar de baja el activo ----------
+
+export const DISPOSAL_IN_PROGRESS_MESSAGE =
+  'Este equipo tiene un mantenimiento en curso. Ciérralo o cancélalo antes de darlo de baja.'
+
+/**
+ * Aviso del modal de baja según los mantenimientos abiertos del activo. El
+ * backend decide igual (CreateDisposalHandler): con un EN_CURSO rechaza la baja
+ * y los PROGRAMADOS los cancela en la misma transacción.
+ */
+export function disposalMaintenanceNotice(items: readonly Pick<MaintenanceListItem, 'maintenanceRecordId' | 'status'>[]): {
+  blocked: boolean
+  inProgressId: number | null
+  blockMessage: string | null
+  scheduledCount: number
+  scheduledMessage: string | null
+} {
+  const inProgress = items.find((i) => i.status === 'EN_CURSO') ?? null
+  const scheduledCount = items.filter((i) => i.status === 'PROGRAMADO').length
+  return {
+    blocked: inProgress !== null,
+    inProgressId: inProgress?.maintenanceRecordId ?? null,
+    blockMessage: inProgress ? DISPOSAL_IN_PROGRESS_MESSAGE : null,
+    scheduledCount,
+    scheduledMessage: scheduledCount === 0
+      ? null
+      : scheduledCount === 1
+        ? 'Se cancelará 1 mantenimiento programado.'
+        : `Se cancelarán ${scheduledCount} mantenimientos programados.`,
+  }
+}

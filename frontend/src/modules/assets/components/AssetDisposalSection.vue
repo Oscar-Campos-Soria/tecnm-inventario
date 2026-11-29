@@ -9,12 +9,16 @@ import UiLoading from '../../../shared/components/UiLoading.vue'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { downloadFile } from '../../../shared/utils/download'
 import { formatDate, todayIso } from '../../../shared/utils/format'
+import { maintenanceApi } from '../../maintenance/api'
+import { disposalMaintenanceNotice } from '../../maintenance/logic'
 import { assetsApi } from '../api'
 import type { AssetDetail, AssetDisposalInfo, GetCatalogsResponse } from '../types'
 
 // Baja formal del activo: si ya está dado de baja muestra el acta; si no,
 // ofrece el botón (assets.delete). Las precondiciones (incidentes abiertos,
-// asignación activa) las valida el servidor y llegan como mensaje.
+// asignación activa, mantenimiento en curso) las valida el servidor y llegan
+// como mensaje. Con maintenance.view, al abrir el modal se avisa antes de
+// confirmar: un EN_CURSO bloquea y los PROGRAMADOS se cancelarán.
 const props = defineProps<{
   asset: AssetDetail
   catalogs: GetCatalogsResponse | null
@@ -42,6 +46,24 @@ const error = ref('')
 
 const today = todayIso
 
+type Notice = ReturnType<typeof disposalMaintenanceNotice>
+const maintenance = ref<Notice | null>(null)
+const checkingMaintenance = ref(false)
+let maintenanceRequest = 0
+
+// Sin maintenance.view no se consulta (el backend decide igual).
+function checkMaintenance() {
+  maintenance.value = null
+  if (!hasPermission('maintenance.view')) return
+  const current = ++maintenanceRequest
+  checkingMaintenance.value = true
+  maintenanceApi
+    .list({ pageNumber: 1, pageSize: 100, assetId: props.asset.assetId, status: ['EN_CURSO', 'PROGRAMADO'] })
+    .then((page) => current === maintenanceRequest && (maintenance.value = disposalMaintenanceNotice(page.items)))
+    .catch(() => current === maintenanceRequest && (maintenance.value = null))
+    .finally(() => current === maintenanceRequest && (checkingMaintenance.value = false))
+}
+
 watch(
   isDisposed,
   (disposed) => {
@@ -60,10 +82,12 @@ function openForm() {
   dictamen.value = ''
   error.value = ''
   open.value = true
+  checkMaintenance()
 }
 
 async function submit() {
   error.value = ''
+  if (maintenance.value?.blocked) return
   if (!reasonId.value || !folio.value.trim()) {
     error.value = 'El motivo y el folio del acta son obligatorios.'
     return
@@ -172,10 +196,18 @@ async function downloadAct() {
           <textarea :id="dictamenFieldId" v-model="dictamen" rows="3" maxlength="4000" class="w-full rounded-md border border-border bg-background px-3 py-2 text-foreground" />
         </div>
         <p class="text-sm text-muted-foreground">Después podrás adjuntar el acta firmada en PDF.</p>
+        <p v-if="checkingMaintenance" class="text-sm text-muted-foreground">Revisando mantenimientos del equipo…</p>
+        <p v-if="maintenance?.blocked" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {{ maintenance.blockMessage }}
+          <RouterLink :to="`/maintenance/${maintenance.inProgressId}`" class="ml-1 font-medium underline underline-offset-2">Ver mantenimiento en curso</RouterLink>
+        </p>
+        <p v-if="maintenance?.scheduledMessage" role="status" class="rounded-md bg-warning/10 px-3 py-2 text-sm text-foreground">
+          {{ maintenance.scheduledMessage }}
+        </p>
         <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
         <div class="flex justify-end gap-2">
           <UiButton :disabled="saving" @click="open = false">Cancelar</UiButton>
-          <UiButton type="submit" variant="danger" :disabled="saving">{{ saving ? 'Registrando…' : 'Confirmar baja' }}</UiButton>
+          <UiButton type="submit" variant="danger" :disabled="saving || checkingMaintenance || maintenance?.blocked === true">{{ saving ? 'Registrando…' : 'Confirmar baja' }}</UiButton>
         </div>
       </form>
     </UiModal>

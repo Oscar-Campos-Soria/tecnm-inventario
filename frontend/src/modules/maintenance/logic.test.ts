@@ -6,6 +6,7 @@ import {
   MESSAGES,
   buildUpdateBody,
   actionError,
+  disposalMaintenanceNotice,
   allIncidentOptions,
   performedAtToIso,
   validateRecord,
@@ -668,5 +669,34 @@ describe('allIncidentOptions: registro retroactivo liga incidentes en cualquier 
       ]),
       [{ id: 9, label: '#9 No enciende (Abierto)' }, { id: 5, label: '#5 Viejo (Cerrado)' }],
     )
+  })
+})
+
+// ---------- Commit E: aviso en la baja del activo ----------
+
+describe('disposalMaintenanceNotice: mantenimientos abiertos al dar de baja', () => {
+  const item = (id: number, status: MaintenanceStatus) => ({ maintenanceRecordId: id, status })
+
+  test('sin abiertos: sin aviso ni bloqueo', () => {
+    assert.deepEqual(disposalMaintenanceNotice([]), { blocked: false, inProgressId: null, blockMessage: null, scheduledCount: 0, scheduledMessage: null })
+  })
+  test('un EN_CURSO bloquea, con enlace a su detalle', () => {
+    const n = disposalMaintenanceNotice([item(11, 'EN_CURSO')])
+    assert.equal(n.blocked, true)
+    assert.equal(n.inProgressId, 11)
+    assert.equal(n.blockMessage, 'Este equipo tiene un mantenimiento en curso. Ciérralo o cancélalo antes de darlo de baja.')
+  })
+  test('programados: no bloquea y cuenta N real (singular y plural)', () => {
+    assert.equal(disposalMaintenanceNotice([item(1, 'PROGRAMADO')]).scheduledMessage, 'Se cancelará 1 mantenimiento programado.')
+    const n = disposalMaintenanceNotice([item(1, 'PROGRAMADO'), item(2, 'PROGRAMADO'), item(3, 'PROGRAMADO')])
+    assert.equal(n.blocked, false)
+    assert.equal(n.scheduledCount, 3)
+    assert.equal(n.scheduledMessage, 'Se cancelarán 3 mantenimientos programados.')
+  })
+  test('EN_CURSO y programados a la vez: bloquea y también informa los programados; ignora otros estados', () => {
+    const n = disposalMaintenanceNotice([item(5, 'PROGRAMADO'), item(6, 'EN_CURSO'), item(7, 'COMPLETADO'), item(8, 'CANCELADO')])
+    assert.equal(n.blocked, true)
+    assert.equal(n.inProgressId, 6)
+    assert.equal(n.scheduledCount, 1)
   })
 })
