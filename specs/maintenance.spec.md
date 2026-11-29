@@ -2,55 +2,115 @@
 
 ## Propósito
 
-Bitácora de intervenciones **preventivas y correctivas** sobre activos y
-calendario de preventivos por vencer. El mantenimiento **no cambia el estado
-del activo** (eso lo controlan los incidentes).
+Mantenimientos **preventivos y correctivos** de los activos con un flujo de estados (programar, iniciar,
+completar o cancelar), su calendario de vencimientos y el registro retroactivo de intervenciones ya hechas.
+Iniciar un mantenimiento **saca el activo de circulación** (EN_MANTENIMIENTO); cerrarlo o cancelarlo lo
+libera según sus incidentes y asignación. Backend: `backend/Features/Maintenance/` (lotes M.1-M.5 y
+registro retroactivo). Frontend: `frontend/src/modules/maintenance/README.md`.
 
-## Endpoints (`backend/Features/Maintenance/`, permiso `maintenance.manage`)
+## Estados
 
-| Método | Ruta | Descripción |
+| Estado | Significado | Fechas que exige (CHECK) |
 | --- | --- | --- |
-| `GET` | `/api/maintenance?assetId&type&pageNumber&pageSize` | Historial paginado (más reciente primero) |
-| `GET` | `/api/maintenance/upcoming?days=30` | Preventivos con próxima fecha dentro de `days` (1-365) o vencidos |
-| `POST` | `/api/maintenance` | Registra una intervención realizada |
-| `GET` | `/api/maintenance/scheduled?days=90` | Programados sin realizar dentro de `days` (1-730) más los atrasados |
-| `POST` | `/api/maintenance/scheduled` | Programa a futuro: `assetId`, `maintenanceTypeId`, `scheduledAt`, `description`, `performedBy` (asignado, opcional) |
-| `POST` | `/api/maintenance/{id}/complete?expectedVersion=N` | Marca un programado como realizado (`performedAt`, `description`, `partsUsed`, `cost`, `nextMaintenanceAt`) |
-| `DELETE` | `/api/maintenance/{id}?expectedVersion=N` | Baja lógica de un registro capturado por error o de un programado que se cancela (`ISoftDeleteAuditor`) |
+| `PROGRAMADO` | Agendado, aún no empieza | `scheduled_at` |
+| `EN_CURSO` | En ejecución; el activo está EN_MANTENIMIENTO | `started_at` |
+| `COMPLETADO` | Terminado (terminal) | `started_at` y `performed_at`, con `performed_at >= started_at` |
+| `CANCELADO` | Cancelado con motivo (terminal) | `cancelled_at` |
 
-Body del POST: `assetId`, `maintenanceTypeId`, `performedAt` (no futura),
-`nextMaintenanceAt` (opcional, posterior), `description` (obligatoria, ≤ 4000),
-`partsUsed` (≤ 2000), `cost` (≥ 0, MXN), `performedBy` (opcional; por defecto
-quien registra; debe estar activo y tener `maintenance.manage`), `incidentId`
-(opcional; debe ser del mismo activo), `resolveIncident` (opcional, solo correctivo con
-`incidentId`) e `incidentSolution` (opcional; por defecto la descripción).
+Transiciones (`MaintenanceStatusTransitions`): PROGRAMADO → EN_CURSO | CANCELADO; EN_CURSO → COMPLETADO | CANCELADO.
+El registro retroactivo crea directamente un COMPLETADO.
+
+## Permisos
+
+| Permiso | Roles | Qué permite |
+| --- | --- | --- |
+| `maintenance.view` | ADMIN, TECNICO, RESPONSABLE_AREA | Listado, detalle, calendario |
+| `maintenance.manage` | ADMIN, TECNICO | Altas, iniciar, completar, cancelar, editar, técnicos, evidencias (`MAINTENANCE`) |
+| `maintenance.delete` | ADMIN | Borrado lógico |
+
+Scripts: `scripts/add-maintenance-workflow.sql` (esquema) y `scripts/add-maintenance-permissions.sql`.
+
+## Endpoints
+
+| Método | Ruta | Permiso | Descripción |
+| --- | --- | --- | --- |
+| `GET` | `/api/maintenance` | view | Paginado (`pageSize` ≤ 100). Filtros: `assetId`, `status` (repetible), `maintenanceTypeId`, `performedBy`, `from`, `to`, `search` (≤ 200; código de activo o descripción), `onlyOpen`. Orden: realizado, iniciado o programado más reciente primero. 404 si `assetId` no existe |
+| `GET` | `/api/maintenance/{id}` | view | Detalle: datos del listado + descripción, piezas, costo, estado del activo antes/después, incidente, cancelación, creado. 404 si no existe o está borrado |
+| `GET` | `/api/maintenance/schedule?days=N` | view | `overdue` (PROGRAMADO con fecha pasada), `upcoming` (PROGRAMADO dentro de la ventana) y `dueWithoutSchedule` (último preventivo COMPLETADO por activo cuyo próximo vence en la ventana sin nada PROGRAMADO o EN_CURSO), más `counts`. `days` 1-365; por omisión `Maintenance:ScheduleWindowDays` (30) |
+| `GET` | `/api/maintenance/technicians` | manage | Usuarios activos que pueden atender mantenimientos |
+| `POST` | `/api/maintenance` | manage | Programar: `assetId`, `maintenanceTypeId`, `scheduledAt`, `performedBy?`, `description?` → 201 PROGRAMADO |
+| `POST` | `/api/maintenance/start` | manage | Iniciar sin programar: `assetId`, `maintenanceTypeId`, `performedBy?` (por omisión quien inicia), `description?`, `incidentId?` (abierto, del activo) → 201 EN_CURSO |
+| `POST` | `/api/maintenance/record` | manage | Registro retroactivo (ver abajo) → 201 COMPLETADO |
+| `POST` | `/api/maintenance/{id}/start` | manage | Iniciar un PROGRAMADO: `expectedVersion`, `incidentId?` |
+| `POST` | `/api/maintenance/{id}/complete` | manage | Completar un EN_CURSO: `expectedVersion`, `description?`, `partsUsed?`, `cost?`, `nextMaintenanceAt?` (futura). Textos vacíos conservan lo guardado. `performed_at` lo pone el servidor. Respuesta con `released`, `assetStatusCode`, `openIncidents` |
+| `POST` | `/api/maintenance/{id}/cancel` | manage | Cancelar PROGRAMADO o EN_CURSO: `expectedVersion`, `reason` (obligatorio, ≤ 500). Misma respuesta de liberación |
+| `PUT` | `/api/maintenance/{id}` | manage | Editar con el estado completo de los editables. PROGRAMADO: `scheduledAt`, `maintenanceTypeId`, `performedBy`, `description`. EN_CURSO: `performedBy`, `description` (los otros omitidos = sin cambio; un valor distinto = 400). `performedBy`/`description` en null los borran. COMPLETADO/CANCELADO no se editan |
+| `DELETE` | `/api/maintenance/{id}?expectedVersion=N` | delete | Borrado lógico. EN_CURSO → 400. Con documentos → 409 "El mantenimiento tiene documentos asociados." |
+
+### Registro retroactivo (`POST /api/maintenance/record`)
+
+Para capturar una intervención que ya ocurrió.
+
+| Campo | Regla |
+| --- | --- |
+| `assetId`, `maintenanceTypeId` | Existentes |
+| `performedAt` | Obligatoria, no futura (holgura de 2 minutos) |
+| `startedAt?` | ≤ `performedAt`; por omisión = `performedAt` |
+| `description` | Obligatoria ("qué se hizo"), ≤ 4000 |
+| `partsUsed?` | ≤ 4000 |
+| `cost?` | ≥ 0, máximo 2 decimales |
+| `nextMaintenanceAt?` | Posterior a `performedAt` |
+| `performedBy?` | Técnico válido; por omisión quien registra |
+| `incidentId?` | Del mismo activo, en cualquier estado |
+
+- No cambia el estado del activo ni resuelve el incidente (solo lo vincula). `status_before_id` y
+  `status_after_id` quedan null (dato desconocido). Se permite aunque el activo tenga un EN_CURSO.
+- Activo borrado lógicamente o DADO_DE_BAJA → 400.
+- Respuesta 201 + `Location`: `maintenanceRecordId`, `status`, `assetId`, `performedAt`, `version`.
+- Aparece en listado, detalle y, si es preventivo con próximo en la ventana, en `dueWithoutSchedule`.
 
 ## Reglas de negocio
 
-- El activo debe existir y no estar `DADO_DE_BAJA`.
-- Un correctivo ligado puede resolver su incidente en el mismo paso (`resolveIncident`): el registro, el
-  incidente resuelto y el activo liberado van en una sola transacción (`IncidentResolver`, compartido con
-  `ResolveIncident`); si resolver falla, no queda el correctivo. Sin la casilla, se resuelve aparte.
-- Programado: `scheduled_at` sin `performed_at`. No sale en el historial ni en el calendario de preventivos
-  hasta marcarse realizado; la fecha no puede estar en el pasado (≤ 2 años).
-- Calendario: por activo cuenta solo su preventivo más reciente; uno posterior
-  "atiende" al anterior. Activos dados de baja no aparecen.
-- Escritura + `audit_log` en la transacción de `TransactionBehavior` (`ITransactionalCommand`).
+- **Regla 19:** los handlers que deciden según el activo (iniciar, completar, cancelar, registrar) abren su
+  transacción, toman `AssetRowLock` primero, recargan y comparan versiones después del lock.
+- **Un solo EN_CURSO por activo** (`ux_maintenance_one_in_progress`); un segundo inicio → 400
+  "El activo ya tiene un mantenimiento en curso."
+- **Liberación del activo** (`AssetReleasePolicy`, compartida con ResolveIncident): con otro EN_CURSO queda
+  EN_MANTENIMIENTO; con un incidente EN_REPARACION, EN_MANTENIMIENTO; con otros incidentes abiertos, CON_FALLA;
+  si no, ASIGNADO (asignación vigente) o DISPONIBLE.
+- Mientras hay un EN_CURSO el activo no se mueve, no se asigna y no sale de EN_MANTENIMIENTO por
+  `PATCH /status`.
+- **Baja del activo** (`POST /api/disposals`): con un EN_CURSO → 400 "El activo tiene un mantenimiento en curso.
+  Ciérralo o cancélalo antes de darlo de baja."; los PROGRAMADOS se cancelan en la misma transacción
+  ("Cancelado por baja del activo.", auditados).
+- **Concurrencia:** toda escritura lleva `expectedVersion`; versión vieja → 409 "El mantenimiento fue modificado
+  por otro usuario mientras tanto." Un PUT sin cambios reales no escribe ni audita (regla 15).
+- **Auditoría:** INSERT/UPDATE/DELETE en `audit_log` con proyección explícita, en la misma transacción.
+- **Regla 20:** los registros borrados no salen en listado, detalle ni calendario; operar sobre un mantenimiento
+  cuyo activo está borrado → 400.
 
 ## Datos
 
-`maintenance_records` (+ `incident_id`, `cost` por `scripts/add-maintenance-fields.sql`),
-`maintenance_types` (PREVENTIVO, CORRECTIVO). `scheduled_at` = mantenimiento programado.
+`maintenance_records`: `status`, `scheduled_at`, `started_at`, `performed_at` (cierre; no existe `completed_at`),
+`next_maintenance_at`, `description`, `parts_used`, `cost numeric(14,2)`, `incident_id`, `performed_by`,
+`status_before_id`/`status_after_id`, `cancelled_at`, `cancellation_reason`, más versión y borrado lógico.
+CHECK `ck_maintenance_records_*`. `maintenance_types`: PREVENTIVO, CORRECTIVO.
+`scripts/add-maintenance-fields.sql` es OBSOLETO (lo sustituye y corrige `add-maintenance-workflow.sql`).
 
 ## Frontend
 
-- Ficha del activo: sección "Mantenimiento" (historial paginado, registrar, eliminar).
-- `/maintenance`: preventivos por vencer (30/60/90 días; vencidos en rojo) y bitácora general.
+- `/maintenance`: Calendario y Lista con filtros en la URL; altas (programar, iniciar ahora).
+- `/maintenance/:id`: detalle con acciones según estado y permisos, 409 con "Recargar" y evidencias.
+- Ficha del activo: lista compacta, aviso de EN_CURSO, registrar realizado, programar e iniciar ahora.
+- Modal de baja: aviso de EN_CURSO (bloquea) y de PROGRAMADOS que se cancelarán.
 
 ## Criterios de aceptación
 
-- [x] Registro, historial y baja lógica de mantenimientos
-- [x] Calendario de preventivos por vencer
-- [x] Programar mantenimientos a futuro (`scheduled_at`) y marcarlos realizados
-- [x] Correctivo que resuelve su incidente en un solo paso
+- [x] Programar, iniciar, completar y cancelar con bloqueo y liberación del activo
+- [x] Un solo mantenimiento en curso por activo
+- [x] Listado paginado con filtros, detalle y calendario (vencidos, próximos, preventivos sin programar)
+- [x] Editar y borrar con versión; borrado bloqueado por evidencias
+- [x] Registro retroactivo de un mantenimiento ya realizado
+- [x] La baja del activo respeta el mantenimiento en curso y cancela los programados
+- [ ] Correctivo que resuelve su incidente en un paso (pendiente: `plans/pendientes-backend.md`)
 - [ ] Recordatorios por correo (backlog)
