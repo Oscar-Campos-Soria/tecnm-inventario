@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref, useId, watch } from 'vue'
 import { maintenanceApi } from '../api'
 
-// Buscador de equipo (extraído de ScheduledMaintenance.vue:40-60). Busca con
+// Buscador de equipo (el que tenía la pantalla anterior de programados). Busca con
 // GET /api/assets?search= (assets.view) a partir de 2 letras, con debounce.
 export interface PickedAsset {
   assetId: number

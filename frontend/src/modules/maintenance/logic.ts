@@ -9,6 +9,7 @@ import type {
   MaintenanceListItem,
   MaintenanceSchedule,
   MaintenanceStatus,
+  RecordMaintenanceBody,
   ReleaseResult,
   ScheduleMaintenanceBody,
   StartDirectMaintenanceBody,
@@ -45,6 +46,11 @@ export const MESSAGES = {
   pastDate: 'La fecha ya pasó, quedará como vencido.',
   notEditable: 'Un mantenimiento completado o cancelado no se puede editar.',
   dateRange: 'La fecha final no puede ser anterior a la inicial.',
+  performedRequired: 'La fecha de realización es obligatoria.',
+  performedFuture: 'La fecha de realización no puede ser futura.',
+  startedAfter: 'El inicio no puede ser posterior a la fecha de realización.',
+  nextAfterPerformed: 'La fecha del próximo mantenimiento debe ser posterior a la de realización.',
+  recordDescriptionRequired: 'Describe qué se hizo en el mantenimiento.',
   costComma: 'Usa punto para los decimales y sin separador de miles (por ejemplo 1234.50).',
   versionConflict: 'Otra persona modificó este mantenimiento mientras lo veías. Recarga para ver los datos actuales antes de intentarlo de nuevo.',
 } as const
@@ -582,4 +588,67 @@ export function actionError(status: number, message: string): { kind: 'version' 
   const kind = conflictKind(status, message)
   if (kind === 'version') return { kind, message: MESSAGES.versionConflict }
   return { kind: kind ?? 'error', message }
+}
+
+// ---------- Commit D: registro retroactivo (POST /api/maintenance/record) ----------
+
+/**
+ * Fecha de realización: si es HOY se envía el instante actual (mediodía local
+ * podría quedar en el futuro y el backend lo rechaza); si es pasada, mediodía
+ * local en ISO UTC (no cambia de día al pasar a UTC).
+ */
+export function performedAtToIso(date: string, today: string, now: Date = new Date()): string {
+  return date === today ? now.toISOString() : dateInputToIso(date)
+}
+
+export interface RecordForm {
+  assetId: number
+  maintenanceTypeId: number | null
+  date: string
+  startDate: string
+  description: string
+  partsUsed: string
+  cost: string
+  nextDate: string
+  performedBy: number | null
+  incidentId: number | null
+}
+
+/**
+ * Valida el registro con los mismos mensajes que RecordMaintenanceValidator.
+ * Las fechas se comparan por día local. Inicio el mismo día que la realización
+ * se omite (el backend usa la fecha de realización); un día anterior va a mediodía.
+ */
+export function validateRecord(form: RecordForm, today: string, now: Date = new Date()): Result<RecordMaintenanceBody> {
+  if (form.maintenanceTypeId === null) return { ok: false, error: MESSAGES.typeRequired }
+  if (!form.date) return { ok: false, error: MESSAGES.performedRequired }
+  if (form.date > today) return { ok: false, error: MESSAGES.performedFuture }
+  if (form.startDate && form.startDate > form.date) return { ok: false, error: MESSAGES.startedAfter }
+  if (form.nextDate && form.nextDate <= form.date) return { ok: false, error: MESSAGES.nextAfterPerformed }
+  const description = form.description.trim()
+  if (description === '') return { ok: false, error: MESSAGES.recordDescriptionRequired }
+  if (description.length > LIMITS.textLength) return { ok: false, error: MESSAGES.descriptionLength }
+  if (form.partsUsed.trim().length > LIMITS.textLength) return { ok: false, error: MESSAGES.partsLength }
+  const cost = validateCost(form.cost)
+  if (!cost.ok) return cost
+  return {
+    ok: true,
+    value: {
+      assetId: form.assetId,
+      maintenanceTypeId: form.maintenanceTypeId,
+      performedAt: performedAtToIso(form.date, today, now),
+      startedAt: form.startDate && form.startDate < form.date ? dateInputToIso(form.startDate) : null,
+      description,
+      partsUsed: trimOrNull(form.partsUsed),
+      cost: cost.value,
+      nextMaintenanceAt: form.nextDate ? dateInputToIso(form.nextDate) : null,
+      performedBy: form.performedBy,
+      incidentId: form.incidentId,
+    },
+  }
+}
+
+/** Registro retroactivo: se puede ligar un incidente del activo en cualquier estado. */
+export function allIncidentOptions(items: readonly IncidentOptionSource[]): { id: number; label: string }[] {
+  return items.map((i) => ({ id: i.incidentId, label: `#${i.incidentId} ${i.title} (${i.statusName})` }))
 }

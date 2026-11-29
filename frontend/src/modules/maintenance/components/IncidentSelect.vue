@@ -2,12 +2,13 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { maintenanceApi } from '../api'
-import { openIncidentOptions } from '../logic'
+import { allIncidentOptions, openIncidentOptions } from '../logic'
 
-// Incidente opcional para ligar al iniciar: solo los ABIERTOS del activo indicado.
+// Incidente opcional para ligar. Al iniciar: solo los ABIERTOS del activo
+// (anyStatus=false). Al registrar algo ya hecho: cualquier estado (anyStatus).
 // Sin incidents.view no se ofrece (GET /api/incidents lo exige).
 const model = defineModel<number | null>({ required: true })
-const props = defineProps<{ assetId: number | null }>()
+const props = withDefaults(defineProps<{ assetId: number | null; anyStatus?: boolean }>(), { anyStatus: false })
 
 const { hasPermission } = useAuth()
 const canView = computed(() => hasPermission('incidents.view'))
@@ -23,8 +24,8 @@ watch(
     if (assetId === null || !canView.value) return
     const current = ++requestId
     maintenanceApi
-      .openIncidents(assetId)
-      .then((items) => current === requestId && (options.value = openIncidentOptions(items)))
+      .incidents(assetId, !props.anyStatus)
+      .then((items) => current === requestId && (options.value = props.anyStatus ? allIncidentOptions(items) : openIncidentOptions(items)))
       .catch(() => current === requestId && (options.value = []))
   },
   { immediate: true },
@@ -33,7 +34,7 @@ watch(
 
 <template>
   <div v-if="canView && assetId !== null">
-    <label :for="selectId" class="mb-1 block text-sm font-medium text-foreground">Incidente que atiende (opcional)</label>
+    <label :for="selectId" class="mb-1 block text-sm font-medium text-foreground">{{ anyStatus ? 'Incidente relacionado (opcional)' : 'Incidente que atiende (opcional)' }}</label>
     <select
       :id="selectId"
       :value="model === null ? '' : String(model)"
@@ -41,7 +42,7 @@ watch(
       class="min-h-[44px] w-full cursor-pointer rounded-md border border-border bg-background px-2.5 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
       @change="model = ($event.target as HTMLSelectElement).value ? Number(($event.target as HTMLSelectElement).value) : null"
     >
-      <option value="">{{ options.length === 0 ? 'El equipo no tiene incidentes abiertos' : 'Ninguno' }}</option>
+      <option value="">{{ options.length === 0 ? (anyStatus ? 'El equipo no tiene incidentes' : 'El equipo no tiene incidentes abiertos') : 'Ninguno' }}</option>
       <option v-for="option in options" :key="option.id" :value="String(option.id)">{{ option.label }}</option>
     </select>
   </div>

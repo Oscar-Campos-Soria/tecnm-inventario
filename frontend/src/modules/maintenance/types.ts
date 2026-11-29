@@ -108,6 +108,28 @@ export interface StartDirectMaintenanceBody {
   incidentId: number | null
 }
 
+// POST /api/maintenance/record: un mantenimiento YA realizado (nace COMPLETADO).
+export interface RecordMaintenanceBody {
+  assetId: number
+  maintenanceTypeId: number
+  performedAt: string
+  startedAt: string | null
+  description: string
+  partsUsed: string | null
+  cost: number | null
+  nextMaintenanceAt: string | null
+  performedBy: number | null
+  incidentId: number | null
+}
+
+export interface RecordMaintenanceResponse {
+  maintenanceRecordId: number
+  status: MaintenanceStatus
+  assetId: number
+  performedAt: string
+  version: number
+}
+
 export interface StartMaintenanceBody {
   expectedVersion: number
   incidentId: number | null

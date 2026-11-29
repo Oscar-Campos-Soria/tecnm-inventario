@@ -14,7 +14,8 @@ import TechnicianSelect from './TechnicianSelect.vue'
 
 // Programar (POST /api/maintenance): queda PROGRAMADO. Solo fecha, a mediodía local;
 // una fecha pasada no se bloquea (el backend la acepta), solo se avisa.
-const props = defineProps<{ open: boolean }>()
+// fixedAsset: desde la ficha del activo el equipo ya está elegido (sin buscador).
+const props = withDefaults(defineProps<{ open: boolean; fixedAsset?: PickedAsset | null }>(), { fixedAsset: null })
 const emit = defineEmits<{ close: []; created: [id: number] }>()
 
 const ids = { type: useId(), date: useId(), description: useId() }
@@ -27,7 +28,7 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return
-    asset.value = null
+    asset.value = props.fixedAsset
     form.value = { typeId: '', date: '', performedBy: null, description: '' }
     reset()
     loadMaintenanceTypes().then((list) => (types.value = list))
@@ -58,7 +59,8 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
 <template>
   <UiModal :open="open" title="Programar mantenimiento" @close="close">
     <form novalidate class="space-y-3" @submit.prevent="submit">
-      <AssetPicker v-model="asset" />
+      <p v-if="fixedAsset" class="text-sm text-foreground">Equipo: <span class="font-medium">{{ fixedAsset.inventoryCode }}</span></p>
+      <AssetPicker v-else v-model="asset" />
       <div class="grid gap-3 sm:grid-cols-2">
         <div>
           <label :for="ids.type" class="mb-1 block text-sm font-medium text-foreground">Tipo</label>

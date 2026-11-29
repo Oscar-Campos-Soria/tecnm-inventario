@@ -6,6 +6,9 @@ import {
   MESSAGES,
   buildUpdateBody,
   actionError,
+  allIncidentOptions,
+  performedAtToIso,
+  validateRecord,
   buildStartBody,
   clearedWarning,
   completeFormFrom,
@@ -563,5 +566,107 @@ describe('errores de una acción', () => {
   test('cualquier otro error: el mensaje del servidor', () => {
     assert.deepEqual(actionError(400, 'El activo ya tiene un mantenimiento en curso.'),
       { kind: 'error', message: 'El activo ya tiene un mantenimiento en curso.' })
+  })
+})
+
+// ---------- Commit D: registro retroactivo desde la ficha ----------
+
+describe('performedAtToIso: hoy = instante actual; pasado = mediodía local', () => {
+  test('hoy antes de mediodía envía el instante actual (mediodía sería futuro y el backend lo rechaza)', () => {
+    const now = new Date(2026, 10, 10, 9, 15)
+    const iso = performedAtToIso('2026-11-10', '2026-11-10', now)
+    assert.equal(iso, now.toISOString())
+    assert.ok(new Date(iso).getTime() <= now.getTime())
+  })
+  test('hoy por la tarde también envía el instante actual', () => {
+    const now = new Date(2026, 10, 10, 18, 40)
+    assert.equal(performedAtToIso('2026-11-10', '2026-11-10', now), now.toISOString())
+  })
+  test('una fecha pasada va a mediodía local', () => {
+    assert.equal(performedAtToIso('2026-11-03', '2026-11-10', new Date(2026, 10, 10, 9, 15)), dateInputToIso('2026-11-03'))
+  })
+})
+
+describe('validateRecord (POST /api/maintenance/record)', () => {
+  const today = '2026-11-10'
+  const now = new Date(2026, 10, 10, 9, 15)
+  const form = {
+    assetId: 3,
+    maintenanceTypeId: 1,
+    date: '2026-11-03',
+    startDate: '',
+    description: ' Se cambió la fuente ',
+    partsUsed: ' Fuente 500 W ',
+    cost: '850.50',
+    nextDate: '',
+    performedBy: null,
+    incidentId: null,
+  }
+
+  test('cuerpo completo; inicio omitido = el backend usa la fecha de realización', () => {
+    assert.deepEqual(validateRecord(form, today, now), {
+      ok: true,
+      value: {
+        assetId: 3,
+        maintenanceTypeId: 1,
+        performedAt: dateInputToIso('2026-11-03'),
+        startedAt: null,
+        description: 'Se cambió la fuente',
+        partsUsed: 'Fuente 500 W',
+        cost: 850.5,
+        nextMaintenanceAt: null,
+        performedBy: null,
+        incidentId: null,
+      },
+    })
+  })
+
+  test('hoy antes de mediodía: performedAt no queda en el futuro', () => {
+    const result = validateRecord({ ...form, date: today }, today, now)
+    assert.equal(result.ok, true)
+    if (result.ok) assert.ok(new Date(result.value.performedAt).getTime() <= now.getTime())
+  })
+
+  test('inicio en un día anterior va a mediodía; el mismo día se omite', () => {
+    const before = validateRecord({ ...form, startDate: '2026-11-01' }, today, now)
+    assert.equal(before.ok, true)
+    if (before.ok) assert.equal(before.value.startedAt, dateInputToIso('2026-11-01'))
+    const same = validateRecord({ ...form, startDate: '2026-11-03' }, today, now)
+    assert.equal(same.ok, true)
+    if (same.ok) assert.equal(same.value.startedAt, null)
+  })
+
+  test('próximo posterior a la fecha de realización, a mediodía local', () => {
+    const result = validateRecord({ ...form, nextDate: '2027-05-03' }, today, now)
+    assert.equal(result.ok, true)
+    if (result.ok) assert.equal(result.value.nextMaintenanceAt, dateInputToIso('2027-05-03'))
+  })
+
+  test('mismos mensajes que el backend', () => {
+    assert.deepEqual(validateRecord({ ...form, maintenanceTypeId: null }, today, now), { ok: false, error: MESSAGES.typeRequired })
+    assert.deepEqual(validateRecord({ ...form, date: '' }, today, now), { ok: false, error: MESSAGES.performedRequired })
+    assert.deepEqual(validateRecord({ ...form, date: '2026-11-11' }, today, now), { ok: false, error: MESSAGES.performedFuture })
+    assert.deepEqual(validateRecord({ ...form, startDate: '2026-11-04' }, today, now), { ok: false, error: MESSAGES.startedAfter })
+    assert.deepEqual(validateRecord({ ...form, description: '  ' }, today, now), { ok: false, error: MESSAGES.recordDescriptionRequired })
+    assert.deepEqual(validateRecord({ ...form, cost: '1.255' }, today, now), { ok: false, error: MESSAGES.costDecimals })
+    assert.equal(MESSAGES.performedFuture, 'La fecha de realización no puede ser futura.')
+    assert.equal(MESSAGES.recordDescriptionRequired, 'Describe qué se hizo en el mantenimiento.')
+  })
+
+  test('próximo anterior o igual a la fecha de realización se rechaza', () => {
+    assert.deepEqual(validateRecord({ ...form, nextDate: '2026-11-03' }, today, now), { ok: false, error: MESSAGES.nextAfterPerformed })
+    assert.deepEqual(validateRecord({ ...form, nextDate: '2026-11-01' }, today, now), { ok: false, error: MESSAGES.nextAfterPerformed })
+  })
+})
+
+describe('allIncidentOptions: registro retroactivo liga incidentes en cualquier estado', () => {
+  test('incluye resueltos y cerrados', () => {
+    assert.deepEqual(
+      allIncidentOptions([
+        { incidentId: 9, title: 'No enciende', statusCode: 'ABIERTO', statusName: 'Abierto' },
+        { incidentId: 5, title: 'Viejo', statusCode: 'CERRADO', statusName: 'Cerrado' },
+      ]),
+      [{ id: 9, label: '#9 No enciende (Abierto)' }, { id: 5, label: '#5 Viejo (Cerrado)' }],
+    )
   })
 })
