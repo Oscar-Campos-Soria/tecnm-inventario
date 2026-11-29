@@ -52,7 +52,9 @@ public sealed class Fase56SeguridadTests : PostgresTestBase
     }
 
     // El 403 de una política de permiso lo genera ASP.NET antes de llegar a
-    // ningún handler: tampoco debe revelar el rol ni el permiso exigido.
+    // ningún handler: tampoco debe revelar el rol ni el permiso exigido. Desde el
+    // bloque G lleva el mismo ProblemDetails genérico que el resto de 403
+    // (ProblemDetailsAuthorizationResultHandler); antes era un cuerpo vacío.
     [DockerFact]
     public async Task Forbidden_PorPoliticaDePermiso_NoRevelaRolNiPermiso()
     {
@@ -78,7 +80,7 @@ public sealed class Fase56SeguridadTests : PostgresTestBase
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.DoesNotContain("SD56_SINPERM", body);
         Assert.DoesNotContain("users.manage", body);
-        Assert.True(body.Length == 0, $"cuerpo inesperado ({response.Content.Headers.ContentType}): {body}");
+        Assert.Equal(GenericForbidden, JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString());
     }
 
     // ── R2: P0001 ──────────────────────────────────────────────────────────

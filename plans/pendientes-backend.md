@@ -43,5 +43,7 @@ De mayor a menor riesgo.
 6. **Historial de un activo borrado da 404** (`Features/History/GetAssetTimeline/GetAssetTimelineHandler.cs:26`): comprueba
    que el activo exista con el filtro "SoftDelete" activo. La regla 20 admite esa excepción, pero exige que esté comentada
    (o, mejor, mostrar el historial también del activo borrado).
-7. **403 sin cuerpo** en `[Authorize(Policy = …)]`: el frontend muestra "Error 403". Lo cubre el bloque G
-   (`IAuthorizationMiddlewareResultHandler` que responde ProblemDetails con el texto fijo).
+7. ~~**403 sin cuerpo** en `[Authorize(Policy = …)]`~~ — **HECHO (bloque G):** `Common/Authorization/ProblemDetailsAuthorizationResultHandler.cs`
+   responde 403 `application/problem+json` con "No tienes permiso para realizar esta acción." (detalle solo en el log);
+   sin sesión, 401 como antes. Tests: `Integration/ForbiddenProblemDetailsTests.cs`.
+8. **MSB3030 en builds incrementales:** revisar si `TecnmInventario.Api.csproj` incluye `tests/**/bin` como contenido (Lote 6).

@@ -193,6 +193,7 @@ foreach (var tool in typeof(Program).Assembly.GetTypes().Where(t => t is { IsCla
              && typeof(TecnmInventario.Api.Features.Assistant.Shared.IAssistantTool).IsAssignableFrom(t)))
     builder.Services.AddScoped(typeof(TecnmInventario.Api.Features.Assistant.Shared.IAssistantTool), tool);
 builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, ProblemDetailsAuthorizationResultHandler>();
 
 builder.Services.Configure<TecnmInventario.Api.Features.Tickets.Shared.TicketOptions>(
     builder.Configuration.GetSection(TecnmInventario.Api.Features.Tickets.Shared.TicketOptions.SectionName));

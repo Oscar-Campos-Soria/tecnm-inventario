@@ -29,7 +29,8 @@ public class ExceptionHandlingMiddleware
 
     // R1: cuerpo único de todo 403 por permiso. El detalle (rol, tipo, permiso)
     // va solo al log: el cliente no debe aprender cómo está armada la autorización.
-    private const string ForbiddenMessage = "No tienes permiso para realizar esta acción.";
+    // Público: también lo usa ProblemDetailsAuthorizationResultHandler (403 de política).
+    public const string ForbiddenMessage = "No tienes permiso para realizar esta acción.";
 
     // R2: cualquier P0001 que no esté en la lista blanca sale con este texto.
     private const string GenericRaiseMessage = "La operación no cumple las reglas del sistema.";

@@ -18,7 +18,8 @@ con códigos y mensajes exactos: `docs/FRONTEND-PENDIENTES-SEGURIDAD.md`.
 | Sesión perdida: avisar y navegar a `/login` **una sola vez** (`sessionLostNotified`) | No: cada 401 llama a `sessionLost()` | Implementar, conservando el `?redirect=` de Vue |
 | `download()` con la misma lógica de 401 | Parcial: ya usa `send()` (un refresh y un reintento), pero tiene su propia rama de 401 | Unificar con `handleResponse` |
 | Mensajes en español por estado (`STATUS_MESSAGES`); nunca el `title` ni los `errors` automáticos de ASP.NET; sí el primer error de FluentValidation | Usa `errors[0] ?? detail ?? title ?? "Error N"` | Implementar |
-| 403 sin cuerpo, 413 y errores de red en la petición inicial con mensaje fijo en español | No: un 403 de política sin cuerpo se ve "Error 403" | Implementar. El 403 de política lo corrige además el bloque G del backend (403 con `detail`) |
+| 403 sin cuerpo | **HECHO (bloque G, backend):** el 403 de política ya trae `detail` y `http.ts` lo muestra | — |
+| 413 y errores de red en la petición inicial con mensaje fijo en español | No | Implementar |
 
 **Tests:** `8d94938` traía `http.test.ts` con 16 casos sobre Vitest (A1-A12). Vitest **no** se integró.
 Hoy existe `node --test` (`npm test`) para lógica pura; `http.ts` depende de `fetch`, `document.cookie` y
