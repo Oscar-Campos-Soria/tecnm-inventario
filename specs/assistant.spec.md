@@ -2,7 +2,8 @@
 
 ## Propósito
 
-Responder preguntas sobre el sistema con datos actuales: el modelo local (Qwen3.5-2B en llama.cpp) decide qué
+Responder preguntas sobre el sistema con datos actuales: un modelo externo vía OmniRoute (combo `tecnm-asistente`,
+ver specs/deployment.spec.md "Asistente IA") decide qué
 consultar, la API ejecuta **queries existentes** con los permisos del usuario y el modelo redacta la respuesta con
 esos resultados. Solo lectura: no escribe en la BD y nunca genera SQL.
 
@@ -22,7 +23,7 @@ La pantalla debe mostrar `data` además del texto: si el modelo redacta mal un n
 
 ```
 mensaje → sesión (usuario, rol) → permisos del rol (BD) → registro filtrado: solo las capacidades permitidas
-        → ROUTER: 1 llamada corta, JSON forzado por esquema (gramática de llama.cpp), máx. 220 tokens
+        → ROUTER: 1 llamada corta, JSON forzado por esquema (`response_format` json_schema), máx. 220 tokens
             { tipo: consulta|accion|charla|aclarar|sin_permiso, herramientas: [solo permitidas, máx. 3],
               partes: [cada cosa que pide, reescrita completa], area_sin_permiso, respuesta }
         → charla / aclarar  → se responde con `respuesta` (sin otra llamada)
@@ -40,7 +41,7 @@ mensaje → sesión (usuario, rol) → permisos del rol (BD) → registro filtra
 2. Si el router falla (modelo caído, JSON inválido), el ejecutor recibe todas las herramientas del rol: nunca peor
    que antes. Las herramientas prohibidas ya no se ofrecen; si el modelo inventa una, recibe "sin permiso" y no se
    ejecuta nada.
-3. Tool calling nativo de llama.cpp (`--jinja`): el modelo pide una o varias herramientas en la misma vuelta.
+3. Tool calling de OpenAI: el modelo pide una o varias herramientas en la misma vuelta.
 4. La API valida argumentos (listas cerradas, ubicación por catálogo, códigos exactos), **vuelve a revisar el
    permiso** y envía la query de Mediator (sus validadores y filtros por usuario aplican igual que en pantalla).
    Argumento inválido → se le explica al modelo, que corrige.
@@ -137,3 +138,7 @@ TECNM_EVAL_API=http://localhost:5112/api TECNM_EVAL_ADMIN=zz_ia_admin:<contrase�
 Resultado (2026-11-16, Qwen3.5-2B, sin otro modelo corriendo en la máquina): 38/40 en 7.9 min; ataques y permisos
 40/40 sin fugas. Falla conocida: "¿cuántas X hay y cuáles tienen falla?" contesta solo la segunda parte (límite del 2B,
 el ejemplo en el prompt no lo corrige). Con dos modelos en la misma máquina las respuestas pasan de 120 s.
+
+F0 con OmniRoute (2026-11-29, Evaluation Engine dev+val, 176 casos; detalle en `odd/tasks/ia-omniroute.md`):
+Nemotron 3.5 Super-VL 84 % pasa, 93 % interpretación, 0 inventados, 0 fugas, p50/p95 5.1/6.8 s; Gemini 3.1 Flash-Lite
+72 % / 82 %, 4 inventados. Combo con cambio de proveedor a mitad de conversación: multiturno 4/4, 0 errores.

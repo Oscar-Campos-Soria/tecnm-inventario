@@ -22,12 +22,12 @@ public static class RouteKinds
 }
 
 /// <summary>
-/// Router: una llamada corta al mismo modelo con salida JSON forzada por esquema (gramática de llama.cpp). Ve solo
+/// Router: una llamada corta al mismo modelo con salida JSON forzada por esquema (response_format json_schema). Ve solo
 /// el resumen de una línea de cada capacidad que el rol tiene y los nombres de las áreas que no tiene; no ve datos,
 /// no ejecuta nada y no decide permisos (el backend los vuelve a revisar al ejecutar). Si falla, el orquestador sigue
 /// sin router (todas las herramientas permitidas): nunca queda peor que antes.
-/// Medido en CPU: cada token generado cuesta ~60 ms, así que el esquema (anyOf) solo pide lo que cada tipo necesita.
-/// Sin maxLength: en la gramática de llama.cpp un tope de largo bajó la generación a 0.5 tokens/s; el tope lo pone max_tokens.
+/// El esquema (anyOf) solo pide lo que cada tipo necesita: menos tokens de salida, menos latencia y cuota.
+/// Sin maxLength (no todos los proveedores lo respetan); el tope lo pone max_tokens.
 /// </summary>
 public static class AssistantRouter
 {

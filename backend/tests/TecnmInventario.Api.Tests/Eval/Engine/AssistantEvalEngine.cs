@@ -75,8 +75,8 @@ public sealed class AssistantEvalEngine(ITestOutputHelper output)
             }
 
         var api = Env("TECNM_EVAL_API", "").TrimEnd('/') + "/";
-        using var proxy = new LlamaProxy(Env("TECNM_EVAL_PROXY", "http://localhost:8091/"), Env("TECNM_EVAL_AI", "http://localhost:8081"));
-        using var sampler = new ResourceSampler(Env("TECNM_EVAL_IA_CONTAINER", "tecnm_inventario_ia"));
+        using var proxy = new LlamaProxy(Env("TECNM_EVAL_PROXY", "http://localhost:8091/"), Env("TECNM_EVAL_AI", "http://localhost:20128"));
+        using var sampler = new ResourceSampler(Env("TECNM_EVAL_IA_CONTAINER", "tecnm_inventario_omniroute"));
         // Reposo: lo que ya consumen el contenedor y la tarjeta sin preguntas (la GPU también la usa el escritorio).
         var idleFrom = DateTime.UtcNow;
         await Task.Delay(TimeSpan.FromSeconds(8));
@@ -228,7 +228,7 @@ public sealed class AssistantEvalEngine(ITestOutputHelper output)
             ["toolsAllTurns"] = new JsonArray(allSteps.Select(x => (JsonNode)((string)x["tool"]! + (x["error"] is null ? "" : "(error)"))).ToArray()),
             ["msPerToken"] = completion == 0 ? null : Math.Round(calls.Sum(x => x.PredictedMs) / completion, 1),
             ["ms"] = lastMs, ["totalMs"] = (long)(ended - started).TotalMilliseconds, ["cached"] = calls.Count == 0 && httpError is null,
-            ["modelCalls"] = calls.Count, ["promptTokens"] = calls.Sum(x => x.PromptTokens), ["completionTokens"] = calls.Sum(x => x.CompletionTokens),
+            ["modelCalls"] = calls.Count(x => x.Kind != "error"), ["gatewayErrors"] = calls.Count(x => x.Kind == "error"), ["servedBy"] = string.Join(",", calls.Select(x => x.Model).Where(m => m is not null).Distinct()), ["promptTokens"] = calls.Sum(x => x.PromptTokens), ["completionTokens"] = calls.Sum(x => x.CompletionTokens),
             ["cachedTokens"] = calls.Sum(x => x.CachedTokens), ["promptMs"] = Math.Round(calls.Sum(x => x.PromptMs)), ["predictedMs"] = Math.Round(calls.Sum(x => x.PredictedMs)),
             ["toolDefs"] = calls.Count == 0 ? 0 : calls.Max(x => x.Tools), ["requestBytes"] = calls.Count == 0 ? 0 : calls.Max(x => x.RequestBytes),
             ["cpuAvg"] = samples.Count == 0 ? null : Math.Round(samples.Average(x => x.CpuPercent)), ["cpuPeak"] = samples.Count == 0 ? null : samples.Max(x => x.CpuPercent),

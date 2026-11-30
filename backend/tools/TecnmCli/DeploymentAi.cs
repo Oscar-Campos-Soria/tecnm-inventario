@@ -1,246 +1,209 @@
 using System.Diagnostics;
-using System.Text;
-using System.Text.Json;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 
 namespace TecnmCli;
 
-/// <summary>Asistente IA: modelo local en el contenedor "ia" (perfil de compose), sin puerto publicado.</summary>
+/// <summary>
+/// Asistente IA: OmniRoute en el contenedor "omniroute" (perfil "ia") reparte entre proveedores externos.
+/// Panel solo en 127.0.0.1:20128 del servidor; claves de proveedores y combos viven en su volumen.
+/// </summary>
 internal sealed partial class Deployment
 {
-    private string ModelDir => Path.Combine(Root, "database", "models");
-    private string PathOf(AiModel.ModelFile file) => Path.Combine(ModelDir, file.FileName);
+    public string AiStatusLine() => AiGateway.Enabled(Env) ? (AiHealthy() ? "IA: ● lista" : "IA: ○ sin responder") : "IA: apagada";
 
-    public string AiStatusLine() => AiModel.Enabled(Env) ? (AiHealthy() ? "IA: ● lista" : "IA: ○ sin responder") : "IA: apagada";
-
-    /// <param name="gpu">auto, cpu, nvidia o vulkan (ya validado).</param>
-    public bool AiInstall(string? from, string gpu = "auto")
+    /// <param name="askKeys">API keys de los proveedores: TECNM_NVIDIA_API_KEY / TECNM_GEMINI_API_KEY, si no
+    /// NVIDIA_API_KEY / GEMINI_API_KEY de .env.prod; si faltan, el menú las pide sin mostrarlas (el comando directo nunca pregunta).</param>
+    public bool AiInstall(bool askKeys = false)
     {
-        Ui.Title("Instalar asistente IA");
+        Ui.Title("Instalar asistente IA (OmniRoute)");
         Ready();
-        Directory.CreateDirectory(ModelDir);
-
-        foreach (var file in AiModel.Files)
-        {
-            if (AiModel.Matches(PathOf(file), file)) Ui.Ok($"{file.FileName} ya está y su huella coincide.");
-            else if (!(from is null ? Download(file) : CopyFrom(from, file))) return false;
-        }
-        foreach (var old in AiModel.Stale(Directory.GetFiles(ModelDir).Select(Path.GetFileName)!))
-        {
-            File.Delete(Path.Combine(ModelDir, old));
-            Ui.Info($"Modelo anterior borrado: {old}");
-        }
-
-        var renderNode = OperatingSystem.IsLinux() && Directory.Exists("/dev/dri") && Directory.GetFiles("/dev/dri", "renderD*").Length > 0;
-        var mode = AiAccel.Choose(gpu, NvidiaVramMiB(), renderNode);
-        var env = ProdEnv.Set(File.ReadAllText(EnvFile), "COMPOSE_PROFILES", AiModel.Profile);
-        if (!Env.ContainsKey("IA_THREADS")) env = ProdEnv.Set(env, "IA_THREADS", AiAccel.Threads(Environment.ProcessorCount).ToString());
+        var env = AiGateway.WithSecrets(File.ReadAllText(EnvFile));
+        env = ProdEnv.Set(env, "COMPOSE_PROFILES", AiGateway.Profile);
+        if (string.IsNullOrEmpty(ProdEnv.Parse(env).GetValueOrDefault("IA_MODEL"))) env = ProdEnv.Set(env, "IA_MODEL", AiGateway.DefaultModel);
         Certificates.WriteSecret(EnvFile, env);
 
-        if (StartAi(mode)) return AiTest();
-        if (mode == AiAccel.Cpu) return false;
-        Ui.Warn($"La tarjeta ({mode}) no funcionó; sigo con el procesador. Para reintentar: tecnm ai install --gpu {mode}.");
-        return StartAi(AiAccel.Cpu) && AiTest();
-    }
-
-    /// <summary>Guarda IA_GPU, levanta el contenedor y espera; con tarjeta, exige que llama.cpp haya cargado capas en ella.</summary>
-    private bool StartAi(string mode)
-    {
-        Certificates.WriteSecret(EnvFile, ProdEnv.Set(File.ReadAllText(EnvFile), "IA_GPU", mode));
-        Ui.Info($"Aceleración: {AccelName(mode)}");
-        if (Shell.Stream("docker", Compose("up", "-d", "ia")) != 0) return false;
-
-        Ui.Progress("Cargando el modelo");
-        var healthy = false;
-        for (var i = 0; i < 90 && !(healthy = AiHealthy()); i++)
+        if (Shell.Stream("docker", Compose("up", "-d", AiGateway.Service)) != 0) return false;
+        Ui.Progress("Esperando a OmniRoute");
+        var up = false;
+        for (var i = 0; i < 60 && !(up = AiHealthy()); i++)
         {
             Ui.Progress(".");
             Thread.Sleep(2000);
         }
         Ui.Progress("\n");
-        if (!healthy)
+        if (!up) { Ui.Error("OmniRoute no respondió en 2 minutos. Revisa: docker compose logs omniroute"); return false; }
+
+        var key = PrepareGateway(askKeys, out var providers);
+        if (key is null) return false;
+        if (key.Length > 0)
         {
-            Ui.Error("El modelo no respondió en 3 minutos. Revisa: docker compose logs ia");
-            return false;
+            Certificates.WriteSecret(EnvFile, ProdEnv.Set(File.ReadAllText(EnvFile), "IA_API_KEY", key));
+            Ui.Ok("Clave de la API creada en OmniRoute (sin caché de respuestas) y guardada en database/.env.prod.");
         }
-        if (mode != AiAccel.Cpu)
-        {
-            var layers = AiGpuLayers();
-            if (layers == 0) { Ui.Error("llama.cpp arrancó, pero no cargó nada en la tarjeta (corre en procesador)."); return false; }
-            Ui.Ok($"{layers} capas del modelo en la tarjeta.");
-        }
-        Ui.Ok("Asistente IA listo (solo la API lo ve, por la red interna).");
-        return true;
+        // La API lee IA_API_KEY e IA_MODEL al arrancar.
+        if (Shell.Stream("docker", Compose("up", "-d", "api")) != 0) return false;
+        Ui.Ok("OmniRoute encendido; solo la API le habla por la red interna.");
+        if (providers == 0) { PanelHelp(); return true; }
+        return AiTest();
     }
 
-    private static long? NvidiaVramMiB()
+    /// <summary>
+    /// Entra al panel con OMNIROUTE_PASSWORD: crea el combo recomendado si falta, da de alta los proveedores con clave
+    /// y crea la clave de la API si falta. Devuelve la clave nueva, "" si ya había una, o null si algo falló.
+    /// <paramref name="providers"/>: proveedores conectados al terminar.
+    /// </summary>
+    private string? PrepareGateway(bool askKeys, out int providers)
     {
-        var (code, output) = Shell.Capture("nvidia-smi", ["--query-gpu=memory.total", "--format=csv,noheader,nounits"]);
-        return code == 0 ? AiAccel.ParseVram(output) : null;
-    }
-
-    private int AiGpuLayers() => AiAccel.OffloadedLayers(Shell.Capture("docker", Compose("logs", "ia")).Output);
-
-    private static string AccelName(string mode) => mode switch
-    {
-        AiAccel.Nvidia => "tarjeta NVIDIA (CUDA)",
-        AiAccel.Vulkan => "tarjeta AMD/Intel (Vulkan)",
-        _ => "procesador",
-    };
-
-    /// <summary>Descarga a .part y solo la renombra si tamaño y SHA256 coinciden.</summary>
-    private bool Download(AiModel.ModelFile file)
-    {
-        var part = PathOf(file) + ".part";
-        Ui.Info($"Descargando {file.Url}");
+        providers = 0;
         try
         {
-            using var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-            using var response = client.GetAsync(file.Url, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
-            response.EnsureSuccessStatusCode();
-            using var source = response.Content.ReadAsStream();
-            using (var target = File.Create(part))
+            using var http = new HttpClient(new HttpClientHandler { CookieContainer = new CookieContainer() })
+                { BaseAddress = new Uri(AiGateway.LocalUrl), Timeout = TimeSpan.FromSeconds(30) };
+            var login = http.PostAsJsonAsync("api/auth/login", new { password = Env["OMNIROUTE_PASSWORD"] }).GetAwaiter().GetResult();
+            if (!login.IsSuccessStatusCode) { Ui.Error($"El panel de OmniRoute rechazó la contraseña ({(int)login.StatusCode})."); return null; }
+
+            var model = Env.GetValueOrDefault("IA_MODEL", AiGateway.DefaultModel);
+            var combos = http.GetFromJsonAsync<JsonNode>("api/combos").GetAwaiter().GetResult();
+            if (combos?["combos"]?.AsArray().All(c => c?["name"]?.GetValue<string>() != model) ?? true)
             {
-                // shortcut: sin reanudar descargas cortadas; si se corta, se vuelve a empezar.
-                var buffer = new byte[1 << 20];
-                long done = 0;
-                var lastPercent = -1;
-                int read;
-                while ((read = source.Read(buffer)) > 0)
-                {
-                    target.Write(buffer, 0, read);
-                    done += read;
-                    var percent = (int)(done * 100 / file.Size);
-                    if (percent != lastPercent) { Ui.Progress($"\r  {percent}% ({done / 1_048_576} MB)"); lastPercent = percent; }
-                }
+                var combo = http.PostAsJsonAsync("api/combos", new { name = model, strategy = "priority", models = AiGateway.DefaultComboModels })
+                    .GetAwaiter().GetResult();
+                if (combo.IsSuccessStatusCode) Ui.Ok($"Combo {model} creado: {string.Join(" → ", AiGateway.DefaultComboModels)}.");
+                else Ui.Warn($"No se pudo crear el combo {model} ({(int)combo.StatusCode}); créalo en el panel.");
             }
-            Ui.Progress("\n");
+
+            var connected = (http.GetFromJsonAsync<JsonNode>("api/providers").GetAwaiter().GetResult()?["connections"]?.AsArray() ?? [])
+                .Select(c => c?["provider"]?.GetValue<string>()).ToHashSet();
+            foreach (var (provider, name, site) in new[] { ("nvidia", "NVIDIA", "build.nvidia.com"), ("gemini", "GEMINI", "aistudio.google.com") })
+            {
+                if (connected.Contains(provider)) { Ui.Ok($"{name}: ya conectado."); continue; }
+                // Orden: variable de entorno, luego .env.prod (NVIDIA_API_KEY / GEMINI_API_KEY, no se versiona),
+                // y solo desde el menú se pregunta.
+                var apiKey = Environment.GetEnvironmentVariable($"TECNM_{name}_API_KEY") is { Length: > 0 } fromProcess ? fromProcess
+                    : Env.GetValueOrDefault($"{name}_API_KEY") is { Length: > 0 } fromEnvFile ? fromEnvFile
+                    : askKeys ? Ui.Secret($"API key de {name} ({site}; Enter para omitir)") : "";
+                if (apiKey.Trim().Length == 0) { Ui.Info($"{name}: sin clave, se omite."); continue; }
+                var added = http.PostAsJsonAsync("api/providers", new { provider, name = $"tecnm-{provider}", apiKey = apiKey.Trim() })
+                    .GetAwaiter().GetResult();
+                if (added.IsSuccessStatusCode) { connected.Add(provider); Ui.Ok($"{name}: conectado."); }
+                else Ui.Warn($"{name}: OmniRoute rechazó la clave ({(int)added.StatusCode}).");
+            }
+            providers = connected.Count(p => p is "nvidia" or "gemini");
+
+            // Una IA_API_KEY que OmniRoute ya no reconoce (volumen nuevo o borrado) se reemplaza.
+            if (Env.GetValueOrDefault("IA_API_KEY") is { Length: > 0 } current && KeyWorks(current)) return "";
+
+            // bypass: sin caché de respuestas (guardaría preguntas y datos 30 min y fingiría latencias).
+            var created = http.PostAsJsonAsync("api/keys", new { name = "tecnm-api", cacheDefaultMode = "bypass" }).GetAwaiter().GetResult();
+            var body = created.Content.ReadFromJsonAsync<JsonNode>().GetAwaiter().GetResult();
+            var key = (body?["key"] ?? body?["apiKey"])?.GetValue<string>();
+            if (!created.IsSuccessStatusCode || string.IsNullOrEmpty(key)) { Ui.Error($"OmniRoute no creó la clave ({(int)created.StatusCode})."); return null; }
+            return key;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            Ui.Progress("\n");
-            File.Delete(part);
-            Ui.Error($"Falló la descarga: {ex.Message}. Sin internet: tecnm ai install --from <carpeta con los .gguf>.");
+            Ui.Error($"No se pudo preparar OmniRoute: {ex.Message}");
+            return null;
+        }
+    }
+
+    private void PanelHelp()
+    {
+        Ui.Info("""
+
+            Falta al menos una API key de proveedor. Ponla en database/.env.prod (NVIDIA_API_KEY de build.nvidia.com,
+            GEMINI_API_KEY de aistudio.google.com) y vuelve a correr tecnm ai install, o córrelo desde el menú (las pide). También se pueden capturar en el panel (http://127.0.0.1:20128 en el servidor,
+            contraseña OMNIROUTE_PASSWORD de database/.env.prod).
+            Antes de usar datos institucionales reales, revisa la política de datos de cada proveedor.
+            """);
+    }
+
+    private static bool KeyWorks(string key)
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            return http.GetAsync(AiGateway.LocalUrl + "/v1/models").GetAwaiter().GetResult().IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
             return false;
         }
-        return Accept(part, file);
     }
 
-    private bool CopyFrom(string folder, AiModel.ModelFile file)
+    private bool AiHealthy()
     {
-        var source = Path.Combine(folder, file.FileName);
-        if (!File.Exists(source)) { Ui.Error($"No existe {source}."); return false; }
-        var part = PathOf(file) + ".part";
-        Ui.Info($"Copiando {file.FileName}…");
-        File.Copy(source, part, overwrite: true);
-        return Accept(part, file);
-    }
-
-    private bool Accept(string part, AiModel.ModelFile file)
-    {
-        Ui.Info("Comprobando la huella digital (SHA256)…");
-        if (!AiModel.Matches(part, file))
+        try
         {
-            File.Delete(part);
-            Ui.Error($"El archivo no es {file.FileName} (tamaño o SHA256 distinto): dañado o alterado. Se borró.");
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+            return http.GetAsync(AiGateway.LocalUrl + "/api/health").GetAwaiter().GetResult().IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
             return false;
         }
-        File.Move(part, PathOf(file), overwrite: true);
-        Ui.Ok($"Verificado: database/models/{file.FileName}");
-        return true;
     }
-
-    private bool AiHealthy() =>
-        Shell.Capture("docker", Compose("exec", "-T", "ia", "curl", "-fs", "http://localhost:8080/health")).Code == 0;
 
     public AiStatusInfo AiStatus()
     {
         Ui.Title("Asistente IA");
         RequireInstalled();
-        var enabled = AiModel.Enabled(Env);
+        var enabled = AiGateway.Enabled(Env);
         var healthy = enabled && AiHealthy();
+        var keyConfigured = !string.IsNullOrEmpty(Env.GetValueOrDefault("IA_API_KEY"));
+        var model = Env.GetValueOrDefault("IA_MODEL", AiGateway.DefaultModel);
         Ui.Info(enabled ? (healthy ? "IA: ● lista" : "IA: ○ sin responder") : "IA: apagada");
-        var gpu = Env.GetValueOrDefault("IA_GPU", AiAccel.Cpu);
-        int? layers = healthy && gpu != AiAccel.Cpu ? AiGpuLayers() : null;
-        Ui.Info($"Aceleración: {AccelName(gpu)}{(layers is { } l ? $" ({l} capas en la tarjeta)" : "")}");
-        var files = AiModel.Files.Select(f => new AiFileInfo(f.FileName, AiModel.Matches(PathOf(f), f))).ToList();
-        foreach (var file in files)
-            Ui.Info(file.Verified ? $"{file.Name}: huella correcta" : $"{file.Name}: no descargado o dañado");
+        Ui.Info($"Combo: {model} · clave de la API: {(keyConfigured ? "configurada" : "falta (tecnm ai install)")}");
         string? usage = null;
-        var (code, id) = Shell.Capture("docker", Compose("ps", "-q", "ia"));
+        var (code, id) = Shell.Capture("docker", Compose("ps", "-q", AiGateway.Service));
         if (code == 0 && id.Trim().Length > 0)
         {
             usage = Shell.Capture("docker", ["stats", "--no-stream", "--format", "Memoria: {{.MemUsage}}   CPU: {{.CPUPerc}}", id.Trim()]).Output.Trim();
             Ui.Info(usage);
         }
-        return new AiStatusInfo(enabled, healthy, files, usage, gpu, layers);
+        return new AiStatusInfo(enabled, healthy, keyConfigured, model, usage);
     }
 
-    /// <summary>Prueba real: empareja encabezados de ejemplo con las columnas de la plantilla y mide la velocidad.</summary>
+    /// <summary>Prueba real: una pregunta corta por el combo; dice qué modelo contestó y en cuánto.</summary>
     public bool AiTest()
     {
-        Ui.Title("Prueba del modelo");
+        Ui.Title("Prueba del asistente IA");
         RequireInstalled();
-        if (!AiHealthy()) { Ui.Error("El asistente IA no responde. Instálalo o enciéndelo: tecnm ai install."); return false; }
-
-        string[] columns = ["codigo_inventario", "tipo", "fabricante", "modelo", "serie", "hostname", "ubicacion", "notas", "ninguna"];
-        var schema = new
-        {
-            type = "object",
-            properties = new Dictionary<string, object>
-            {
-                ["No. Inventario"] = new { type = "string", @enum = columns },
-                ["S/N"] = new { type = "string", @enum = columns },
-                ["Equipo"] = new { type = "string", @enum = columns },
-                ["Marca"] = new { type = "string", @enum = columns },
-                ["Fecha compra"] = new { type = "string", @enum = columns },
-            },
-            required = new[] { "No. Inventario", "S/N", "Equipo", "Marca", "Fecha compra" },
-        };
-        var body = JsonSerializer.Serialize(new
-        {
-            messages = new object[]
-            {
-                // Sin la descripción de cada columna el modelo responde "notas" a todo (probado).
-                new { role = "system", content = """
-                    Eres un asistente que empareja encabezados de un Excel de inventario de equipos de cómputo con las columnas de una plantilla.
-                    Columnas de la plantilla:
-                    - codigo_inventario: número o clave de inventario del activo
-                    - tipo: tipo de equipo (laptop, impresora, PC, monitor)
-                    - fabricante: marca o fabricante
-                    - modelo: modelo del equipo
-                    - serie: número de serie (S/N)
-                    - hostname: nombre del equipo en la red
-                    - ubicacion: lugar, aula, laboratorio o edificio
-                    - notas: observaciones o comentarios
-                    - ninguna: el encabezado no corresponde a ninguna columna (por ejemplo fechas o precios)
-                    Cada columna de la plantilla se usa a lo más una vez.
-                    """ },
-                new { role = "user", content = "Encabezados: No. Inventario, S/N, Equipo, Marca, Fecha compra" },
-            },
-            response_format = new { type = "json_schema", json_schema = new { schema } },
-            chat_template_kwargs = new { enable_thinking = false },
-            temperature = 0,
-        });
-
-        var watch = Stopwatch.StartNew();
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(body));
-        var (code, output) = Shell.Capture("docker", Compose("exec", "-T", "ia", "curl", "-fs", "-X", "POST",
-            "http://localhost:8080/v1/chat/completions", "-H", "Content-Type: application/json", "--data-binary", "@-"), input);
-        watch.Stop();
-        if (code != 0) { Ui.Error($"El modelo no contestó: {output.Trim()}"); return false; }
+        if (!AiHealthy()) { Ui.Error("OmniRoute no responde. Instálalo o enciéndelo: tecnm ai install."); return false; }
+        var key = Env.GetValueOrDefault("IA_API_KEY");
+        if (string.IsNullOrEmpty(key)) { Ui.Error("Falta IA_API_KEY: corre tecnm ai install."); return false; }
 
         try
         {
-            using var json = JsonDocument.Parse(output);
-            Ui.Info(json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "");
-            var speed = json.RootElement.TryGetProperty("timings", out var t) && t.TryGetProperty("predicted_per_second", out var s)
-                ? $", {s.GetDouble():0.0} tokens/s" : "";
-            Ui.Ok($"Respondió en {watch.Elapsed.TotalSeconds:0.0} s{speed}.");
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            var watch = Stopwatch.StartNew();
+            var response = http.PostAsJsonAsync(AiGateway.LocalUrl + "/v1/chat/completions", new
+            {
+                model = Env.GetValueOrDefault("IA_MODEL", AiGateway.DefaultModel),
+                reasoning_effort = "none",
+                max_tokens = 20,
+                messages = new[] { new { role = "user", content = "Responde solo: listo" } },
+            }).GetAwaiter().GetResult();
+            watch.Stop();
+            var body = response.Content.ReadFromJsonAsync<JsonNode>().GetAwaiter().GetResult();
+            if (!response.IsSuccessStatusCode)
+            {
+                Ui.Error($"OmniRoute respondió {(int)response.StatusCode}: {body?["error"]?["message"]}");
+                Ui.Info("¿Ya capturaste las claves de los proveedores en el panel? (tecnm ai install muestra los pasos)");
+                return false;
+            }
+            Ui.Info(body?["choices"]?[0]?["message"]?["content"]?.GetValue<string>() ?? "");
+            Ui.Ok($"Contestó {body?["model"]} en {watch.Elapsed.TotalSeconds:0.0} s.");
             return true;
         }
-        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            Ui.Error($"Respuesta inesperada: {output.Trim()}");
+            Ui.Error($"La prueba falló: {ex.Message}");
             return false;
         }
     }
@@ -249,13 +212,11 @@ internal sealed partial class Deployment
     {
         Ui.Title("Apagar asistente IA");
         RequireInstalled();
-        if (Shell.Stream("docker", Compose("rm", "-sf", "ia")) != 0) { Ui.Error("docker no pudo quitar el contenedor ia."); return false; }
+        if (Shell.Stream("docker", Compose("rm", "-sf", AiGateway.Service)) != 0) { Ui.Error("docker no pudo quitar el contenedor omniroute."); return false; }
         Certificates.WriteSecret(EnvFile, ProdEnv.Set(File.ReadAllText(EnvFile), "COMPOSE_PROFILES", ""));
-        Ui.Ok("Apagado. El modelo sigue en database/models/; tecnm ai install lo vuelve a encender sin descargar.");
+        Ui.Ok("Apagado. Claves y combos siguen en el volumen omniroute; tecnm ai install lo vuelve a encender.");
         return true;
     }
 }
 
-internal sealed record AiFileInfo(string Name, bool Verified);
-
-internal sealed record AiStatusInfo(bool Enabled, bool Healthy, IReadOnlyList<AiFileInfo> Files, string? Usage, string Gpu, int? GpuLayers);
+internal sealed record AiStatusInfo(bool Enabled, bool Healthy, bool KeyConfigured, string Model, string? Usage);

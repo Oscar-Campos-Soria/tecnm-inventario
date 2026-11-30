@@ -18,14 +18,14 @@ public sealed partial class AskAssistantHandler : ICommandHandler<AskAssistantCo
     [GeneratedRegex(@"\s+")]
     private static partial Regex Spaces();
 
-    private readonly ILocalAiClient _ai;
+    private readonly IAiClient _ai;
     private readonly ConversationStore _conversations;
     private readonly AssistantOrchestrator _orchestrator;
     private readonly ICurrentUserService _currentUser;
     private readonly IMemoryCache _cache;
     private readonly ILogger<AskAssistantHandler> _logger;
 
-    public AskAssistantHandler(ILocalAiClient ai, ConversationStore conversations, AssistantOrchestrator orchestrator,
+    public AskAssistantHandler(IAiClient ai, ConversationStore conversations, AssistantOrchestrator orchestrator,
         ICurrentUserService currentUser, IMemoryCache cache, ILogger<AskAssistantHandler> logger)
     {
         _ai = ai;

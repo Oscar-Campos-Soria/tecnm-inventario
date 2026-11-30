@@ -149,20 +149,18 @@ internal static class Menu
         var line = d.IsInstalled ? d.AiStatusLine() : "IA: instala el sistema primero";
         MenuItem[] items =
         [
-            new("1", "Instalar / encender (descarga ~1.9 GB)", "Asistente IA", "ai install"),
-            new("2", "Instalar desde una carpeta (sin internet)", "Asistente IA", "ai install --from <carpeta>"),
-            new("3", "Estado y memoria", "Asistente IA", "ai status"),
-            new("4", "Probar", "Asistente IA", "ai test"),
-            new("5", "Apagar (conserva el modelo)", "Asistente IA", "ai disable"),
+            new("1", "Instalar / encender OmniRoute", "Asistente IA", "ai install"),
+            new("2", "Estado y memoria", "Asistente IA", "ai status"),
+            new("3", "Probar", "Asistente IA", "ai test"),
+            new("4", "Apagar (conserva claves y combos)", "Asistente IA", "ai disable"),
             new("0", "Volver", " "),
         ];
         switch (Ui.Choose("Asistente IA (carga masiva y Pregúntale)", items, () => Ui.Info($"\n  {line}")))
         {
-            case "1": d.AiInstall(null); break;
-            case "2": d.AiInstall(Ui.Ask("Carpeta con " + string.Join(" y ", AiModel.Files.Select(f => f.FileName)))); break;
-            case "3": d.AiStatus(); break;
-            case "4": d.AiTest(); break;
-            case "5": d.AiDisable(); break;
+            case "1": d.AiInstall(askKeys: true); break;
+            case "2": d.AiStatus(); break;
+            case "3": d.AiTest(); break;
+            case "4": d.AiDisable(); break;
         }
     }
 }

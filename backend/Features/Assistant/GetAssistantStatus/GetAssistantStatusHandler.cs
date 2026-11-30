@@ -8,11 +8,11 @@ namespace TecnmInventario.Api.Features.Assistant.GetAssistantStatus;
 
 public sealed class GetAssistantStatusHandler : IQueryHandler<GetAssistantStatusQuery, GetAssistantStatusResponse>
 {
-    private readonly ILocalAiClient _ai;
+    private readonly IAiClient _ai;
     private readonly AssistantOrchestrator _orchestrator;
     private readonly ICurrentUserService _currentUser;
 
-    public GetAssistantStatusHandler(ILocalAiClient ai, AssistantOrchestrator orchestrator, ICurrentUserService currentUser)
+    public GetAssistantStatusHandler(IAiClient ai, AssistantOrchestrator orchestrator, ICurrentUserService currentUser)
     {
         _ai = ai;
         _orchestrator = orchestrator;
@@ -22,7 +22,7 @@ public sealed class GetAssistantStatusHandler : IQueryHandler<GetAssistantStatus
     public async ValueTask<GetAssistantStatusResponse> Handle(GetAssistantStatusQuery query, CancellationToken cancellationToken)
     {
         var role = _currentUser.RoleCode ?? throw new ForbiddenAccessException("Sesión no válida.");
-        var tools = await _orchestrator.AllowedToolsAsync(role, cancellationToken);
+        var tools = await _orchestrator.AllowedToolsAsync(role, cancellationToken, _currentUser.UserId);
         return new GetAssistantStatusResponse(await _ai.IsAvailableAsync(cancellationToken), tools.Select(t => t.Name).ToList());
     }
 }

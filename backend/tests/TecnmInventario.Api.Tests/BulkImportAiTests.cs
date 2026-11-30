@@ -185,9 +185,9 @@ public class BulkImportAiTests
     public async Task Cliente_reusa_el_mismo_esquema_en_varios_bloques_y_respeta_la_configuracion()
     {
         var handler = new StubHandler("""{"choices":[{"message":{"content":"{\"activos\":[]}"}}]}""");
-        var options = Microsoft.Extensions.Options.Options.Create(new AiOptions { BaseUrl = "http://ia:8080/" });
+        var options = Microsoft.Extensions.Options.Options.Create(new AiOptions { BaseUrl = "http://ia:8080/", ApiKey = "k-prueba", Model = "combo-x" });
         using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
-        var client = new LocalAiClient(new HttpClient(handler), options, cache);
+        var client = new AiClient(new HttpClient(handler), options, cache, Log);
         var schema = AiPrompt.Schema(Catalog);
 
         await client.CompleteJsonAsync("s", "bloque 1", schema, CancellationToken.None);
@@ -196,8 +196,18 @@ public class BulkImportAiTests
         Assert.Equal(2, handler.Calls);
         Assert.Empty(second["activos"]!.AsArray());
         Assert.Equal("http://ia:8080/v1/chat/completions", handler.LastUri);
+        // OpenAI estándar: modelo del gateway, sin razonamiento, esquema con nombre y la clave como Bearer.
+        var sent = JsonNode.Parse(handler.LastBody)!;
+        Assert.Equal("combo-x", sent["model"]!.GetValue<string>());
+        Assert.Equal("none", sent["reasoning_effort"]!.GetValue<string>());
+        Assert.NotNull(sent["response_format"]!["json_schema"]!["name"]);
+        Assert.Null(sent["chat_template_kwargs"]);
+        Assert.Equal("Bearer k-prueba", handler.LastAuth);
 
-        var off = new LocalAiClient(new HttpClient(handler), Microsoft.Extensions.Options.Options.Create(new AiOptions()), cache);
+        Assert.True(await client.IsAvailableAsync(CancellationToken.None));
+        Assert.Equal("http://ia:8080/v1/models", handler.LastUri);
+
+        var off = new AiClient(new HttpClient(handler), Microsoft.Extensions.Options.Options.Create(new AiOptions()), cache, Log);
         Assert.False(await off.IsAvailableAsync(CancellationToken.None));
     }
 
@@ -210,8 +220,8 @@ public class BulkImportAiTests
               {"id":"c2","type":"function","function":{"name":"buscar_incidentes","arguments":"{}"}}]}}]}
             """);
         using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
-        var client = new LocalAiClient(new HttpClient(handler),
-            Microsoft.Extensions.Options.Options.Create(new AiOptions { BaseUrl = "http://ia:8080/" }), cache);
+        var client = new AiClient(new HttpClient(handler),
+            Microsoft.Extensions.Options.Options.Create(new AiOptions { BaseUrl = "http://ia:8080/" }), cache, Log);
         var history = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "laptops" });
         var tools = new JsonArray(new JsonObject { ["type"] = "function" });
 
@@ -226,16 +236,24 @@ public class BulkImportAiTests
         Assert.NotNull(reply.Message["tool_calls"]);
     }
 
+    private static readonly Microsoft.Extensions.Logging.ILogger<AiClient> Log =
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<AiClient>.Instance;
+
     private sealed class StubHandler(string body) : HttpMessageHandler
     {
         public int Calls { get; private set; }
         public string LastUri { get; private set; } = "";
+        public string LastBody { get; private set; } = "";
+        public string? LastAuth { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            Calls++;
             LastUri = request.RequestUri!.ToString();
-            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+            LastAuth = request.Headers.Authorization?.ToString();
+            if (request.Content is null) return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+            Calls++;
+            LastBody = await request.Content.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) };
         }
     }
 
@@ -249,7 +267,7 @@ public class BulkImportAiTests
         context.SaveChanges();
     }
 
-    private sealed class FakeAi(string json) : ILocalAiClient
+    private sealed class FakeAi(string json) : IAiClient
     {
         public string LastSystem { get; private set; } = "";
         public Task<bool> IsAvailableAsync(CancellationToken ct) => Task.FromResult(true);

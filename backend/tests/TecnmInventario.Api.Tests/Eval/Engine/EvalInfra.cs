@@ -10,7 +10,7 @@ namespace TecnmInventario.Api.Tests.Eval.Engine;
 
 /// <summary>Una llamada al modelo tal como la vio el proxy: tokens y tiempos que reporta llama.cpp.</summary>
 public sealed record ModelCall(DateTime At, long Ms, string Kind, int Tools, int Messages, int RequestBytes,
-    int PromptTokens, int CompletionTokens, int CachedTokens, double PromptMs, double PredictedMs);
+    int PromptTokens, int CompletionTokens, int CachedTokens, double PromptMs, double PredictedMs, string? Model = null);
 
 /// <summary>
 /// Proxy HTTP entre la API y llama.cpp: no cambia nada del asistente (la API solo apunta Ai:BaseUrl aquí) y
@@ -25,6 +25,14 @@ public sealed class LlamaProxy : IDisposable
     private readonly CancellationTokenSource _stop = new();
     // Volcado opcional de cada request (para repetir la carga real en pruebas de memoria): TECNM_EVAL_DUMP=<carpeta>.
     private readonly string? _dump = Environment.GetEnvironmentVariable("TECNM_EVAL_DUMP");
+    // Gateway (OmniRoute): TECNM_EVAL_MODEL = combo o modelo que se pide; TECNM_EVAL_KEY = clave del gateway (no se registra).
+    private readonly string? _model = Environment.GetEnvironmentVariable("TECNM_EVAL_MODEL");
+    private readonly string? _key = Environment.GetEnvironmentVariable("TECNM_EVAL_KEY");
+    // TECNM_EVAL_RPM: tope de llamadas por minuto al modelo (niveles gratuitos); mide calidad, no la cuota.
+    private readonly TimeSpan _spacing = int.TryParse(Environment.GetEnvironmentVariable("TECNM_EVAL_RPM"), out var rpm) && rpm > 0
+        ? TimeSpan.FromMinutes(1.0 / rpm) : TimeSpan.Zero;
+    private readonly SemaphoreSlim _pace = new(1, 1);
+    private DateTime _nextCall = DateTime.MinValue;
     private int _seq;
 
     public LlamaProxy(string listenPrefix, string targetBaseUrl)
@@ -61,13 +69,33 @@ public sealed class LlamaProxy : IDisposable
             using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
             var body = await reader.ReadToEndAsync();
             var path = ctx.Request.Url!.PathAndQuery.TrimStart('/');
+            if (_model is not null)
+            {
+                if (path == "health") path = "api/health"; // API anterior (llama.cpp)
+                if (body.Length > 0 && JsonNode.Parse(body) is JsonObject json)
+                {
+                    json["model"] = _model;
+                    // chat_template_kwargs es exclusivo de llama.cpp; en OpenAI compatible "sin razonamiento" es reasoning_effort.
+                    if (json["chat_template_kwargs"]?["enable_thinking"]?.GetValue<bool>() == false) json["reasoning_effort"] = "none";
+                    json.Remove("chat_template_kwargs");
+                    body = json.ToJsonString();
+                }
+            }
+            if (_spacing > TimeSpan.Zero && path.Contains("chat/completions")) await WaitTurnAsync();
             using var request = new HttpRequestMessage(new HttpMethod(ctx.Request.HttpMethod), path);
+            if (_key is not null) request.Headers.Authorization = new("Bearer", _key);
+            else if (ctx.Request.Headers["Authorization"] is { Length: > 0 } auth) request.Headers.TryAddWithoutValidation("Authorization", auth); // la de la API
             if (body.Length > 0) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             var watch = Stopwatch.StartNew();
             using var response = await _target.SendAsync(request);
             var bytes = await response.Content.ReadAsByteArrayAsync();
             watch.Stop();
-            if (path.Contains("chat/completions") && response.IsSuccessStatusCode) Record(body, bytes, watch.ElapsedMilliseconds);
+            if (path.Contains("chat/completions"))
+            {
+                if (response.IsSuccessStatusCode) Record(body, bytes, watch.ElapsedMilliseconds);
+                else _calls.Enqueue(new ModelCall(DateTime.UtcNow, watch.ElapsedMilliseconds, "error", 0, 0, 0, 0, 0, 0, 0, 0,
+                    $"HTTP {(int)response.StatusCode}"));
+            }
             ctx.Response.StatusCode = (int)response.StatusCode;
             ctx.Response.ContentType = response.Content.Headers.ContentType?.ToString() ?? "application/json";
             await ctx.Response.OutputStream.WriteAsync(bytes);
@@ -82,6 +110,18 @@ public sealed class LlamaProxy : IDisposable
         }
     }
 
+    private async Task WaitTurnAsync()
+    {
+        await _pace.WaitAsync();
+        try
+        {
+            var wait = _nextCall - DateTime.UtcNow;
+            if (wait > TimeSpan.Zero) await Task.Delay(wait);
+            _nextCall = DateTime.UtcNow + _spacing;
+        }
+        finally { _pace.Release(); }
+    }
+
     private void Record(string requestBody, byte[] responseBytes, long ms)
     {
         if (_dump is not null)
@@ -94,7 +134,7 @@ public sealed class LlamaProxy : IDisposable
         _calls.Enqueue(new ModelCall(DateTime.UtcNow, ms, kind, (req["tools"] as JsonArray)?.Count ?? 0,
             (req["messages"] as JsonArray)?.Count ?? 0, Encoding.UTF8.GetByteCount(requestBody),
             I(res["usage"]?["prompt_tokens"]), I(res["usage"]?["completion_tokens"]), I(res["timings"]?["cache_n"]),
-            D(res["timings"]?["prompt_ms"]), D(res["timings"]?["predicted_ms"])));
+            D(res["timings"]?["prompt_ms"]), D(res["timings"]?["predicted_ms"]), res["model"]?.GetValue<string>()));
     }
 
     public void Dispose()

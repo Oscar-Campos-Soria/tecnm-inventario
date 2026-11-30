@@ -26,6 +26,8 @@ public class CliDeployLogicTests
         Assert.Contains("scripts/deactivate-system-account.sql", order);
         Assert.DoesNotContain(order, s => s.Contains("seed-locations-demo") || s.Contains("seed-test-users"));
         Assert.All(order, s => Assert.True(File.Exists(RepoFile(s.Split('/'))), s));
+        // Todo add-*.sql va a producción: una palabra como "opcional" en el comentario lo dejaba fuera.
+        Assert.All(Directory.GetFiles(Path.GetDirectoryName(RepoFile("scripts", "README.md"))!, "add-*.sql"), f => Assert.Contains($"scripts/{Path.GetFileName(f)}", order));
     }
 
     [Fact]
@@ -100,42 +102,31 @@ public class CliDeployLogicTests
 
         var added = ProdEnv.Set(text, "COMPOSE_PROFILES", "ia");
         Assert.Equal("# comentario\nPUBLIC_HOST=a\nJWT_SECRET=x=y\nCOMPOSE_PROFILES=ia\n", added);
-        Assert.True(AiModel.Enabled(ProdEnv.Parse(added)));
+        Assert.True(AiGateway.Enabled(ProdEnv.Parse(added)));
 
         var cleared = ProdEnv.Set(added, "COMPOSE_PROFILES", "");
         Assert.Equal("# comentario\nPUBLIC_HOST=a\nJWT_SECRET=x=y\nCOMPOSE_PROFILES=\n", cleared);
-        Assert.False(AiModel.Enabled(ProdEnv.Parse(cleared)));
+        Assert.False(AiGateway.Enabled(ProdEnv.Parse(cleared)));
         Assert.Equal("x=y", ProdEnv.Parse(cleared)["JWT_SECRET"]);
     }
 
     [Fact]
-    public void Modelo_solo_se_acepta_con_tamano_y_huella_exactos()
+    public void Secretos_de_omniroute_se_agregan_una_vez_y_no_se_cambian()
     {
-        var path = Path.GetTempFileName();
-        try
-        {
-            File.WriteAllText(path, "abc");
-            const string sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; // SHA256("abc")
-
-            Assert.True(AiModel.Matches(path, 3, sha));
-            Assert.False(AiModel.Matches(path, 4, sha));
-            Assert.False(AiModel.Matches(path, 3, new string('0', 64)));
-            Assert.False(AiModel.Matches(path + ".no-existe", 3, sha));
-            Assert.Equal(["Qwen3-1.7B-Q4_K_M.gguf"],
-                AiModel.Stale(["Qwen3-1.7B-Q4_K_M.gguf", .. AiModel.Files.Select(f => f.FileName), "notas.txt"]));
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+        var first = AiGateway.WithSecrets("PUBLIC_HOST=a\nOMNIROUTE_PASSWORD=\n");
+        var env = ProdEnv.Parse(first);
+        Assert.All(new[] { "OMNIROUTE_PASSWORD", "OMNIROUTE_JWT_SECRET", "OMNIROUTE_API_KEY_SECRET" },
+            k => Assert.True(env[k].Length >= 40, k));
+        Assert.Equal("a", env["PUBLIC_HOST"]);
+        // Repetir no los cambia: cifran claves y combos guardados en el volumen de OmniRoute.
+        Assert.Equal(first, AiGateway.WithSecrets(first));
     }
 
     [Fact]
     public void Argumentos_aceptan_nombres_de_antes_opciones_y_banderas()
     {
-        var legacy = CliArgs.Parse(["ia", "instalar", "--desde", "/mnt/usb"]);
+        var legacy = CliArgs.Parse(["ia", "instalar"]);
         Assert.Equal(["ai", "install"], legacy.Words);
-        Assert.Equal("/mnt/usb", legacy.Get("from"));
 
         var args = CliArgs.Parse(["restore", "--backup=20261116-160800", "--yes", "--json"]);
         Assert.Equal("restore", args.Command);
@@ -176,30 +167,5 @@ public class CliDeployLogicTests
         var fromArray = Deployment.ParseContainers("[{\"Service\":\"web\",\"State\":\"running\"}]");
         Assert.Equal("web", Assert.Single(fromArray).Service);
         Assert.Empty(Deployment.ParseContainers("no es json"));
-    }
-
-    [Theory]
-    [InlineData("auto", 8192L, false, "nvidia")]
-    [InlineData("auto", 2048L, false, "cpu")]    // NVIDIA chica: no cabe, procesador
-    [InlineData("auto", 2048L, true, "vulkan")]  // ...salvo que haya otra tarjeta en Linux
-    [InlineData("auto", null, true, "vulkan")]
-    [InlineData("auto", null, false, "cpu")]     // Windows con AMD/Intel o sin tarjeta
-    [InlineData("cpu", 8192L, true, "cpu")]      // lo pedido gana
-    [InlineData("nvidia", null, false, "nvidia")]
-    public void Aceleracion_de_la_IA_se_elige_segun_la_tarjeta(string requested, long? vram, bool renderNode, string expected) =>
-        Assert.Equal(expected, AiAccel.Choose(requested, vram, renderNode));
-
-    [Fact]
-    public void Lee_memoria_de_nvidia_smi_y_capas_de_los_logs()
-    {
-        Assert.Equal(8192, AiAccel.ParseVram("8192\n4096\n"));
-        Assert.Null(AiAccel.ParseVram("NVIDIA-SMI has failed"));
-        Assert.Equal(25, AiAccel.OffloadedLayers("load_tensors: offloaded 0/25 layers to GPU\nload_tensors: offloaded 25/25 layers to GPU"));
-        Assert.Equal(0, AiAccel.OffloadedLayers("main: server is listening"));
-        Assert.Null(AiAccel.OverrideFile("cpu"));
-        Assert.Equal("docker-compose.ia-nvidia.yml", AiAccel.OverrideFile("nvidia"));
-        Assert.All(AiAccel.Modes.Select(AiAccel.OverrideFile).OfType<string>(), f => Assert.True(File.Exists(RepoFile("database", f)), f));
-        Assert.Equal(6, AiAccel.Threads(12));
-        Assert.Equal(2, AiAccel.Threads(2));
     }
 }

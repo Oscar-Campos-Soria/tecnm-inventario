@@ -6,7 +6,7 @@ Convertir un inventario "como venga" (Excel con otro formato, CSV, PDF de texto,
 oficio) a la **plantilla oficial** de la carga masiva. La IA **no escribe en la BD**: entrega la plantilla
 llena para que una persona la revise y la suba por la carga masiva normal (`preview` → `commit`, auditada).
 
-Requiere el asistente IA encendido (`tecnm ia instalar`, ver specs/deployment.spec.md). Si está apagado,
+Requiere el asistente IA encendido (`tecnm ai install`, OmniRoute; ver specs/deployment.spec.md). Si está apagado,
 `ai/status` responde `enabled: false` y la pantalla oculta la opción.
 
 ## Endpoints (`backend/Features/BulkImport/`, permiso `assets.create`)
@@ -27,7 +27,7 @@ máximo 5 en cola; el modelo atiende uno a la vez (`AiImportWorker`).
    encabezado (`Clave Inv.="TEC-1"`); PDF con PdfPig (texto por página; si una página no trae texto se toma su
    imagen incrustada); fotos y páginas escaneadas las **transcribe el modelo** (visión).
 2. **El modelo extrae** por bloques de 20 líneas: código, tipo (lista cerrada del catálogo), fabricante, modelo,
-   serie, hostname. JSON forzado por esquema (gramática de llama.cpp).
+   serie, hostname. JSON forzado por esquema (`response_format` json_schema).
 3. **Reglas sin IA** (`ExtractionRules`), medidas con archivos de prueba porque el modelo falla en esto:
    - el origen (hoja y fila, o página y línea) lo busca el código por el código o la serie;
    - si la hoja tiene columna de inventario/clave, serie o nombre en red, ese dato sale de la columna;
@@ -45,13 +45,16 @@ máximo 5 en cola; el modelo atiende uno a la vez (`AiImportWorker`).
 5 MB, 10 páginas de PDF, 30 bloques (~600 líneas) y 300 equipos por archivo. Los trabajos viven **en memoria**
 1 hora: si la API se reinicia se pierden (el usuario vuelve a subir el archivo).
 
-## Medición (archivos de prueba, Qwen3.5-2B en CPU)
+## Medición (archivos de prueba, Qwen3.5-2B local en CPU; histórico, antes de OmniRoute)
 
 | Archivo | Equipos | Campos correctos | Tiempo |
 | --- | --- | --- | --- |
 | Excel desordenado (2 hojas, secciones, firmas) | 10/10 | 58/60 | ~47 s |
 | PDF tipo oficio (texto corrido) | 4/4 | 24/24 | ~22 s |
 | Foto del mismo oficio | 4/4 | 24/24 | ~43 s |
+
+Con OmniRoute (2026-11-29, Nemotron 3.5 Super-VL): foto ficticia de un oficio con 2 equipos → 2 encontrados (código,
+modelo, serie y ubicación leídos) en segundos. Pendiente repetir la tabla completa con los archivos de prueba.
 
 ## Criterios de aceptación
 
@@ -63,5 +66,5 @@ máximo 5 en cola; el modelo atiende uno a la vez (`AiImportWorker`).
 ## Implementación
 
 - Feature: `backend/Features/BulkImport/` (`StartAiConvert`, `GetAiJob`, `GetAiJobResult`, `GetAiStatus`, `Shared/Ai/`)
-- Configuración: `Ia:BaseUrl` (producción `http://ia:8080`; desarrollo `http://localhost:8081` con
-  `docker compose --profile ia up -d ia` en `database/docker-compose.yml`)
+- Configuración: `Ia:BaseUrl`, `Ia:ApiKey`, `Ia:Model` (producción `http://omniroute:20128`; desarrollo
+  `http://localhost:20128` con `docker compose --profile ia up -d omniroute` en `database/docker-compose.yml`)

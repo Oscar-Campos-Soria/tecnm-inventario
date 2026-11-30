@@ -169,8 +169,8 @@ builder.Services.AddScoped<TecnmInventario.Api.Features.BulkImport.Shared.AssetI
 builder.Services.Configure<TecnmInventario.Api.Common.Ai.AiOptions>(
     builder.Configuration.GetSection(TecnmInventario.Api.Common.Ai.AiOptions.SectionName));
 // 5 min es el tope de la carga masiva (una imagen); el asistente pone su propio límite por petición.
-builder.Services.AddHttpClient<TecnmInventario.Api.Common.Ai.ILocalAiClient,
-    TecnmInventario.Api.Common.Ai.LocalAiClient>(c => c.Timeout = TimeSpan.FromMinutes(5));
+builder.Services.AddHttpClient<TecnmInventario.Api.Common.Ai.IAiClient,
+    TecnmInventario.Api.Common.Ai.AiClient>(c => c.Timeout = TimeSpan.FromMinutes(5));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TecnmInventario.Api.Features.BulkImport.Shared.Ai.AiImportJobs>();
 builder.Services.AddScoped<TecnmInventario.Api.Features.BulkImport.Shared.Ai.AiImportProcessor>();
@@ -286,5 +286,9 @@ app.MapGet("/api/health", async (TecnmInventarioDbContext db, CancellationToken 
         ? Results.Ok(new { status = "ok", database = "ok" })
         : Results.Json(new { status = "degradado", database = "sin conexión" }, statusCode: StatusCodes.Status503ServiceUnavailable);
 }).AllowAnonymous();
+
+// Ruta de API inexistente: 404 (contrato del template TecNM), no 401 de la política por omisión.
+app.MapFallback("/api/{**rest}", () => Results.Problem(title: "Recurso no encontrado", statusCode: StatusCodes.Status404NotFound))
+    .AllowAnonymous();
 
 app.Run();

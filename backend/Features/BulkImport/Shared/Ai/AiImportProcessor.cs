@@ -17,11 +17,11 @@ public sealed class AiImportProcessor
     public const int MaxChunks = 30;
     public const int MaxAssets = 300;
 
-    private readonly ILocalAiClient _ai;
+    private readonly IAiClient _ai;
     private readonly TecnmInventarioDbContext _context;
     private readonly AssetImportChecker _checker;
 
-    public AiImportProcessor(ILocalAiClient ai, TecnmInventarioDbContext context, AssetImportChecker checker)
+    public AiImportProcessor(IAiClient ai, TecnmInventarioDbContext context, AssetImportChecker checker)
     {
         _ai = ai;
         _context = context;

@@ -13,7 +13,7 @@ namespace TecnmInventario.Api.Features.Assistant.Shared;
 public sealed record AssistantStep(string Tool, string Summary, JsonNode? Data, string? Error);
 
 /// <summary>
-/// Pensar → consultar → responder. El modelo elige herramientas (tool calling nativo de llama.cpp); la API
+/// Pensar → consultar → responder. El modelo elige herramientas (tool calling de OpenAI por el gateway); la API
 /// valida argumentos, revisa el permiso y ejecuta queries existentes; el modelo redacta con esos resultados.
 /// Solo lectura: ninguna herramienta envía comandos y el modelo nunca escribe SQL.
 /// </summary>
@@ -25,7 +25,7 @@ public sealed partial class AssistantOrchestrator
     // Turnos recientes completos (con resultados de herramientas); los anteriores solo pregunta y respuesta.
     private const int DetailedTurns = 2;
 
-    private readonly ILocalAiClient _ai;
+    private readonly IAiClient _ai;
     private readonly IEnumerable<IAssistantTool> _tools;
     private readonly IRolePermissionService _permissions;
     private readonly IMediator _mediator;
@@ -34,7 +34,7 @@ public sealed partial class AssistantOrchestrator
     private readonly ILogger<AssistantOrchestrator> _logger;
     private readonly string _routing;
 
-    public AssistantOrchestrator(ILocalAiClient ai, IEnumerable<IAssistantTool> tools, IRolePermissionService permissions,
+    public AssistantOrchestrator(IAiClient ai, IEnumerable<IAssistantTool> tools, IRolePermissionService permissions,
         IMediator mediator, TecnmInventarioDbContext db, TimeProvider clock, ILogger<AssistantOrchestrator> logger,
         Microsoft.Extensions.Options.IOptions<AiOptions>? options = null)
     {
@@ -49,11 +49,11 @@ public sealed partial class AssistantOrchestrator
     }
 
     /// <summary>Herramientas que el rol puede usar: el modelo ni siquiera ve las demás.</summary>
-    public async Task<IReadOnlyList<IAssistantTool>> AllowedToolsAsync(string roleCode, CancellationToken ct)
+    public async Task<IReadOnlyList<IAssistantTool>> AllowedToolsAsync(string roleCode, CancellationToken ct, long? userId = null)
     {
         var allowed = new List<IAssistantTool>();
         foreach (var tool in _tools)
-            if (tool.Permission is null || await _permissions.HasPermissionAsync(roleCode, tool.Permission, ct))
+            if (tool.Permission is null || await _permissions.UserHasPermissionAsync(userId, roleCode, tool.Permission, ct))
                 allowed.Add(tool);
         return allowed;
     }
@@ -69,10 +69,10 @@ public sealed partial class AssistantOrchestrator
         var now = _clock.GetUtcNow().UtcDateTime;
         var watch = Stopwatch.StartNew();
         var catalog = await AiCatalog.LoadAsync(_db, ct);
-        var tools = await AllowedToolsAsync(roleCode, ct);
+        var tools = await AllowedToolsAsync(roleCode, ct, conversation.UserId);
         var granted = new HashSet<string>();
         foreach (var permission in _tools.Select(t => t.Permission).OfType<string>().Distinct())
-            if (await _permissions.HasPermissionAsync(roleCode, permission, ct)) granted.Add(permission);
+            if (await _permissions.UserHasPermissionAsync(conversation.UserId, roleCode, permission, ct)) granted.Add(permission);
         var userText = string.Join(" ", conversation.Turns.TakeLast(3).Select(t => t.Question).Append(question));
         var context = new ToolContext(_mediator, _db, catalog, now, granted, userText, question, conversation.UserId);
         var missing = _tools.Where(t => !tools.Contains(t)).Select(t => t.Name).ToList();
@@ -144,7 +144,7 @@ public sealed partial class AssistantOrchestrator
                 // Respuesta cortada = el modelo entró en bucle: se descarta (no cabría en la siguiente vuelta).
                 if (raw.Truncated)
                 {
-                    _logger.LogWarning("Asistente: respuesta descartada por llegar al tope de {Max} tokens", LocalAiClient.MaxChatTokens);
+                    _logger.LogWarning("Asistente: respuesta descartada por llegar al tope de {Max} tokens", AiClient.MaxChatTokens);
                     break;
                 }
                 var reply = TextToolCalls.Recover(raw);
@@ -274,7 +274,7 @@ public sealed partial class AssistantOrchestrator
         ["carga_tecnicos"] = "la carga de trabajo de los técnicos", ["estadisticas_tickets"] = "estadísticas de tickets",
     };
 
-    // Lo que cambia por día o por rol va al final: llama.cpp reutiliza el prefijo idéntico entre conversaciones.
+    // Lo que cambia por día o por rol va al final: los proveedores reutilizan (caché de prompt) el prefijo idéntico entre conversaciones.
     private static string SystemPrompt(ToolContext context, string roleCode, IReadOnlyList<string> missing) => $"""
         Eres el asistente del sistema de inventario de activos tecnológicos del TecNM. Respondes en español, breve y claro.
         Reglas:

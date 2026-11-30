@@ -8,11 +8,11 @@ namespace TecnmInventario.Api.Features.BulkImport.StartAiConvert;
 
 public sealed class StartAiConvertHandler : ICommandHandler<StartAiConvertCommand, StartAiConvertResponse>
 {
-    private readonly ILocalAiClient _ai;
+    private readonly IAiClient _ai;
     private readonly AiImportJobs _jobs;
     private readonly ICurrentUserService _currentUser;
 
-    public StartAiConvertHandler(ILocalAiClient ai, AiImportJobs jobs, ICurrentUserService currentUser)
+    public StartAiConvertHandler(IAiClient ai, AiImportJobs jobs, ICurrentUserService currentUser)
     {
         _ai = ai;
         _jobs = jobs;

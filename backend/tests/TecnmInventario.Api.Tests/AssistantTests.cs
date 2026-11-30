@@ -357,7 +357,7 @@ public class AssistantTests
     }
 
     /// <summary>Modelo con guion. Sin rutas, el router "falla" y el orquestador sigue sin él (todas las permitidas).</summary>
-    private sealed class ScriptedAi(JsonNode[] routes, params AiChatReply[] replies) : ILocalAiClient
+    private sealed class ScriptedAi(JsonNode[] routes, params AiChatReply[] replies) : IAiClient
     {
         private int _next;
         private int _nextRoute;

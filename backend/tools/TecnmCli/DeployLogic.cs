@@ -83,7 +83,7 @@ internal static class ProdEnv
         "");
 
     // Base64 URL: sin ';', comillas ni '=' que rompan la cadena de conexión o el .env.
-    private static string Secret(int bytes) =>
+    public static string Secret(int bytes) =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     public static Dictionary<string, string> Parse(string text) => text
@@ -211,42 +211,32 @@ internal static class Certificates
     }
 }
 
-/// <summary>Aceleración del asistente IA: con qué tarjeta corre llama.cpp (IA_GPU en .env.prod).</summary>
-internal static class AiAccel
+/// <summary>Asistente IA: OmniRoute (servicio "omniroute", perfil "ia") delante de proveedores externos.</summary>
+internal static class AiGateway
 {
-    public const string Cpu = "cpu";
-    public const string Nvidia = "nvidia";
-    public const string Vulkan = "vulkan";
-    public static readonly string[] Modes = [Cpu, Nvidia, Vulkan];
+    public const string Profile = "ia";
+    public const string Service = "omniroute";
+    /// <summary>Panel y API publicados solo en 127.0.0.1 del servidor (docker-compose.prod.yml).</summary>
+    public const string LocalUrl = "http://127.0.0.1:20128";
+    public const string DefaultModel = "tecnm-asistente";
 
-    /// <summary>Qwen3.5-2B Q4 + mmproj + caché de 2 turnos caben en ~3 GB; con menos, mejor el procesador.</summary>
-    public const long MinVramMiB = 4096;
+    /// <summary>Combo recomendado por F0 (odd/tasks/ia-omniroute.md): mejor calidad primero, el resto de respaldo.</summary>
+    public static readonly string[] DefaultComboModels =
+        ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "gemini/gemini-3.1-flash-lite", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"];
 
-    private static readonly Regex Offloaded = new(@"offloaded (\d+)/\d+ layers to GPU", RegexOptions.Compiled);
+    private static readonly (string Key, int Bytes)[] Secrets =
+        [("OMNIROUTE_PASSWORD", 32), ("OMNIROUTE_JWT_SECRET", 64), ("OMNIROUTE_API_KEY_SECRET", 64)];
 
-    /// <summary>
-    /// "auto": NVIDIA si nvidia-smi ve memoria suficiente; Vulkan si es Linux con /dev/dri/renderD*; si no, procesador.
-    /// Cualquier otro valor se respeta tal cual (ya validado contra <see cref="Modes"/>).
-    /// </summary>
-    public static string Choose(string requested, long? nvidiaVramMiB, bool linuxRenderNode) => requested switch
+    /// <summary>¿.env.prod tiene encendido el perfil de IA?</summary>
+    public static bool Enabled(IReadOnlyDictionary<string, string> env) =>
+        env.TryGetValue("COMPOSE_PROFILES", out var p) && p.Split(',').Select(s => s.Trim()).Contains(Profile);
+
+    /// <summary>Agrega los secretos de OmniRoute que falten; nunca cambia uno existente (cifran lo guardado en su volumen).</summary>
+    public static string WithSecrets(string envText)
     {
-        "auto" when nvidiaVramMiB >= MinVramMiB => Nvidia,
-        "auto" when linuxRenderNode => Vulkan,
-        "auto" => Cpu,
-        _ => requested,
-    };
-
-    /// <summary>Memoria de la primera tarjeta en la salida de nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits.</summary>
-    public static long? ParseVram(string output) =>
-        long.TryParse(output.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim(), out var mib) ? mib : null;
-
-    /// <summary>Capas que llama.cpp cargó en la tarjeta según sus logs (la última carga); 0 si corre en procesador.</summary>
-    public static int OffloadedLayers(string logs) =>
-        Offloaded.Matches(logs).LastOrDefault() is { } m ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
-
-    /// <summary>Archivo de compose que se suma al principal para este modo (null: procesador).</summary>
-    public static string? OverrideFile(string mode) => mode is Nvidia or Vulkan ? $"docker-compose.ia-{mode}.yml" : null;
-
-    /// <summary>Hilos de procesador: la mitad de los lógicos (≈ núcleos físicos), entre 2 y 6.</summary>
-    public static int Threads(int logicalProcessors) => Math.Clamp(logicalProcessors / 2, 2, 6);
+        var env = ProdEnv.Parse(envText);
+        foreach (var (key, bytes) in Secrets)
+            if (string.IsNullOrEmpty(env.GetValueOrDefault(key))) envText = ProdEnv.Set(envText, key, ProdEnv.Secret(bytes));
+        return envText;
+    }
 }

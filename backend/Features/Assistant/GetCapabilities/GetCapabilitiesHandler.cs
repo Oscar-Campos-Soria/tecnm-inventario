@@ -25,7 +25,7 @@ public sealed class GetCapabilitiesHandler : IQueryHandler<GetCapabilitiesQuery,
     {
         var role = _currentUser.RoleCode ?? throw new ForbiddenAccessException("Sesión no válida.");
         var catalog = await AiCatalog.LoadAsync(_db, cancellationToken);
-        var tools = await _orchestrator.AllowedToolsAsync(role, cancellationToken);
+        var tools = await _orchestrator.AllowedToolsAsync(role, cancellationToken, _currentUser.UserId);
         return tools.Select(t => new CapabilityResponse(t.Name, t.Summary, t.Description, t.Kind.ToString(), t.Permission, t.Source,
             Parameters(t.Parameters(catalog)))).ToList();
     }

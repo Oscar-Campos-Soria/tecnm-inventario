@@ -4,6 +4,7 @@
 #   https://<PUBLIC_HOST>:6010  -> web: pantallas (nginx)
 #   https://<PUBLIC_HOST>:6011  -> web: proxy a la API
 #   api y db                    -> sin puertos publicados; db solo en la red interna "back"
+#   127.0.0.1:20128             -> panel de OmniRoute (IA), solo en el servidor: entrar con túnel SSH
 name: tecnm-prod
 
 services:
@@ -39,11 +40,18 @@ services:
       Jwt__Audience: tecnm-inventario
       Auth__SpaBaseUrl: https://${PUBLIC_HOST:?falta PUBLIC_HOST}:6010
       Auth__CookieSecure: "true"
+      # Login central TecNM (LoginControl). Vacíos = deshabilitado; la URL a registrar es https://<host>:6011/api/auth/central.
+      Auth__LoginControl__BaseUrl: ${LOGINCONTROL_BASE_URL:-}
+      Auth__LoginControl__ModuleId: ${LOGINCONTROL_MODULE_ID:-}
+      Auth__LoginControl__ApiKey: ${LOGINCONTROL_API_KEY:-}
       Cors__AllowedOrigins__0: https://${PUBLIC_HOST}:6010
       # Solo se cree el X-Forwarded-For que llega desde nginx (red "front").
       ForwardedHeaders__KnownNetworks__0: 172.30.10.0/24
-      # Asistente IA (servicio "ia", perfil opcional). Si no está encendido, la API lo detecta y oculta la función.
-      Ia__BaseUrl: http://ia:8080
+      # Asistente IA (servicio "omniroute", perfil opcional "ia"). Si no está encendido o no hay clave, la API lo
+      # detecta y oculta la función. IA_API_KEY la crea `tecnm ai install`; IA_MODEL es el combo del panel.
+      Ia__BaseUrl: http://omniroute:20128
+      Ia__ApiKey: ${IA_API_KEY:-}
+      Ia__Model: ${IA_MODEL:-tecnm-asistente}
     volumes:
       - documents:/data/documents
     read_only: true
@@ -72,32 +80,29 @@ services:
     networks: [front]
     logging: *logging
 
-  # Modelo local (llama.cpp + Qwen3.5-2B con visión) para la carga masiva. Opcional: lo enciende
-  # `tecnm ia instalar` (COMPOSE_PROFILES=ia en .env.prod). Sin puerto publicado y en la
-  # red interna "back", sin internet: solo la API le habla. Con tarjeta, el CLI suma
-  # docker-compose.ia-nvidia.yml o docker-compose.ia-vulkan.yml (IA_GPU en .env.prod).
-  ia:
-    image: ghcr.io/ggml-org/llama.cpp:server-b11960
+  # IA por proveedores externos (Gemini, NVIDIA...) con OmniRoute (MIT, github.com/cheaper-inference/OmniRoute),
+  # imagen fijada por digest. Opcional: la enciende `tecnm ai install` (COMPOSE_PROFILES=ia en .env.prod).
+  # La API le habla por "back"; "egress" es su única salida a internet (back es interna). El panel solo escucha en
+  # 127.0.0.1 del servidor: ssh -L 20128:127.0.0.1:20128 <usuario>@<servidor> y abrir http://localhost:20128.
+  # Claves de proveedores y combos viven en el volumen omniroute (no en .env.prod ni en el repo).
+  omniroute:
+    image: diegosouzapw/omniroute@sha256:2c4c755a54f8ce5341bc1856580b71f47a0f16a9afab4a55f84d540810631f68 # 3.8.54
     profiles: [ia]
     restart: unless-stopped
-    command: >-
-      -m /models/Qwen3.5-2B-Q4_K_M.gguf --mmproj /models/mmproj-F16.gguf --host 0.0.0.0 --port 8080
-      --ctx-size 8192 --parallel 2 --threads ${IA_THREADS:-4} --jinja
-      -ctk q8_0 -ctv q8_0 --image-max-tokens 512
+    environment:
+      INITIAL_PASSWORD: ${OMNIROUTE_PASSWORD:-}
+      JWT_SECRET: ${OMNIROUTE_JWT_SECRET:-}
+      API_KEY_SECRET: ${OMNIROUTE_API_KEY_SECRET:-}
+      REQUIRE_API_KEY: "true"
+    ports:
+      - "127.0.0.1:20128:20128"
     volumes:
-      - ./models:/models:ro
-    # 2 turnos (asistente + carga masiva a la vez), 4096 de contexto cada uno. Medido: pico ~3.15 GB
-    # con ambos trabajando y leyendo una imagen. Versiones más comprimidas (IQ3, 0.8B) rompen la extracción.
-    mem_limit: 3584m
-    read_only: true
+      - omniroute:/app/data
+    # Medido en F0: ~400-550 MiB en uso (el modelo local pedía ~1.3 GB más tarjeta).
+    mem_limit: 1g
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
-    networks: [back]
-    healthcheck:
-      test: ["CMD", "curl", "-fs", "http://localhost:8080/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 30
+    networks: [back, egress]
     logging: *logging
 
 networks:
@@ -106,7 +111,9 @@ networks:
       config: [{ subnet: 172.30.10.0/24 }]
   back:
     internal: true
+  egress: {}
 
 volumes:
   pgdata:
   documents:
+  omniroute:

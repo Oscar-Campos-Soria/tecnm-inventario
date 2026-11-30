@@ -77,11 +77,11 @@ confirma, el modo directo (`Commands.cs`) los toma de las opciones. Un requisito
 | 8 | `admin --user U --email E [--first --last] --password-stdin` | Crea o reactiva un ADMIN; contraseña 12+ por stdin (por tubería, o escrita sin mostrarse), BCrypt, valores por variables de psql. Escribe directo en la BD: no queda en `audit_log` |
 | C | `cert [status]` · `cert renew --yes` · `cert help` | Regenera el del servidor con la misma CA; instrucciones para instalar `ca.crt` (Windows, Android, iPhone) o usar uno de sistemas |
 | P | `schedule-backup` | Respaldo diario 02:00 (`tecnm respaldar`): Programador de tareas (Windows) o crontab (Linux) |
-| I | `ai status \| install [--from CARPETA] \| test \| disable` | Modelo local (ver abajo) |
+| I | `ai status \| install \| test \| disable` | Asistente IA por OmniRoute (ver abajo) |
 | S | `sandbox` | En el equipo de desarrollo: BD de `database/docker-compose.yml`, `dotnet run` (5112) y vite (5173); Enter los detiene (sin terminal: Ctrl+C) |
 
 Alias de antes: `respaldar`, `estado`, `iniciar`, `detener`, `reiniciar`, `actualizar`, `restaurar`, `ayuda`,
-`ia instalar|estado|probar|desactivar`, `--desde`. La tarea programada sigue llamando `tecnm respaldar`.
+`ia instalar|estado|probar|desactivar`. La tarea programada sigue llamando `tecnm respaldar`.
 
 Instalación: `database/instalar.ps1` (Windows) y `database/instalar.sh` (Linux) compilan el CLI en
 `mcr.microsoft.com/dotnet/sdk:10.0` sobre una copia (los `obj/` del contenedor no tocan los del repo; en Linux con el
@@ -99,25 +99,33 @@ cancelación sin `RESTAURAR`, actualización sobre BD existente, regenerar certi
 reactivar admin inactivo, contraseñas cortas/distintas rechazadas, sandbox arranca y cierra sus
 procesos, binario linux-x64 compilado en el contenedor del SDK.
 
-## Asistente IA (modelo local)
+## Asistente IA (OmniRoute)
 
-Servicio `ia` del compose: `ghcr.io/ggml-org/llama.cpp:server-b11960` con `Qwen3.5-2B-Q4_K_M.gguf` y su módulo
-de visión `mmproj-F16.gguf` (`unsloth/Qwen3.5-2B-GGUF` en Hugging Face, Apache 2.0; tamaños y SHA256 fijados en
-`backend/tools/TecnmCli/AiModel.cs`). Lee texto e imágenes (oficios escaneados). Es opcional: perfil `ia`,
-encendido con `COMPOSE_PROFILES=ia` en `.env.prod`.
+Sin modelo local (decisión 2026-11-29, `odd/tasks/ia-omniroute.md`): la API habla OpenAI estándar con
+[OmniRoute](https://github.com/cheaper-inference/OmniRoute) 3.8.54 (MIT; imagen `diegosouzapw/omniroute` fijada por
+digest, el repositorio se transfirió de `diegosouzapw`), que reparte entre proveedores externos y cambia de uno a otro
+si falla. Lee texto e imágenes (oficios escaneados). Es opcional: perfil `ia`, encendido con `COMPOSE_PROFILES=ia`.
 
-- Sin puerto publicado y solo en la red `back` (interna, sin internet): únicamente la API le habla (`http://ia:8080`).
-- `--ctx-size 8192 --parallel 2`: dos turnos de 4096 (el asistente responde aunque una carga masiva esté corriendo).
-  `mem_limit: 3584m` (pico medido ~3.15 GB con ambos turnos trabajando y leyendo una imagen), caché KV en 8 bits y `--image-max-tokens 512`
-  (misma precisión, transcribe en 23 s en lugar de 36 s). Las versiones IQ3 del 2B y el 0.8B se probaron: rompen la extracción. Hilos `IA_THREADS` (4 por omisión; `ai install` lo fija en la mitad de los hilos lógicos, entre 2 y 6). Contenedor de solo lectura.
-- Tarjeta de video: `tecnm ai install --gpu auto|cpu|nvidia|vulkan` (auto por omisión) guarda `IA_GPU` en `.env.prod` y el CLI
-  suma `docker-compose.ia-nvidia.yml` (imagen `server-cuda`, reserva de GPU) o `docker-compose.ia-vulkan.yml`
-  (imagen `server-vulkan`, `/dev/dri`) con `LLAMA_ARG_N_GPU_LAYERS=99`. Auto: NVIDIA si `nvidia-smi` ve ≥ 4 GB; Vulkan si es
-  Linux con `/dev/dri/renderD*` (AMD/Intel); si no, procesador. Docker Desktop en Windows solo pasa NVIDIA. Tras arrancar
-  exige "offloaded N/M layers to GPU" con N > 0 en los logs; si la tarjeta falla, vuelve sola a procesador. Sin ROCm.
-  `ai status` muestra la aceleración y las capas en la tarjeta.
-- El modelo vive en `database/models/` (no se versiona). `tecnm ai install` descarga cada archivo a `.part` y solo lo
-  acepta si tamaño y SHA256 coinciden; `--from <carpeta>` hace lo mismo con archivos copiados (servidor sin internet).
-  Borra los `.gguf` de modelos anteriores.
-- `tecnm ai test` empareja encabezados de ejemplo con las columnas de la plantilla (JSON con esquema) y mide tokens/s.
-- `tecnm ai disable` borra el contenedor y apaga el perfil; el modelo se conserva.
+- Servicio `omniroute`: redes `back` (la API le habla en `http://omniroute:20128`) y `egress`, su única salida a internet
+  (`back` es interna). Panel y API publicados solo en `127.0.0.1:20128` del servidor: se entra con túnel SSH
+  (`ssh -L 20128:127.0.0.1:20128 <usuario>@<servidor>`). `mem_limit: 1g` (en uso ~400-550 MiB), `no-new-privileges`.
+- Claves de los proveedores, combos y la clave de la API viven en el volumen `omniroute` (cifradas con
+  `OMNIROUTE_API_KEY_SECRET`); `.env.prod` guarda `OMNIROUTE_PASSWORD`, `OMNIROUTE_JWT_SECRET`,
+  `OMNIROUTE_API_KEY_SECRET`, `IA_API_KEY` e `IA_MODEL` (combo, `tecnm-asistente` por omisión).
+- `tecnm ai install`: genera los tres secretos si faltan (nunca cambia uno existente), enciende `omniroute`, entra al
+  panel, crea el combo `tecnm-asistente` (priority: Nemotron 3.5 Super-VL → Gemini 3.1 Flash-Lite → Nemotron 3.5
+  Lightning) si no existe y la clave `tecnm-api` con `cacheDefaultMode: bypass` (sin caché de respuestas), la guarda
+  como `IA_API_KEY`, conecta NVIDIA y Gemini con sus API keys y recrea `api`; con al menos un proveedor hace `ai test`.
+  Las API keys de los proveedores salen de `TECNM_NVIDIA_API_KEY` / `TECNM_GEMINI_API_KEY`, si no de `NVIDIA_API_KEY` /
+  `GEMINI_API_KEY` en `.env.prod` (no versionado; nunca en el repositorio); si faltan, el menú las pide sin mostrarlas
+  (el comando directo no pregunta). Repetir `ai install` conserva combo, proveedores y clave; una `IA_API_KEY` que
+  OmniRoute ya no reconoce (volumen nuevo) se reemplaza. Probado en la instalación local (2026-11-30): de cero y repetido.
+- `tecnm ai status` (encendido, clave, combo, memoria) · `tecnm ai test` (una pregunta por el combo: qué modelo contestó
+  y en cuánto) · `tecnm ai disable` (borra el contenedor y apaga el perfil; el volumen se conserva).
+- La API: `Ia:BaseUrl`, `Ia:ApiKey` (Bearer), `Ia:Model`. Salud con `GET v1/models` (cacheada 30 s). Cada petición
+  manda `model` y `reasoning_effort: "none"`; `json_schema` lleva `name`. El log registra qué modelo atendió.
+- Si OmniRoute o todos los proveedores fallan: el inventario sigue igual; el asistente responde "no disponible" (400)
+  y la carga masiva con IA se oculta. Probado apagando el contenedor (2026-11-29).
+- Datos: proveedores externos procesan las preguntas y los resultados que la API les manda. Antes de datos
+  institucionales reales, revisar la política de privacidad y retención de cada proveedor y dejar en el combo solo los
+  aprobados (OmniRoute puede desviar una petición a otro proveedor configurado si el pedido no está disponible).

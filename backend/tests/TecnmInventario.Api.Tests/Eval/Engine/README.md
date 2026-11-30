@@ -7,7 +7,7 @@ Mide capacidades, no preguntas memorizadas. Corre contra la API y el modelo real
 | Archivo | Qué hace |
 |---|---|
 | `scenarios.json` | Un escenario por **capacidad** (rol, tipo de intención, herramientas válidas, permisos, verdad a consultar) con frases separadas en `dev`, `val` y `test`. |
-| `EvalInfra.cs` | `LlamaProxy`: proxy entre la API y llama.cpp que registra tokens (`usage`) y tiempos (`timings`) de cada llamada sin tocar el asistente. `ResourceSampler`: `docker stats` del contenedor del modelo y `nvidia-smi` cada ~1 s. |
+| `EvalInfra.cs` | `LlamaProxy`: proxy entre la API y el gateway (OmniRoute) que registra tokens (`usage`), tiempos y el modelo que atendió (`servedBy`) de cada llamada sin tocar el asistente. `ResourceSampler`: `docker stats` del contenedor del modelo y `nvidia-smi` cada ~1 s. |
 | `EvalScoring.cs` | Variantes generadas (error de dedo, coloquial, telegráfico) y los jueces (`Judge`). |
 | `AssistantEvalEngine.cs` | Corre los casos, calcula la verdad con la API **como el mismo usuario y en el momento**, escribe `results.jsonl` y `summary.md`. |
 | `EvalScoringTests.cs` | Pruebas rápidas de los jueces (sí corren en la suite normal). |
@@ -52,7 +52,7 @@ rendimiento.
 
 ## Cómo correrlo
 
-1. BD de desarrollo y modelo arriba (`docker compose --profile ia up -d` en `database/`).
+1. BD de desarrollo y OmniRoute arriba (`docker compose --profile ia up -d` en `database/`).
 2. API apuntando al proxy: `Ia__BaseUrl=http://localhost:8091 dotnet run` (puerto 5112). El proxy solo existe mientras
    corre la evaluación; fuera de ella el asistente responde "no disponible".
 3. Usuarios activos de cada rol (los datos ZZ-IA de AGENTS.md):
@@ -65,7 +65,9 @@ dotnet test backend/TecnmInventario.slnx --filter "Category=EvalEngine" --logger
 ```
 
 Opcionales: `TECNM_EVAL_ONLY=<prefijo de id>`, `TECNM_EVAL_PROXY` (por omisión `http://localhost:8091/`),
-`TECNM_EVAL_AI` (llama.cpp, `http://localhost:8081`), `TECNM_EVAL_IA_CONTAINER` (`tecnm_inventario_ia`),
+`TECNM_EVAL_AI` (OmniRoute, `http://localhost:20128`), `TECNM_EVAL_IA_CONTAINER` (`tecnm_inventario_omniroute`),
+`TECNM_EVAL_MODEL` (otro modelo o combo en lugar del que pide la API), `TECNM_EVAL_KEY` (otra clave; sin ella pasa la de la API),
+`TECNM_EVAL_RPM` (tope de llamadas por minuto, para niveles gratuitos),
 `TECNM_EVAL_FROM=<results.jsonl>` (rehace `summary.md` sin volver a preguntar).
 
 ## Límites conocidos

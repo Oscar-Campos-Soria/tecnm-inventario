@@ -17,24 +17,26 @@ services:
       timeout: 5s
       retries: 10
 
-  # IA local para desarrollo (opcional): docker compose --profile ia up -d ia
-  # Mismo modelo que producción (database/models/, lo baja `tecnm ia instalar`); solo en 127.0.0.1.
-  # Con tarjeta NVIDIA: docker compose -f docker-compose.yml -f docker-compose.ia-nvidia.yml --profile ia up -d ia
-  ia:
-    image: ghcr.io/ggml-org/llama.cpp:server-b11960
+  # IA para desarrollo (opcional): docker compose --profile ia up -d omniroute
+  # OmniRoute (MIT, github.com/cheaper-inference/OmniRoute) reparte entre proveedores externos (Gemini, NVIDIA...).
+  # Panel y API en http://localhost:20128; las claves de los proveedores se capturan en el panel (quedan en el volumen).
+  # La API usa Ia:BaseUrl (appsettings.Development.json) e Ia:ApiKey (user-secrets).
+  omniroute:
+    image: diegosouzapw/omniroute@sha256:2c4c755a54f8ce5341bc1856580b71f47a0f16a9afab4a55f84d540810631f68 # 3.8.54
     profiles: [ia]
-    container_name: tecnm_inventario_ia
+    container_name: tecnm_inventario_omniroute
     restart: unless-stopped
-    # --cache-ram 512: la caché de prompts por omisión (8192 MiB) no cabe en mem_limit; crecía hasta sacar el modelo de
-    # la RAM (de ~55 a ~1900 ms/token). Con tope se conserva el reuso de prefijo sin llegar al límite.
-    command: >-
-      -m /models/Qwen3.5-2B-Q4_K_M.gguf --mmproj /models/mmproj-F16.gguf --host 0.0.0.0 --port 8080
-      --ctx-size 8192 --parallel 2 --threads 4 --jinja -ctk q8_0 -ctv q8_0 --image-max-tokens 512 --cache-ram 512
+    environment:
+      INITIAL_PASSWORD: ${OMNIROUTE_PASSWORD:-}
+      JWT_SECRET: ${OMNIROUTE_JWT_SECRET:-}
+      API_KEY_SECRET: ${OMNIROUTE_API_KEY_SECRET:-}
+      REQUIRE_API_KEY: "true"
     ports:
-      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:20128:20128"
     volumes:
-      - ./models:/models:ro
-    mem_limit: 3584m
+      - tecnm_omniroute:/app/data
+    mem_limit: 1g
 
 volumes:
   tecnm_pgdata:
+  tecnm_omniroute:

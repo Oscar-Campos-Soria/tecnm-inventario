@@ -6,9 +6,9 @@ namespace TecnmInventario.Api.Features.BulkImport.GetAiStatus;
 
 public sealed class GetAiStatusHandler : IQueryHandler<GetAiStatusQuery, GetAiStatusResponse>
 {
-    private readonly ILocalAiClient _ai;
+    private readonly IAiClient _ai;
 
-    public GetAiStatusHandler(ILocalAiClient ai)
+    public GetAiStatusHandler(IAiClient ai)
     {
         _ai = ai;
     }
