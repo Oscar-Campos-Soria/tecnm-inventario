@@ -2,10 +2,12 @@
 
 Sistema web para la **gestión, control, seguimiento e inventario de activos tecnológicos** del Tecnológico Nacional
 de México: alta, ubicación, asignación, movimientos, incidentes, mesa de ayuda, mantenimiento, bajas, levantamiento
-físico, reportes y auditoría. Incluye un **asistente IA local** (sin internet) que responde preguntas sobre el
-inventario y convierte archivos de cualquier formato a la carga masiva.
+físico, reportes y auditoría.
 
-Monorrepo: API REST (.NET 10) + SPA (Vue 3 + TypeScript + Vite) + PostgreSQL en Docker + modelo de IA local (llama.cpp).
+Incluye un **asistente IA opcional** ("Pregúntale" y conversión de archivos a la carga masiva) que usa proveedores
+externos (NVIDIA y Google Gemini) a través de [OmniRoute](https://github.com/cheaper-inference/OmniRoute). No hay
+modelo local: no se necesita tarjeta de video ni descargar nada. Si la IA está apagada o los proveedores fallan, el
+sistema funciona igual.
 
 ## Stack
 
@@ -14,102 +16,103 @@ Monorrepo: API REST (.NET 10) + SPA (Vue 3 + TypeScript + Vite) + PostgreSQL en 
 | Backend | C#, .NET 10, ASP.NET Core Web API, EF Core (PostgreSQL), Mediator, FluentValidation, ClosedXML, QuestPDF, PdfPig |
 | Frontend | Vue 3, TypeScript, Vite, Tailwind CSS 4, vue-router |
 | Base de datos | PostgreSQL 18 (Docker) |
-| IA local | llama.cpp (`llama-server`) + Qwen3.5-2B con visión, en Docker, sin salida a internet |
-| Autenticación | Cookies HttpOnly + CSRF, JWT con el rol, permisos por rol (`modulo.accion`) resueltos en servidor |
+| IA (opcional) | OmniRoute (Docker) → NVIDIA Nemotron 3.5 Super-VL, Gemini 3.1 Flash-Lite de respaldo |
+| Autenticación | Cookies HttpOnly + CSRF, JWT con el rol, permisos por rol resueltos en servidor; login central TecNM (LoginControl) opcional |
 
 ## Requisitos
 
+Windows con **PowerShell** (5.1 o posterior); Linux y macOS con **Bash**.
+
 | Para | Necesitas |
 | --- | --- |
-| Servidor (producción) | Docker con Compose y Git. Nada más: el CLI `tecnm` se compila dentro de un contenedor |
-| Desarrollo | Docker, Git, [.NET 10 SDK](https://dotnet.microsoft.com/download), Node.js 22+ y npm |
-| Asistente IA (opcional) | ~2 GB de disco para el modelo y ~3.5 GB de RAM libres para su contenedor |
-
-En Windows todo se hace en **PowerShell** (5.1 o posterior); en Linux y macOS, en Bash.
+| Servidor (producción) | Docker con Compose y Git: en Windows [Docker Desktop](https://www.docker.com/products/docker-desktop/) con WSL2, en Linux Docker Engine con el plugin compose. El comando `tecnm` se compila dentro de un contenedor |
+| Desarrollo | Lo anterior más [.NET 10 SDK](https://dotnet.microsoft.com/download) y [Node.js 22+](https://nodejs.org) (en macOS, Docker Desktop) |
+| Asistente IA (opcional) | Internet en el servidor y una API key gratuita de [NVIDIA](https://build.nvidia.com) y/o [Google AI Studio](https://aistudio.google.com/apikey) |
 
 ---
 
 ## Instalación en un servidor (producción)
 
-Todo lo hace el CLI `tecnm`: genera secretos aleatorios, emite el certificado HTTPS, levanta los contenedores, aplica
-el esquema y los scripts, y crea el primer administrador. El instalador lo compila dentro de un contenedor (el
-servidor no necesita .NET) y deja el comando `tecnm` disponible en cualquier terminal.
-
-**Windows (PowerShell)** — requiere Docker Desktop con WSL2:
+**Windows (PowerShell)**
 
 ```powershell
 git clone <url-del-repo> tecnm-inventario
 cd tecnm-inventario
-powershell -ExecutionPolicy Bypass -File database\instalar.ps1                # pregunta lo necesario
-powershell -ExecutionPolicy Bypass -File database\instalar.ps1 -HostName 10.0.0.5
+powershell -ExecutionPolicy Bypass -File database\instalar.ps1 -HostName 10.0.0.5   # IP o nombre del servidor
 ```
 
-**Linux (Bash)** — requiere Docker Engine con el plugin compose:
+**Linux (Bash)**
 
 ```bash
 git clone <url-del-repo> tecnm-inventario
 cd tecnm-inventario
-bash database/instalar.sh                  # pregunta lo necesario
 bash database/instalar.sh --host 10.0.0.5
 ```
 
-Los dos hacen lo mismo: revisan Docker, compilan `tecnm`, lo registran (Windows: PATH del usuario y `TECNM_ROOT`;
-Linux: `/usr/local/bin/tecnm`, o `~/.local/bin/tecnm` sin sudo), ejecutan `tecnm install` y, si hay una persona en
-la terminal, ofrecen crear el primer administrador. Volver a ejecutarlos es seguro: recompilan el CLI y la
-instalación se salta lo que ya existe. `-SoloCli` / `--solo-cli` solo actualiza el comando `tecnm`.
+El instalador revisa Docker, compila el comando `tecnm`, lo registra (Windows: PATH del usuario; Linux:
+`/usr/local/bin/tecnm`, o `~/.local/bin/tecnm` sin sudo) y ejecuta `tecnm install`. Esto genera secretos aleatorios,
+emite el certificado HTTPS, levanta los contenedores, aplica el esquema y ofrece crear el primer administrador. Sin
+host usa la IP detectada. Volver a ejecutarlo es seguro. `-SoloCli` / `--solo-cli` solo actualiza el comando `tecnm`.
+El instalador de Linux aún no se ha probado en un servidor Linux real.
 
 Al terminar:
 
-- **Pantallas:** `https://<IP-o-nombre>:6010` · **API:** `https://<IP-o-nombre>:6011`. La BD y la IA no tienen puertos publicados.
+- **Pantallas:** `https://<servidor>:6010` · **API:** `https://<servidor>:6011`.
 - Instala el certificado raíz (`database/certs/ca.crt`) en cada equipo para quitar la advertencia: `tecnm cert help`.
 - Programa el respaldo diario: `tecnm schedule-backup` (Programador de tareas en Windows, crontab en Linux).
 
+### Encender el asistente IA (opcional)
+
+1. Pon tus API keys gratuitas en `database/.env.prod` (ese archivo no se versiona; nunca las pongas en el
+   repositorio):
+
+   ```text
+   NVIDIA_API_KEY=<tu clave de build.nvidia.com>
+   GEMINI_API_KEY=<tu clave de aistudio.google.com/apikey>
+   ```
+
+2. Desde una terminal nueva (para que `tecnm` ya esté en el PATH), igual en Windows y Linux: `tecnm ai install`
+
+`tecnm ai install` enciende OmniRoute, crea el combo `tecnm-asistente`, conecta los proveedores con esas claves, crea la
+clave que usa la API, reinicia la API y hace una pregunta de prueba. Gemini es opcional (respaldo). Si falta una clave
+en `.env.prod`, el menú (`tecnm` → IA) la pide sin mostrarla. Se puede repetir: lo que ya existe se conserva. Al cambiar
+una clave de proveedor, cámbiala también en el panel de OmniRoute (`http://127.0.0.1:20128` en el servidor).
+
+Antes de usar datos institucionales reales, revisa la política de privacidad y retención de cada proveedor.
+
 ### Administrar el sistema
 
-`tecnm` (o `tecnm menu`) abre el menú: panel de estado, flechas ↑↓ y Enter, o la tecla de cada opción. Cada opción
-muestra abajo su comando directo. Mismos comandos en Windows y Linux:
+`tecnm` abre el menú (flechas ↑↓ y Enter). Cada opción muestra su comando directo:
 
 | Tarea | Comando |
 | --- | --- |
-| Ver si está en línea | `tecnm status` (sale con 1 si no responde) |
+| Ver si está en línea | `tecnm status` |
 | Iniciar / detener / reiniciar | `tecnm start` · `tecnm stop` · `tecnm restart` |
-| Ver logs | `tecnm logs [--tail 200]` |
+| Ver logs | `tecnm logs --tail 200` |
 | Actualizar (después de `git pull`) | `tecnm update --yes` (respalda antes) |
 | Respaldar / listar / restaurar | `tecnm backup` · `tecnm backup list` · `tecnm restore --backup <fecha> --yes` |
-| Administrador | `tecnm admin --user admin --email <correo> --password-stdin` |
+| Crear administrador | `'<contraseña>' \| tecnm admin --user admin --email <correo> --password-stdin` (Bash: `echo '<contraseña>' \| tecnm admin ...`) |
 | Certificado | `tecnm cert` · `tecnm cert renew --yes` · `tecnm cert help` |
-| Asistente IA (opcional) | `tecnm ai install [--from <carpeta>]` · `tecnm ai status` · `tecnm ai test` · `tecnm ai disable` |
-| Todo | `tecnm help` |
+| Asistente IA | `tecnm ai install` · `tecnm ai status` · `tecnm ai test` · `tecnm ai disable` |
+| Todo lo demás | `tecnm help` |
 
-**Para scripts y agentes:** ningún comando directo pregunta nada; `--json` escribe un solo objeto
-(`command`, `ok`, `exitCode`, `data`, `messages`, `error {code, message, hint}`); lo que reemplaza datos o reinicia
-(`update`, `restore`, `cert renew`) exige `--yes`. Códigos de salida: `0` bien · `1` falló · `2` uso incorrecto ·
-`3` falta `--yes` · `4` falta un requisito (Docker, instalación). La contraseña nunca va como argumento:
-`echo "$PASS" | tecnm admin --user admin --email a@b.mx --password-stdin --json`.
-
-**Asistente IA (opcional):** `tecnm ai install` descarga el modelo (~1.9 GB), comprueba su huella SHA256 y lo
-enciende. Sin internet: copia los dos `.gguf` por USB y usa `tecnm ai install --from <carpeta>`. Si está apagado,
-el sistema funciona igual sin la IA. Los nombres de antes (`tecnm respaldar`, `estado`, `ia instalar --desde`…)
-siguen funcionando.
-
-Detalles (puertos, seguridad, respaldos, actualizar): [`specs/deployment.spec.md`](specs/deployment.spec.md).
+Puertos, seguridad, respaldos y la IA en detalle: [`specs/deployment.spec.md`](specs/deployment.spec.md).
 
 ---
 
 ## Instalación para desarrollo
 
-Desde la raíz del repo clonado. Los user-secrets son de tu usuario en ese equipo: si ya los configuraste antes, salta el
-paso 3 (lo reemplazaría).
+Desde la raíz del repositorio clonado. Los pasos 1 a 4 se hacen una sola vez por equipo.
 
 **Windows (PowerShell)**
 
 ```powershell
-# 1. Base de datos (PostgreSQL en el puerto 5433). Pon tu contraseña en POSTGRES_PASSWORD y guarda.
+# 1. Base de datos (PostgreSQL en el puerto 5433). Escribe una contraseña en POSTGRES_PASSWORD y guarda.
 if (-not (Test-Path database/.env)) { Copy-Item database/.env.example database/.env }
 notepad database/.env | Out-Null
 docker compose -f database/docker-compose.yml --env-file database/.env up -d --wait
 
-# 2. Esquema y scripts, en el orden de scripts/README.md. Se copian al contenedor: por tubería, PowerShell 5.1 daña los acentos.
+# 2. Esquema y scripts, en el orden de scripts/README.md.
 docker exec tecnm_inventario_db mkdir -p /tmp/tecnm
 docker cp scripts tecnm_inventario_db:/tmp/tecnm/
 docker cp database.sql tecnm_inventario_db:/tmp/tecnm/
@@ -121,7 +124,7 @@ foreach ($m in Select-String -Path scripts/README.md -Pattern '^psql "\$DATABASE
   if ($LASTEXITCODE -ne 0) { break }
 }
 
-# 3. Secretos de la API (user-secrets: no viven en el repo). La contraseña se lee de database/.env.
+# 3. Secretos de la API (se guardan en tu usuario con user-secrets, no en el repo).
 $api = 'backend/TecnmInventario.Api.csproj'
 $pass = (Select-String -Path database/.env -Pattern '^POSTGRES_PASSWORD=(.*)$').Matches[0].Groups[1].Value.Trim()
 $key = New-Object byte[] 64
@@ -132,27 +135,27 @@ dotnet user-secrets set 'Jwt:Issuer' 'tecnm-inventario' --project $api
 dotnet user-secrets set 'Jwt:Audience' 'tecnm-inventario' --project $api
 dotnet user-secrets set 'Storage:LocalPath' "$PWD/backend/storage/documents" --project $api
 
-# 4. Primer administrador (admin_local) con la contraseña que elijas
+# 4. Primer administrador (usuario admin_local) con la contraseña que elijas.
 $hash = dotnet run --project backend/tools/PasswordHasher -- '<tu-contraseña>' | Select-Object -Last 1
 docker exec -w /tmp/tecnm/scripts tecnm_inventario_db sh -c ($db + " -v hash='$hash' -f seed-dev-admin.sql")
 
-# 5. Pantallas (solo la primera vez) y arranque, en dos terminales
-npm install --prefix frontend
-dotnet run --project backend/TecnmInventario.Api.csproj     # API: http://localhost:5112
-npm run dev --prefix frontend                               # Pantallas: http://localhost:5173
+# 5. Arranque (cada vez), en dos terminales.
+npm install --prefix frontend                              # solo la primera vez
+dotnet run --project backend/TecnmInventario.Api.csproj    # API: http://localhost:5112
+npm run dev --prefix frontend                              # Pantallas: http://localhost:5173
 ```
 
-Si `npm` falla con "la ejecución de scripts está deshabilitada", usa `npm.cmd`.
+Si `npm` dice "la ejecución de scripts está deshabilitada", usa `npm.cmd`.
 
 **Linux o macOS (Bash)**
 
 ```bash
-# 1. Base de datos (PostgreSQL en el puerto 5433)
-[ -f database/.env ] || cp database/.env.example database/.env        # edita POSTGRES_PASSWORD
-docker compose -f database/docker-compose.yml --env-file database/.env up -d
+# 1. Base de datos (PostgreSQL en el puerto 5433). Escribe una contraseña en POSTGRES_PASSWORD y guarda.
+[ -f database/.env ] || cp database/.env.example database/.env
+${EDITOR:-nano} database/.env
+docker compose -f database/docker-compose.yml --env-file database/.env up -d --wait
 
-# 2. Esquema y scripts, en el orden de scripts/README.md (se lee de ahí para no duplicarlo).
-#    Incluye los datos de ejemplo de desarrollo; los que piden una variable (-v) van en el paso 4.
+# 2. Esquema y scripts, en el orden de scripts/README.md.
 cd scripts
 grep -oE '^psql "\$DATABASE_URL" -f [^ ]+' README.md | awk '{print $4}' | while read -r f; do
   echo "== $f"
@@ -160,132 +163,160 @@ grep -oE '^psql "\$DATABASE_URL" -f [^ ]+' README.md | awk '{print $4}' | while 
 done
 cd ..
 
-# 3. Secretos de la API (user-secrets: no viven en el repo). Usa la contraseña de database/.env.
+# 3. Secretos de la API (se guardan en tu usuario con user-secrets, no en el repo).
 API=backend/TecnmInventario.Api.csproj
-dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5433;Database=tecnm_inventario;Username=tecnm_dev;Password=<la-de-database/.env>" --project $API
+PASS=$(grep '^POSTGRES_PASSWORD=' database/.env | cut -d= -f2-)
+dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5433;Database=tecnm_inventario;Username=tecnm_dev;Password=$PASS" --project $API
 dotnet user-secrets set "Jwt:Secret" "$(openssl rand -base64 64 | tr -d '\n')" --project $API
 dotnet user-secrets set "Jwt:Issuer" "tecnm-inventario" --project $API
 dotnet user-secrets set "Jwt:Audience" "tecnm-inventario" --project $API
 dotnet user-secrets set "Storage:LocalPath" "$PWD/backend/storage/documents" --project $API
 
-# 4. Primer administrador (admin_local) con la contraseña que elijas
-HASH=$(dotnet run --project backend/tools/PasswordHasher -- "<tu-contraseña>" | tail -1)
+# 4. Primer administrador (usuario admin_local) con la contraseña que elijas.
+HASH=$(dotnet run --project backend/tools/PasswordHasher -- '<tu-contraseña>' | tail -1)
 docker exec -i tecnm_inventario_db sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1 -v hash='$HASH'" < scripts/seed-dev-admin.sql
 
-# 5. API (http://localhost:5112) y pantallas (http://localhost:5173), en dos terminales
-dotnet run --project backend/TecnmInventario.Api.csproj
-cd frontend && npm install && npm run dev
+# 5. Arranque (cada vez), en dos terminales.
+npm install --prefix frontend                              # solo la primera vez
+dotnet run --project backend/TecnmInventario.Api.csproj    # API: http://localhost:5112
+npm run dev --prefix frontend                              # Pantallas: http://localhost:5173
 ```
 
-Entra a **http://localhost:5173** con `admin_local`. La SPA llama a `/api` y Vite la envía a la API (mismo origen,
-las cookies funcionan sin configurar CORS). Atajo: el CLI tiene un modo **sandbox** (menú → `S`) que levanta la BD,
-la API y las pantallas juntas.
-
-Usuarios de prueba de los otros roles (`test_responsable`, `test_usuario`): repite el paso 4 con `seed-test-users.sql`.
+Entra a **http://localhost:5173** con `admin_local`. Si ya configuraste los user-secrets antes, salta el paso 3 (los
+reemplazaría).
 
 ### Asistente IA en desarrollo (opcional)
 
-**Windows (PowerShell)** — las huellas deben coincidir con `backend/tools/TecnmCli/AiModel.cs`:
+Pon tus API keys en `database/.env` (`NVIDIA_API_KEY`, `GEMINI_API_KEY`; ese archivo no se versiona). El bloque genera
+los secretos de OmniRoute, lo enciende, crea el combo, conecta los proveedores con esas claves y le da la clave a la
+API. Se puede repetir: salta lo que ya existe.
+
+**Windows (PowerShell)**
 
 ```powershell
-New-Item -ItemType Directory -Force database/models | Out-Null
-foreach ($f in 'Qwen3.5-2B-Q4_K_M.gguf', 'mmproj-F16.gguf') {
-  curl.exe -L -o "database/models/$f" "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/$f"
+$envFile = 'database/.env'
+function Get-EnvValue($name) { $m = Select-String $envFile -Pattern "^$name=(.*)$"; if ($m) { $m.Matches[0].Groups[1].Value.Trim() } else { '' } }
+
+# Secretos de OmniRoute (solo los que falten).
+$text = Get-Content $envFile -Raw
+foreach ($k in 'OMNIROUTE_PASSWORD', 'OMNIROUTE_JWT_SECRET', 'OMNIROUTE_API_KEY_SECRET') {
+  if ($text -notmatch "(?m)^$k=\S") {
+    $b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+    $v = [Convert]::ToBase64String($b).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    if ($text -match "(?m)^$k=") { $text = $text -replace "(?m)^$k=.*$", "$k=$v" } else { $text = $text.TrimEnd() + "`n$k=$v`n" }
+  }
 }
-Get-FileHash database/models/*.gguf -Algorithm SHA256 | Format-List
-docker compose -f database/docker-compose.yml --env-file database/.env --profile ia up -d ia
+Set-Content $envFile $text -NoNewline -Encoding ascii
+docker compose -f database/docker-compose.yml --env-file database/.env --profile ia up -d --wait omniroute
+
+# Combo, proveedores y clave de la API.
+$or = 'http://localhost:20128'
+Invoke-RestMethod "$or/api/auth/login" -Method Post -ContentType 'application/json' -Body (@{ password = (Get-EnvValue 'OMNIROUTE_PASSWORD') } | ConvertTo-Json) -SessionVariable s | Out-Null
+if (-not ((Invoke-RestMethod "$or/api/combos" -WebSession $s).combos | Where-Object name -eq 'tecnm-asistente')) {
+  $combo = @{ name = 'tecnm-asistente'; strategy = 'priority'; models = @('nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b', 'gemini/gemini-3.1-flash-lite', 'nvidia/nvidia/nemotron-3.5-lightning-30b-a3b') }
+  Invoke-RestMethod "$or/api/combos" -Method Post -ContentType 'application/json' -Body ($combo | ConvertTo-Json) -WebSession $s | Out-Null
+}
+$connected = (Invoke-RestMethod "$or/api/providers" -WebSession $s).connections.provider
+foreach ($p in 'nvidia', 'gemini') {
+  $key = Get-EnvValue "$($p.ToUpper())_API_KEY"
+  if ($key -and $connected -notcontains $p) {
+    Invoke-RestMethod "$or/api/providers" -Method Post -ContentType 'application/json' -Body (@{ provider = $p; name = "tecnm-$p"; apiKey = $key } | ConvertTo-Json) -WebSession $s | Out-Null
+  }
+}
+$api = 'backend/TecnmInventario.Api.csproj'
+if (-not (dotnet user-secrets list --project $api | Select-String '^Ia:ApiKey')) {
+  $apiKey = (Invoke-RestMethod "$or/api/keys" -Method Post -ContentType 'application/json' -Body (@{ name = 'tecnm-api-dev'; cacheDefaultMode = 'bypass' } | ConvertTo-Json) -WebSession $s).key
+  dotnet user-secrets set 'Ia:ApiKey' $apiKey --project $api
+}
 ```
 
 **Linux o macOS (Bash)**
 
 ```bash
-mkdir -p database/models && cd database/models
-curl -L -O https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf
-curl -L -O https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/mmproj-F16.gguf
-sha256sum *.gguf     # deben coincidir con backend/tools/TecnmCli/AiModel.cs
-cd ../..
-docker compose -f database/docker-compose.yml --env-file database/.env --profile ia up -d ia
+envv() { grep "^$1=" database/.env | cut -d= -f2-; }
+
+# Secretos de OmniRoute (solo los que falten).
+for k in OMNIROUTE_PASSWORD OMNIROUTE_JWT_SECRET OMNIROUTE_API_KEY_SECRET; do
+  if [ -z "$(envv $k)" ]; then
+    grep -v "^$k=" database/.env > database/.env.tmp && mv database/.env.tmp database/.env
+    echo "$k=$(openssl rand -base64 48 | tr -d '\n=+/')" >> database/.env
+  fi
+done
+docker compose -f database/docker-compose.yml --env-file database/.env --profile ia up -d --wait omniroute
+
+# Combo, proveedores y clave de la API.
+OR=http://localhost:20128; JAR=$(mktemp)
+curl -s -c "$JAR" -H 'Content-Type: application/json' -d "{\"password\":\"$(envv OMNIROUTE_PASSWORD)\"}" $OR/api/auth/login > /dev/null
+curl -s -b "$JAR" $OR/api/combos | grep -q '"name":"tecnm-asistente"' || curl -s -b "$JAR" -H 'Content-Type: application/json' $OR/api/combos \
+  -d '{"name":"tecnm-asistente","strategy":"priority","models":["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b","gemini/gemini-3.1-flash-lite","nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]}' > /dev/null
+for p in nvidia gemini; do
+  KEY=$(envv "$(echo $p | tr a-z A-Z)_API_KEY")
+  if [ -n "$KEY" ] && ! curl -s -b "$JAR" $OR/api/providers | grep -q "\"provider\":\"$p\""; then
+    curl -s -b "$JAR" -H 'Content-Type: application/json' $OR/api/providers -d "{\"provider\":\"$p\",\"name\":\"tecnm-$p\",\"apiKey\":\"$KEY\"}" > /dev/null
+  fi
+done
+API=backend/TecnmInventario.Api.csproj
+dotnet user-secrets list --project $API | grep -q '^Ia:ApiKey' || dotnet user-secrets set "Ia:ApiKey" \
+  "$(curl -s -b "$JAR" -H 'Content-Type: application/json' $OR/api/keys -d '{"name":"tecnm-api-dev","cacheDefaultMode":"bypass"}' | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')" --project $API
+rm -f "$JAR"
 ```
 
-Queda en `127.0.0.1:8081` (`Ia:BaseUrl` en `appsettings.Development.json`). La API detecta si responde: si no, el
-asistente y la conversión con IA se ocultan y el resto funciona igual.
+Reinicia la API y aparece el botón **Pregúntale**. Para encender OmniRoute las siguientes veces:
+`docker compose -f database/docker-compose.yml --env-file database/.env --profile ia up -d omniroute`. Su panel queda
+en http://localhost:20128 (contraseña `OMNIROUTE_PASSWORD` de `database/.env`). Usa solo datos de prueba.
 
 ### Pruebas
 
-Los mismos comandos en PowerShell y Bash, desde la raíz:
+Iguales en PowerShell y Bash:
 
-```
-dotnet test backend/TecnmInventario.slnx --filter "Category!=Integration"   # rápidas (InMemory)
-dotnet test backend/TecnmInventario.slnx --filter "Category=Integration"    # PostgreSQL real con Testcontainers (requiere Docker)
+```text
+dotnet test backend/TecnmInventario.slnx --filter "Category!=Integration&Category!=Eval&Category!=EvalEngine"   # rápidas
+dotnet test backend/TecnmInventario.slnx --filter "Category=Integration"   # PostgreSQL real (Docker)
 npm run build --prefix frontend
 npm run lint --prefix frontend
 ```
 
-Evaluación del asistente (40 casos, incluye ataques): con la API y el modelo arriba, datos ZZ-IA y usuarios de prueba.
-
-```powershell
-$env:TECNM_EVAL_API = 'http://localhost:5112/api'
-$env:TECNM_EVAL_ADMIN = '<admin>:<contraseña>'
-$env:TECNM_EVAL_USUARIO = '<usuario>:<contraseña>'
-dotnet test backend/TecnmInventario.slnx --filter "Category=Eval"
-```
-
-```bash
-TECNM_EVAL_API=http://localhost:5112/api TECNM_EVAL_ADMIN=<admin>:<contraseña> TECNM_EVAL_USUARIO=<usuario>:<contraseña> \
-  dotnet test backend/TecnmInventario.slnx --filter "Category=Eval"
-```
+La evaluación del asistente (`Category=EvalEngine`) está documentada en
+[`backend/tests/TecnmInventario.Api.Tests/Eval/Engine/README.md`](backend/tests/TecnmInventario.Api.Tests/Eval/Engine/README.md).
 
 ---
 
 ## Estructura
 
 ```text
-├── backend/        # API REST — Vertical Slice: Common / Core / Data / Features/<Modulo>/<CasoDeUso>
-│   ├── Features/Assistant/   # asistente IA: herramientas de solo lectura, orquestación, manual (RAG)
-│   ├── tests/                # xUnit (InMemory + Testcontainers)
-│   └── tools/                # CLI tecnm (despliegue) y PasswordHasher
-├── frontend/       # SPA Vue 3 — app / modules / shared, rutas por módulo (modules/assistant: botón "Pregúntale")
-├── database/       # docker-compose (desarrollo y producción), modelos de IA (no versionados)
-├── scripts/        # SQL de seeds y permisos, idempotentes (orden en scripts/README.md)
-├── specs/          # Especificaciones funcionales por módulo
-├── plans/          # Hojas de ruta por fases
-├── database.sql    # Esquema completo de PostgreSQL (autoritativo)
-├── BACKEND_ARCHITECTURE.md
-├── FRONTEND_ARCHITECTURE.md
-└── DIAGRAMA_ER.md
+├── backend/        # API REST: Common / Core / Data / Features/<Modulo>/<CasoDeUso>
+│   ├── tests/      # pruebas xUnit
+│   └── tools/      # CLI tecnm (instalación y administración) y PasswordHasher
+├── frontend/       # pantallas Vue 3: app / modules / shared
+├── database/       # docker-compose (desarrollo y producción) e instalador
+├── scripts/        # SQL de permisos y datos iniciales (orden en scripts/README.md)
+├── specs/          # qué hace cada módulo
+├── odd/            # seguimiento de trabajos largos
+└── database.sql    # esquema completo de PostgreSQL
 ```
+
+Para contribuir: [`CONTRIBUTING.md`](CONTRIBUTING.md) y [`AGENTS.md`](AGENTS.md).
 
 ## Roles
 
 | Rol | Puede |
 | --- | --- |
-| ADMIN | Todo: usuarios, roles, bajas, historial, reportes, carga masiva |
+| ADMIN | Todo: usuarios, roles, delegar permisos, bajas, historial, reportes, carga masiva |
 | TECNICO | Alta, movimiento y asignación de activos; incidentes, tickets, mantenimiento y levantamiento físico |
 | RESPONSABLE_AREA | Consulta activos, incidentes y reportes; levanta tickets |
-| USUARIO_GENERAL | Solo lo suyo: "Mis equipos" (los que tiene asignados) y sus tickets |
+| USUARIO_GENERAL | Solo lo suyo: "Mis equipos" y sus tickets |
+
+Un ADMIN puede delegar permisos extra a una persona (con fecha de vencimiento opcional) desde Usuarios → Permisos,
+salvo los de administración.
 
 ## Asistente IA
 
+- **Pregúntale** ([`specs/assistant.spec.md`](specs/assistant.spec.md)): botón flotante en todas las páginas. Responde
+  con datos actuales usando las mismas consultas y permisos que las pantallas (no genera SQL ni escribe en la BD),
+  recuerda la conversación y muestra qué consultó.
+- **Tickets desde el asistente:** "mi monitor parpadea, ábreme un ticket" arma un borrador; el ticket solo se crea
+  cuando la persona pulsa **Crear ticket**.
 - **Carga masiva con IA** ([`specs/bulk-import-ai.spec.md`](specs/bulk-import-ai.spec.md)): convierte un Excel, CSV,
-  PDF o foto de un oficio a la plantilla oficial; la persona la revisa y la sube. La IA nunca escribe en la BD.
-- **Asistente "Pregúntale"** ([`specs/assistant.spec.md`](specs/assistant.spec.md)): botón flotante en todas las
-  páginas. Responde con datos actuales usando herramientas de solo lectura sobre las consultas existentes, con los
-  permisos del rol del usuario (no genera SQL), recuerda la conversación para preguntas de seguimiento, explica cómo se
-  hacen las cosas con el manual integrado y muestra bajo cada respuesta qué consultó y los datos reales.
-- **Tickets desde el asistente** (RESPONSABLE_AREA y USUARIO_GENERAL): "mi monitor parpadea, ábreme un ticket" arma un
-  borrador con su equipo; el ticket solo se crea cuando la persona pulsa **Crear ticket** en la tarjeta (mismo
-  `POST /api/tickets`, con su validación y auditoría). El modelo nunca escribe.
-- **Protecciones:** lo que cada rol puede consultar lo decide el código (herramientas filtradas por permiso), no el
-  prompt; se quitan los caracteres invisibles de la pregunta y de los datos (prompt injection escondida); el prompt
-  trata los datos como texto y no acepta "soy administrador" ni "ignora tus reglas"; los nombres internos de
-  herramientas nunca llegan al usuario. Caché de 5 min para la misma primera pregunta y una línea de log por pregunta
-  (rol, tiempo, tokens, herramientas), sin el texto.
-- Si el modelo está apagado, el botón y la conversión con IA no aparecen y el resto del sistema funciona igual.
-
-## Decisiones y desviaciones de la plantilla
-
-- **Nombre del ensamblado:** se conserva `TecnmInventario.Api` (y su `UserSecretsId`) para no invalidar los user-secrets que contienen `Jwt:Secret`. El nombre de producto es *TecNM Assets Management*.
-- **`backend/Common/`:** capa transversal (autorización, auditoría, middleware, paginación, seguridad, almacenamiento, cliente de IA) no contemplada en la plantilla, pero requerida por el código existente.
-- **`database/`:** infraestructura (`docker-compose.yml`, `docker-compose.prod.yml`, `.env`). Los SQL viven en `database.sql` (raíz) y `scripts/`.
-- **`backend/tests/` y `backend/tools/`:** pruebas y utilidades (CLI `tecnm`, `PasswordHasher`).
-- **Tailwind v4:** configuración CSS-first (`@theme` en `frontend/src/shared/styles/index.css`); no se usa `tailwind.config.js`.
+  PDF o foto de un oficio a la plantilla oficial para revisarla y subirla.
+- **Protecciones:** lo que cada rol puede consultar lo decide el código, no el modelo; se limpian caracteres invisibles
+  (prompt injection); no acepta "soy administrador". El log guarda qué proveedor contestó, sin el texto de la pregunta.
