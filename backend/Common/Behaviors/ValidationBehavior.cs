@@ -1,4 +1,5 @@
 using FluentValidation;
+using FluentValidation.Results;
 using Mediator;
 using ValidationException = TecnmInventario.Api.Common.Errors.ValidationException;
 
@@ -26,11 +27,17 @@ public class ValidationBehavior<TMessage, TResponse> : IPipelineBehavior<TMessag
 
         var context = new ValidationContext<TMessage>(message);
 
-        var failures = (await Task.WhenAll(
-                _validators.Select(v => v.ValidateAsync(context, cancellationToken))))
-            .SelectMany(result => result.Errors)
-            .Where(failure => failure is not null)
-            .ToList();
+        // En serie, no en paralelo: todos los validadores comparten el
+        // DbContext scoped del request. Task.WhenAll lanzaba dos operaciones
+        // simultáneas sobre el mismo contexto ("A second operation was started
+        // on this context instance") en cuanto un validador consultaba la BD.
+        // Se acumulan todos los fallos igual que antes.
+        var failures = new List<ValidationFailure>();
+        foreach (var validator in _validators)
+        {
+            var result = await validator.ValidateAsync(context, cancellationToken);
+            failures.AddRange(result.Errors.Where(failure => failure is not null));
+        }
 
         if (failures.Count != 0)
         {

@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
@@ -21,12 +22,15 @@ public class CentralLoginTests
     private sealed class Sessions : IAuthSessionIssuer
     {
         public List<long> Issued { get; } = [];
+        public List<long> CookiesWritten { get; } = [];
 
         public Task<IssuedSession> IssueAsync(AppUser user, Guid? familyId, CancellationToken cancellationToken)
         {
             Issued.Add(user.UserId);
-            return Task.FromResult(new IssuedSession(new RefreshToken { UserId = user.UserId }, null!));
+            return Task.FromResult(new IssuedSession(new RefreshToken { UserId = user.UserId }, null!, null!));
         }
+
+        public void WriteCookies(IssuedSession session) => CookiesWritten.Add(session.RefreshToken.UserId);
 
         public Task<AuthUserResponse> BuildProfileAsync(AppUser user, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
@@ -56,6 +60,7 @@ public class CentralLoginTests
         public RecordingAuditLogService Audit { get; } = new();
         public DefaultHttpContext Http { get; } = new();
         public FakeCentral Central { get; }
+        public TransactionHooks Hooks { get; } = new(NullLogger<TransactionHooks>.Instance);
 
         public Harness(string? googleEmail, string? microsoftEmail = null, HttpStatusCode status = HttpStatusCode.OK)
         {
@@ -84,7 +89,7 @@ public class CentralLoginTests
                 LoginControl = new() { BaseUrl = "https://login.test", ModuleId = Guid.NewGuid().ToString(), ApiKey = new string('k', 64) },
             });
             return new CentralLoginHandler(Context, new HttpContextAccessor { HttpContext = Http }, Central, Sessions, Audit, options,
-                    NullLogger<CentralLoginHandler>.Instance)
+                    NullLogger<CentralLoginHandler>.Instance, Hooks)
                 .Handle(new CentralLoginCommand(ticket, code, state), default).AsTask();
         }
 
@@ -125,6 +130,10 @@ public class CentralLoginTests
 
         Assert.Equal("https://inv.test/", result.RedirectUrl);
         Assert.Equal([1L], h.Sessions.Issued);
+        // Las cookies se escriben solo al confirmar la transacción, no antes.
+        Assert.Empty(h.Sessions.CookiesWritten);
+        await h.Hooks.RunCommitAsync();
+        Assert.Equal([1L], h.Sessions.CookiesWritten);
         Assert.StartsWith("Bearer ", h.Central.Authorization);
         var link = Assert.Single(h.Context.UserExternalLogins);
         Assert.Equal((CentralLoginHandler.Provider, CentralId.ToString(), 1L), (link.Provider, link.Subject, link.UserId));

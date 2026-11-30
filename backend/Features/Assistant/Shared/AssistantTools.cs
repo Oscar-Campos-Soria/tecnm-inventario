@@ -8,7 +8,8 @@ using TecnmInventario.Api.Features.Assets.GetMyAssets;
 using TecnmInventario.Api.Features.Dashboard.GetSummary;
 using TecnmInventario.Api.Features.History.GetAssetTimeline;
 using TecnmInventario.Api.Features.Incidents.GetIncidents;
-using TecnmInventario.Api.Features.Maintenance.GetUpcomingMaintenance;
+using TecnmInventario.Api.Features.Maintenance.GetMaintenanceSchedule;
+using TecnmInventario.Api.Features.Maintenance.Shared;
 using TecnmInventario.Api.Features.Tickets.GetTicketStats;
 using TecnmInventario.Api.Features.Tickets.GetTicketWorkload;
 using TecnmInventario.Api.Features.Tickets.GetTickets;
@@ -273,25 +274,29 @@ public sealed class SearchTicketsTool : IAssistantTool
 public sealed class UpcomingMaintenanceTool : IAssistantTool
 {
     public string Name => "mantenimientos_proximos";
-    public string Summary => "Mantenimientos preventivos vencidos o por vencer (tienen fecha programada real).";
-    public string Source => "GetUpcomingMaintenanceQuery";
-    public string? Permission => "maintenance.manage";
-    public string Description => "Mantenimientos preventivos que vencen en los próximos días o ya vencidos.";
+    public string Summary => "Mantenimientos programados vencidos o por vencer y preventivos que ya toca reprogramar.";
+    public string Source => "GetMaintenanceScheduleQuery";
+    public string? Permission => MaintenancePermissions.View;
+    public string Description => "Mantenimientos programados vencidos o en los próximos días, y preventivos completados cuya próxima fecha vence sin nada programado.";
 
     public JsonObject Parameters(AiCatalog catalog) => Object(("dias", Number("ventana en días, 1 a 365 (30 si no se indica)")));
 
     public async Task<ToolResult> ExecuteAsync(ToolArgs args, ToolContext ctx, CancellationToken ct)
     {
         var days = Math.Clamp(args.Int("dias") ?? 30, 1, 365);
-        var items = await ctx.Mediator.Send(new GetUpcomingMaintenanceQuery(days), ct);
+        var schedule = await ctx.Mediator.Send(new GetMaintenanceScheduleQuery(days), ct);
+        var items = schedule.Overdue.Select(m => (Item: m, Kind: "vencido", When: m.ScheduledAt))
+            .Concat(schedule.Upcoming.Select(m => (Item: m, Kind: "programado", When: m.ScheduledAt)))
+            .Concat(schedule.DueWithoutSchedule.Select(m => (Item: m, Kind: "sin programar", When: m.NextMaintenanceAt)))
+            .ToList();
         return new ToolResult($"Mantenimientos en los próximos {days} días → {items.Count}", new JsonObject
         {
             ["total"] = items.Count,
-            ["mantenimientos"] = new JsonArray(items.Take(ToolLimits.Rows).Select(m => (JsonNode)new JsonObject
+            ["mantenimientos"] = new JsonArray(items.Take(ToolLimits.Rows).Select(x => (JsonNode)new JsonObject
             {
-                ["activo"] = m.AssetInventoryCode, ["tipo"] = m.TypeName,
-                ["toca"] = m.NextMaintenanceAt is null ? null : ctx.Local(m.NextMaintenanceAt.Value),
-                ["descripcion"] = m.Description,
+                ["activo"] = x.Item.AssetInventoryCode, ["tipo"] = x.Item.MaintenanceTypeName,
+                ["situacion"] = x.Kind,
+                ["toca"] = x.When is null ? null : ctx.Local(x.When.Value),
             }).ToArray()),
         });
     }

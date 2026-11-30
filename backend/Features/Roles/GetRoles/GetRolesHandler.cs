@@ -28,7 +28,8 @@ public sealed class GetRolesHandler : IQueryHandler<GetRolesQuery, IReadOnlyList
                     .Where(p => !p.IsDeleted)
                     .OrderBy(p => p.Code)
                     .Select(p => p.Code)
-                    .ToList()))
+                    .ToList(),
+                r.Version))
             .ToListAsync(cancellationToken);
     }
 }

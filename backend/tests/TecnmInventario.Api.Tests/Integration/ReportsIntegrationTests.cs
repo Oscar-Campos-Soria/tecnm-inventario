@@ -4,6 +4,7 @@ using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Pdf;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Features.Reports.GetReport;
+using TecnmInventario.Api.Features.Maintenance.Shared;
 using TecnmInventario.Api.Features.Reports.Shared;
 using SoftwareEntity = TecnmInventario.Api.Core.Entities.Software;
 
@@ -44,6 +45,8 @@ public sealed class ReportsIntegrationTests : PostgresTestBase
         h.Context.MaintenanceRecords.Add(new MaintenanceRecord
         {
             AssetId = asset.AssetId, MaintenanceTypeId = h.Context.MaintenanceTypes.First().MaintenanceTypeId,
+            // Flujo M.1: un mantenimiento realizado es COMPLETADO con inicio y cierre (CHECK).
+            Status = MaintenanceStatusCodes.Completado, StartedAt = now,
             PerformedAt = now, Description = "Limpieza", Cost = 150m, CreatedAt = now, UpdatedAt = now, Version = 1
         });
         h.Context.SaveChanges();

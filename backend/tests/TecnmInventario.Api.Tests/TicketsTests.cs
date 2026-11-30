@@ -270,6 +270,33 @@ public class TicketsTests
     }
 
     [Fact]
+    public async Task Solicitante_y_autor_borrados_logicamente_siguen_en_listado_detalle_y_comentarios()
+    {
+        // Regla 20 (historial): Ticket.Requester y TicketComment.Author son FK
+        // requeridas hacia AppUser, que tiene filtro "SoftDelete". Sin
+        // IgnoreQueryFilters el ticket y el comentario desaparecerían.
+        var h = new Harness().As(UserAId, "USUARIO_GENERAL");
+        var t = await h.Create("De Ana, que luego se borra");
+        await h.Comment(t.TicketId, "Comentario de Ana");
+
+        var ana = h.Context.AppUsers.Single(u => u.UserId == UserAId);
+        ana.IsDeleted = true;
+        ana.DeletedAt = DateTime.UtcNow;
+        h.Context.SaveChanges();
+        h.Context.ChangeTracker.Clear();
+
+        h.As(TechnicianId, "TECNICO");
+        var list = await h.List();
+        var item = Assert.Single(list.Items, i => i.TicketId == t.TicketId);
+        Assert.Equal("ana", item.RequesterUsername);
+
+        var detail = await h.Get(t.TicketId);
+        Assert.Equal("ana", detail.RequesterUsername);
+        var comment = Assert.Single(detail.Comments);
+        Assert.Equal(("ana", "Comentario de Ana"), (comment.AuthorUsername, comment.Body));
+    }
+
+    [Fact]
     public async Task InternalNotes_HiddenFromRequester_AndOnlyStaffCanWriteThem()
     {
         var h = new Harness().As(UserAId, "USUARIO_GENERAL");

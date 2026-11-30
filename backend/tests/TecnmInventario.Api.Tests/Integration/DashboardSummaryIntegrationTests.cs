@@ -45,7 +45,8 @@ public sealed class DashboardSummaryIntegrationTests : PostgresTestBase
         h.Context.SaveChanges();
 
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var handler = new GetDashboardSummaryHandler(h.Context, cache);
+        var handler = new GetDashboardSummaryHandler(
+            h.Context, cache, TimeProvider.System, new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
 
         var summary = await handler.Handle(new GetDashboardSummaryQuery(), default);
 

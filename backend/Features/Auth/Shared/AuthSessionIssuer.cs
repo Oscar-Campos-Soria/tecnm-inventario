@@ -62,16 +62,25 @@ public sealed class AuthSessionIssuer : IAuthSessionIssuer
         await _context.SaveChangesAsync(cancellationToken);
 
         var (accessToken, accessExpiresAt) = _tokenGenerator.GenerateToken(user);
-        _cookies.Write(accessToken, accessExpiresAt, rawRefresh, refreshExpiresAt);
 
-        return new IssuedSession(refreshToken, await BuildProfileAsync(user, cancellationToken));
+        return new IssuedSession(
+            refreshToken,
+            await BuildProfileAsync(user, cancellationToken),
+            new SessionTokens(accessToken, accessExpiresAt, rawRefresh, refreshExpiresAt));
+    }
+
+    public void WriteCookies(IssuedSession session)
+    {
+        var tokens = session.Tokens;
+        _cookies.Write(tokens.AccessToken, tokens.AccessExpiresAt, tokens.RefreshToken, tokens.RefreshExpiresAt);
     }
 
     public async Task<AuthUserResponse> BuildProfileAsync(AppUser user, CancellationToken cancellationToken)
     {
+        // H3: Where explícito sobre Permission (ver RolePermissionService).
         var permissions = await _context.Roles
             .Where(r => r.RoleId == user.RoleId && !r.IsDeleted)
-            .SelectMany(r => r.Permissions.Select(p => p.Code))
+            .SelectMany(r => r.Permissions.Where(p => !p.IsDeleted).Select(p => p.Code))
             .ToListAsync(cancellationToken);
         // Más las delegaciones vigentes: el menú y los botones las reflejan en la siguiente sesión o renovación.
         permissions = permissions

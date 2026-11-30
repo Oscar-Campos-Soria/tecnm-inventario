@@ -50,7 +50,8 @@ public class RolesController : ControllerBase
         AssignPermissionsRequest request,
         CancellationToken cancellationToken)
     {
-        var command = new AssignPermissionsCommand(roleId, request.PermissionCodes);
+        var command = new AssignPermissionsCommand(
+            roleId, request.ExpectedVersion, request.PermissionCodes);
         var result = await _mediator.Send(command, cancellationToken);
         return Ok(result);
     }

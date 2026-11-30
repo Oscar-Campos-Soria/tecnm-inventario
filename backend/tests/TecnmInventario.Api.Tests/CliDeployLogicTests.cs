@@ -26,8 +26,13 @@ public class CliDeployLogicTests
         Assert.Contains("scripts/deactivate-system-account.sql", order);
         Assert.DoesNotContain(order, s => s.Contains("seed-locations-demo") || s.Contains("seed-test-users"));
         Assert.All(order, s => Assert.True(File.Exists(RepoFile(s.Split('/'))), s));
-        // Todo add-*.sql va a producción: una palabra como "opcional" en el comentario lo dejaba fuera.
-        Assert.All(Directory.GetFiles(Path.GetDirectoryName(RepoFile("scripts", "README.md"))!, "add-*.sql"), f => Assert.Contains($"scripts/{Path.GetFileName(f)}", order));
+        // Todo add-*.sql va a producción, salvo los marcados OBSOLETO en el README: una palabra como
+        // "opcional" en el comentario lo dejaba fuera sin aviso.
+        var readme = File.ReadAllText(RepoFile("scripts", "README.md"));
+        var obsolete = readme.Split('\n').Where(l => l.Contains("OBSOLETO", StringComparison.Ordinal)).ToList();
+        Assert.All(Directory.GetFiles(Path.GetDirectoryName(RepoFile("scripts", "README.md"))!, "add-*.sql")
+                .Select(Path.GetFileName).Where(n => !obsolete.Any(l => l.Contains(n!, StringComparison.Ordinal))),
+            n => Assert.Contains($"scripts/{n}", order));
     }
 
     [Fact]

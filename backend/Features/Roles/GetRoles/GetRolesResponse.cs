@@ -5,4 +5,5 @@ public sealed record GetRolesResponse(
     string Code,
     string Name,
     string? Description,
-    IReadOnlyList<string> Permissions);
+    IReadOnlyList<string> Permissions,
+    int Version);

@@ -3,10 +3,12 @@ using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
+using TecnmInventario.Api.Common.Persistence;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
 using TecnmInventario.Api.Features.Assets.Shared;
+using TecnmInventario.Api.Features.Maintenance.Shared;
 
 namespace TecnmInventario.Api.Features.Disposals.CreateDisposal;
 
@@ -43,7 +45,26 @@ public sealed class CreateDisposalHandler : ICommandHandler<CreateDisposalComman
             .FirstOrDefaultAsync(a => a.AssetId == command.AssetId && !a.IsDeleted, cancellationToken)
             ?? throw new KeyNotFoundException("El activo solicitado no existe.");
 
-        if (asset.AssetStatus.Code == AssetStatusCodes.DadoDeBaja
+        // Regla 19: la baja decide según otras filas (incidentes, asignaciones,
+        // mantenimientos). Transacción propia, el activo es SIEMPRE el primer lock,
+        // se recarga y se compara la versión fresca; solo entonces se valida y muta.
+        // Acta + cancelación de programados + estado del activo + audit_log: todo o nada.
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+
+        var lockedAsset = await AssetRowLock.LockAsync(_context, asset.AssetId, cancellationToken);
+        await _context.Entry(asset).ReloadAsync(cancellationToken);
+
+        if (asset.IsDeleted)
+        {
+            throw new BusinessRuleViolationException(
+                $"No se puede dar de baja el activo #{asset.AssetId}: está eliminado lógicamente.");
+        }
+
+        // Concurrencia optimista contra la versión fresca, tras el lock (409).
+        if (asset.Version != command.ExpectedVersion)
+            throw new DbUpdateConcurrencyException("El activo fue modificado por otra persona.");
+
+        if (lockedAsset.AssetStatusCode == AssetStatusCodes.DadoDeBaja
             || await _context.AssetDisposals.AnyAsync(d => d.AssetId == asset.AssetId, cancellationToken))
         {
             throw new BusinessRuleViolationException("El activo ya fue dado de baja.");
@@ -64,6 +85,15 @@ public sealed class CreateDisposalHandler : ICommandHandler<CreateDisposalComman
                 "El activo tiene una asignación activa; regístrese la devolución antes de darlo de baja.");
         }
 
+        // M.3 (I4): la baja exige que no haya mantenimiento EN_CURSO.
+        if (await _context.MaintenanceRecords.AnyAsync(
+                m => m.AssetId == asset.AssetId && m.Status == MaintenanceStatusCodes.EnCurso && !m.IsDeleted,
+                cancellationToken))
+        {
+            throw new BusinessRuleViolationException(
+                "El activo tiene un mantenimiento en curso. Ciérralo o cancélalo antes de darlo de baja.");
+        }
+
         var reasonCode = await _context.DisposalReasons
             .Where(r => r.DisposalReasonId == command.DisposalReasonId && !r.IsDeleted)
             .Select(r => r.Code)
@@ -74,14 +104,8 @@ public sealed class CreateDisposalHandler : ICommandHandler<CreateDisposalComman
         if (await _context.AssetDisposals.AnyAsync(d => d.Folio == folio, cancellationToken))
             throw new BusinessRuleViolationException($"Ya existe una baja con el folio {folio}.");
 
-        // El activo se valida contra la versión que vio el usuario (409 si cambió).
-        // Si cambia entre esta lectura y el UPDATE, el token de concurrencia de
-        // Version hace fallar el cambio de estado con el mismo 409.
-        if (asset.Version != command.ExpectedVersion)
-            throw new DbUpdateConcurrencyException("El activo fue modificado por otra persona.");
-
-        // Transacción explícita: acta + estado del activo + audit_log, todo o nada.
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        // M.3 (I4): los PROGRAMADOS se cancelan en esta misma transacción, antes de la baja.
+        await CancelScheduledMaintenanceAsync(asset.AssetId, userId, cancellationToken);
 
         var disposal = new AssetDisposal
         {
@@ -121,5 +145,49 @@ public sealed class CreateDisposalHandler : ICommandHandler<CreateDisposalComman
         return new CreateDisposalResponse(
             disposal.AssetDisposalId, asset.AssetId, disposal.Folio, disposal.DisposedAt,
             change.NewStatusCode, change.NewVersion);
+    }
+
+    /// <summary>
+    /// Cancela todos los mantenimientos PROGRAMADOS del activo (con el activo ya
+    /// bloqueado: el activo es siempre el primer lock) y audita cada uno.
+    /// Movido desde UpdateAssetStatus (M.3), que ya no acepta DADO_DE_BAJA.
+    /// </summary>
+    private async Task CancelScheduledMaintenanceAsync(long assetId, long userId, CancellationToken cancellationToken)
+    {
+        var scheduled = await _context.MaintenanceRecords
+            .Where(m => m.AssetId == assetId && m.Status == MaintenanceStatusCodes.Programado && !m.IsDeleted)
+            .OrderBy(m => m.MaintenanceRecordId)
+            .ToListAsync(cancellationToken);
+
+        if (scheduled.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var record in scheduled)
+        {
+            record.Status = MaintenanceStatusCodes.Cancelado;
+            record.CancelledAt = DateTime.UtcNow;
+            record.CancellationReason = "Cancelado por baja del activo.";
+            record.UpdatedBy = userId;
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        foreach (var record in scheduled)
+        {
+            await _auditLog.LogAsync(
+                tableName: "maintenance_records",
+                recordId: record.MaintenanceRecordId,
+                action: "UPDATE",
+                oldData: new { Status = MaintenanceStatusCodes.Programado },
+                newData: new
+                {
+                    Status = MaintenanceStatusCodes.Cancelado,
+                    record.CancelledAt,
+                    record.CancellationReason
+                },
+                cancellationToken);
+        }
     }
 }

@@ -32,7 +32,13 @@ public sealed class GetTicketsHandler
         var userId = _currentUser.UserId ?? throw new UnauthorizedAccessException();
         var isManager = await TicketAccess.IsManagerAsync(_rolePermissions, _currentUser, cancellationToken);
 
-        var tickets = _context.Tickets.AsNoTracking();
+        // Historial (regla 20): Ticket.Requester es una FK requerida hacia AppUser;
+        // con el filtro "SoftDelete" un solicitante borrado lógicamente haría
+        // desaparecer el ticket entero (INNER JOIN). IgnoreQueryFilters quita el
+        // filtro de TODA la consulta: Ticket no tiene is_deleted, y las navegaciones
+        // opcionales (técnico asignado, activo) se muestran como dato histórico aunque
+        // estén borradas, igual que en GetIncidentById.
+        var tickets = _context.Tickets.AsNoTracking().IgnoreQueryFilters(["SoftDelete"]);
 
         // Sin tickets.manage: solo los propios, lo pida o no el cliente.
         if (!isManager)

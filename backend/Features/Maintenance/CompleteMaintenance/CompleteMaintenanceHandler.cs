@@ -1,24 +1,32 @@
 using Mediator;
-using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Errors;
+using TecnmInventario.Api.Common.Persistence;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Data;
+using TecnmInventario.Api.Features.Assets.Shared;
+using TecnmInventario.Api.Features.Maintenance.Shared;
 
 namespace TecnmInventario.Api.Features.Maintenance.CompleteMaintenance;
 
-/// <summary>Un mantenimiento programado se marca como realizado y pasa al historial.</summary>
-public sealed class CompleteMaintenanceHandler : ICommandHandler<CompleteMaintenanceCommand, CompleteMaintenanceResponse>
+public sealed class CompleteMaintenanceHandler
+    : ICommandHandler<CompleteMaintenanceCommand, CompleteMaintenanceResponse>
 {
     private readonly TecnmInventarioDbContext _context;
     private readonly ICurrentUserService _currentUser;
     private readonly IAuditLogService _auditLog;
+    private readonly IAssetStatusChanger _assetStatusChanger;
 
-    public CompleteMaintenanceHandler(TecnmInventarioDbContext context, ICurrentUserService currentUser, IAuditLogService auditLog)
+    public CompleteMaintenanceHandler(
+        TecnmInventarioDbContext context,
+        ICurrentUserService currentUser,
+        IAuditLogService auditLog,
+        IAssetStatusChanger assetStatusChanger)
     {
         _context = context;
         _currentUser = currentUser;
         _auditLog = auditLog;
+        _assetStatusChanger = assetStatusChanger;
     }
 
     public async ValueTask<CompleteMaintenanceResponse> Handle(
@@ -26,37 +34,85 @@ public sealed class CompleteMaintenanceHandler : ICommandHandler<CompleteMainten
     {
         var userId = _currentUser.UserId ?? throw new UnauthorizedAccessException();
 
-        var record = await _context.MaintenanceRecords
-            .FirstOrDefaultAsync(r => r.MaintenanceRecordId == command.MaintenanceRecordId && !r.IsDeleted, cancellationToken)
-            ?? throw new KeyNotFoundException("El mantenimiento solicitado no existe.");
+        // Solo se lee el id del activo, SIN lock (AsNoTracking).
+        var assetId = await MaintenanceGuards.ReadAssetIdAsync(
+            _context, command.MaintenanceRecordId, cancellationToken);
 
-        if (record.Version != command.ExpectedVersion)
-            throw new DbUpdateConcurrencyException("El mantenimiento fue modificado por otra persona.");
-        if (record.PerformedAt is not null)
-            throw new BusinessRuleViolationException("Ese mantenimiento ya está registrado como realizado.");
+        // Transacción explícita: cierre + liberación del activo + auditoría, atómicos.
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
 
-        var before = new { record.ScheduledAt, record.PerformedAt, record.Description, record.Version };
+        // ORDEN DE LOCKS: 1) el activo, SIEMPRE primero  2) el registro (al actualizarlo).
+        var lockedAsset = await AssetRowLock.LockAsync(_context, assetId, cancellationToken);
+        var asset = await MaintenanceGuards.LoadAssetAsync(_context, assetId, cancellationToken);
+        var record = await MaintenanceGuards.LoadRecordAsync(_context, command.MaintenanceRecordId, cancellationToken);
 
-        _context.Entry(record).Property(r => r.Version).OriginalValue = command.ExpectedVersion;
-        record.PerformedAt = command.PerformedAt.ToUniversalTime();
-        record.PerformedBy = command.PerformedBy ?? record.PerformedBy ?? userId;
-        if (!string.IsNullOrWhiteSpace(command.Description)) record.Description = command.Description.Trim();
-        record.PartsUsed = string.IsNullOrWhiteSpace(command.PartsUsed) ? null : command.PartsUsed.Trim();
-        record.Cost = command.Cost;
-        record.NextMaintenanceAt = command.NextMaintenanceAt?.ToUniversalTime();
+        MaintenanceGuards.EnsureAssetNotDeleted(asset, "completar");
+        MaintenanceGuards.EnsureVersion(record, command.ExpectedVersion);
+
+        if (!MaintenanceStatusTransitions.IsAllowed(record.Status, MaintenanceStatusCodes.Completado))
+        {
+            throw new BusinessRuleViolationException(
+                $"Solo se puede completar un mantenimiento en curso (estado actual: {record.Status}).");
+        }
+
+        var previousStatus = record.Status;
+        record.Status = MaintenanceStatusCodes.Completado;
+        record.PerformedAt = DateTime.UtcNow;
+        if (!string.IsNullOrWhiteSpace(command.Description))
+        {
+            record.Description = command.Description.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(command.PartsUsed))
+        {
+            record.PartsUsed = command.PartsUsed.Trim();
+        }
+
+        if (command.Cost is { } cost)
+        {
+            record.Cost = cost;
+        }
+
+        if (command.NextMaintenanceAt is { } next)
+        {
+            record.NextMaintenanceAt = MaintenanceDates.ToUtc(next);
+        }
+
         record.UpdatedBy = userId;
 
-        await _context.SaveChangesAsync(cancellationToken);
-        await _context.Entry(record).ReloadAsync(cancellationToken);
+        var release = await MaintenanceAssetRelease.ReleaseAsync(
+            _context, _assetStatusChanger, asset, lockedAsset.AssetStatusCode, record,
+            $"Mantenimiento #{record.MaintenanceRecordId} completado", cancellationToken);
 
         await _auditLog.LogAsync(
             tableName: "maintenance_records",
             recordId: record.MaintenanceRecordId,
             action: "UPDATE",
-            oldData: before,
-            newData: new { record.AssetId, record.ScheduledAt, record.PerformedAt, record.PerformedBy, record.NextMaintenanceAt, record.Cost, record.Version },
+            oldData: new { Status = previousStatus },
+            newData: new
+            {
+                Status = MaintenanceStatusCodes.Completado,
+                record.PerformedAt,
+                record.Cost,
+                record.NextMaintenanceAt,
+                record.PartsUsed,
+                record.Description,
+                AssetStatusAfter = release.AssetStatusCode,
+                release.Released,
+                release.OpenIncidents
+            },
             cancellationToken);
 
-        return new CompleteMaintenanceResponse(record.MaintenanceRecordId, record.PerformedAt!.Value, record.Version);
+        await transaction.CommitAsync(cancellationToken);
+
+        return new CompleteMaintenanceResponse(
+            record.MaintenanceRecordId,
+            MaintenanceStatusCodes.Completado,
+            asset.AssetId,
+            release.AssetStatusCode,
+            release.Released,
+            release.OpenIncidents,
+            record.PerformedAt!.Value,
+            record.Version);
     }
 }

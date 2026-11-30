@@ -1,237 +1,152 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ApiError } from '../../../shared/api/http'
-import DocumentList from '../../../shared/components/DocumentList.vue'
 import UiButton from '../../../shared/components/UiButton.vue'
-import UiModal from '../../../shared/components/UiModal.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import { useAuth } from '../../../shared/hooks/useAuth'
-import { formatDate, todayIso } from '../../../shared/utils/format'
-import { assetsApi } from '../api'
-import type { AssetDetail, AssetIncidentOption, GetCatalogsResponse, MaintenanceItem, PagedResult } from '../types'
+import { formatDate } from '../../../shared/utils/format'
+import { maintenanceApi } from '../../maintenance/api'
+import MaintenanceStatusChip from '../../maintenance/components/MaintenanceStatusChip.vue'
+import RecordModal from '../../maintenance/components/RecordModal.vue'
+import ScheduleModal from '../../maintenance/components/ScheduleModal.vue'
+import StartDirectModal from '../../maintenance/components/StartDirectModal.vue'
+import { referenceDate, startMessage } from '../../maintenance/logic'
+import type { MaintenanceListItem, PagedResult } from '../../maintenance/types'
+import type { AssetDetail } from '../types'
 
-// Bitácora de mantenimiento del activo (maintenance.manage). No cambia el
-// estado del activo; un correctivo puede ligarse a su incidente.
-const props = defineProps<{
-  asset: AssetDetail
-  catalogs: GetCatalogsResponse | null
-}>()
-// changed: un correctivo resolvió su incidente y el estado del activo pudo cambiar.
+// Mantenimiento del activo (maintenance.view): lista compacta con enlace al
+// detalle, aviso si hay uno EN_CURSO y, con maintenance.manage, las altas
+// (registrar algo ya hecho, programar, iniciar ahora). Borrar, editar, las
+// acciones del flujo y las evidencias se hacen en el detalle (/maintenance/:id).
+const props = defineProps<{ asset: AssetDetail }>()
+// changed: iniciar un mantenimiento cambia el estado del activo; la ficha lo recarga.
 const emit = defineEmits<{ changed: [] }>()
 
 const { hasPermission } = useAuth()
+const canView = computed(() => hasPermission('maintenance.view'))
 const canManage = computed(() => hasPermission('maintenance.manage'))
 const isDisposed = computed(() => props.asset.statusCode === 'DADO_DE_BAJA')
+const canCreate = computed(() => canManage.value && !isDisposed.value)
 
-const typeFieldId = useId()
-const dateFieldId = useId()
-const nextFieldId = useId()
-const descriptionFieldId = useId()
-const partsFieldId = useId()
-const costFieldId = useId()
-const incidentFieldId = useId()
-
-const history = ref<PagedResult<MaintenanceItem> | null>(null)
-// Registro con sus archivos abiertos (uno a la vez).
-const filesOf = ref<number | null>(null)
 const page = ref(1)
-const incidents = ref<AssetIncidentOption[]>([])
-const open = ref(false)
-const saving = ref(false)
-const error = ref('')
+const list = ref<PagedResult<MaintenanceListItem> | null>(null)
+const inProgress = ref<MaintenanceListItem | null>(null)
 const listError = ref('')
-const form = ref({ typeId: '', performedAt: '', nextAt: '', description: '', parts: '', cost: '', incidentId: '', resolve: false })
+const notice = ref<{ text: string; id: number } | null>(null)
+const creating = ref<'record' | 'schedule' | 'start' | null>(null)
 
-const isCorrective = computed(
-  () => props.catalogs?.maintenanceTypes.find((t) => String(t.id) === form.value.typeId)?.code === 'CORRECTIVO',
-)
+const fixedAsset = computed(() => ({ assetId: props.asset.assetId, inventoryCode: props.asset.inventoryCode }))
 
+// Solo cuenta la última petición (cambiar de página rápido no mezcla resultados).
+let requestId = 0
 function load() {
-  assetsApi
-    .maintenance(props.asset.assetId, page.value)
-    .then((h) => {
+  if (!canView.value) return
+  const current = ++requestId
+  const assetId = props.asset.assetId
+  Promise.all([
+    maintenanceApi.list({ pageNumber: page.value, pageSize: 10, assetId }),
+    maintenanceApi.list({ pageNumber: 1, pageSize: 1, assetId, status: ['EN_CURSO'] }),
+  ])
+    .then(([items, running]) => {
+      if (current !== requestId) return
       listError.value = ''
-      history.value = h
+      list.value = items
+      inProgress.value = running.items[0] ?? null
     })
-    .catch((err) => (listError.value = err instanceof ApiError ? err.message : 'No se pudo cargar el historial.'))
-}
-
-watch([() => props.asset.assetId, page], () => canManage.value && load(), { immediate: true })
-
-// "2026-11-08" del input -> mediodía local en ISO (evita que cambie de día al pasar a UTC).
-function toIso(date: string): string {
-  const [y, m, d] = date.split('-').map(Number)
-  return new Date(y, m - 1, d, 12).toISOString()
-}
-
-function openForm() {
-  form.value = { typeId: '', performedAt: todayIso(), nextAt: '', description: '', parts: '', cost: '', incidentId: '', resolve: false }
-  error.value = ''
-  open.value = true
-  if (hasPermission('incidents.view')) {
-    assetsApi.incidents(props.asset.assetId).then((list) => (incidents.value = list)).catch(() => (incidents.value = []))
-  }
-}
-
-async function submit() {
-  error.value = ''
-  const f = form.value
-  if (!f.typeId || !f.performedAt || !f.description.trim()) {
-    error.value = 'Tipo, fecha y descripción son obligatorios.'
-    return
-  }
-  saving.value = true
-  try {
-    await assetsApi.addMaintenance({
-      assetId: props.asset.assetId,
-      maintenanceTypeId: Number(f.typeId),
-      performedAt: toIso(f.performedAt),
-      nextMaintenanceAt: f.nextAt ? toIso(f.nextAt) : undefined,
-      description: f.description.trim(),
-      partsUsed: f.parts.trim() || undefined,
-      cost: f.cost ? Number(f.cost) : undefined,
-      incidentId: isCorrective.value && f.incidentId ? Number(f.incidentId) : undefined,
-      resolveIncident: isCorrective.value && !!f.incidentId && f.resolve,
+    .catch((err) => {
+      if (current === requestId) listError.value = err instanceof ApiError ? err.message : 'No se pudo cargar el historial de mantenimiento.'
     })
-    open.value = false
-    // El incidente resuelto puede liberar el activo: la ficha recarga su estado.
-    if (isCorrective.value && f.incidentId && f.resolve) emit('changed')
-    page.value = 1
-    load()
-  } catch (err) {
-    error.value = err instanceof ApiError ? err.message : 'No se pudo registrar el mantenimiento.'
-  } finally {
-    saving.value = false
-  }
 }
 
-async function remove(item: MaintenanceItem) {
-  if (!window.confirm('¿Eliminar este registro? Úsalo solo si se capturó por error.')) return
-  try {
-    await assetsApi.removeMaintenance(item.maintenanceRecordId, item.version)
-    load()
-  } catch (err) {
-    listError.value = err instanceof ApiError ? err.message : 'No se pudo eliminar el registro.'
-    load()
-  }
-}
+watch(() => props.asset.assetId, () => {
+  page.value = 1
+  notice.value = null
+})
+watch([() => props.asset.assetId, page], load, { immediate: true })
 
-const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
-const fieldClass = 'min-h-[44px] w-full rounded-md border border-border bg-background px-3 text-foreground'
+function created(id: number, text: string) {
+  creating.value = null
+  notice.value = { text, id }
+  page.value = 1
+  load()
+  emit('changed')
+}
 </script>
 
 <template>
-  <section v-if="canManage" aria-labelledby="mantenimiento" class="rounded-lg border border-border bg-card p-5">
+  <section v-if="canView" aria-labelledby="mantenimiento" class="rounded-lg border border-border bg-card p-5">
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h2 id="mantenimiento" class="font-display text-base font-semibold text-foreground">Mantenimiento</h2>
-      <UiButton v-if="!isDisposed" @click="openForm">Registrar mantenimiento</UiButton>
+      <div v-if="canCreate" class="flex flex-wrap gap-2">
+        <UiButton @click="creating = 'record'">Registrar mantenimiento realizado</UiButton>
+        <UiButton @click="creating = 'schedule'">Programar</UiButton>
+        <UiButton v-if="!inProgress" @click="creating = 'start'">Iniciar ahora</UiButton>
+      </div>
     </div>
 
-    <p v-if="listError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ listError }}</p>
-    <UiLoading v-if="!history && !listError">Cargando historial…</UiLoading>
-    <p v-else-if="history && history.items.length === 0" class="text-sm text-muted-foreground">Sin mantenimientos registrados.</p>
+    <p v-if="notice" role="status" class="mb-3 rounded-md bg-success/10 px-3 py-2 text-sm text-success">
+      {{ notice.text }}
+      <RouterLink :to="`/maintenance/${notice.id}`" class="ml-1 font-medium underline underline-offset-2">Ver detalle</RouterLink>
+    </p>
 
-    <ul v-else-if="history" class="space-y-2">
-      <li v-for="item in history.items" :key="item.maintenanceRecordId" class="rounded-md border border-border px-3 py-2.5 text-sm">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span class="font-medium text-foreground">{{ formatDate(item.performedAt) }}</span>
-          <span :class="['chip', item.typeCode === 'CORRECTIVO' ? 'chip-danger' : 'chip-info']">
-            {{ item.typeName }}
-          </span>
-          <span class="text-secondary">{{ item.performedByName ?? '—' }}</span>
-          <span v-if="item.cost !== null" class="text-secondary">{{ money.format(item.cost) }}</span>
-          <RouterLink v-if="item.incidentId && hasPermission('incidents.view')" :to="`/incidents/${item.incidentId}`" class="text-primary underline-offset-2 hover:underline">
-            Incidente #{{ item.incidentId }}
-          </RouterLink>
-          <button
-            type="button"
-            :aria-expanded="filesOf === item.maintenanceRecordId"
-            class="ml-auto min-h-[44px] cursor-pointer rounded-md px-2 text-xs text-primary underline-offset-2 hover:underline"
-            @click="filesOf = filesOf === item.maintenanceRecordId ? null : item.maintenanceRecordId"
-          >
-            {{ filesOf === item.maintenanceRecordId ? 'Ocultar archivos' : 'Archivos' }}
-          </button>
-          <button
-            type="button"
-            class="min-h-[44px] cursor-pointer rounded-md px-2 text-xs text-muted-foreground underline-offset-2 hover:text-destructive hover:underline"
-            @click="remove(item)"
-          >
-            Eliminar
-          </button>
-        </div>
-        <p class="mt-1 whitespace-pre-wrap text-foreground">{{ item.description }}</p>
-        <p v-if="item.partsUsed" class="text-xs text-muted-foreground">Piezas: {{ item.partsUsed }}</p>
-        <p v-if="item.nextMaintenanceAt" class="text-xs text-muted-foreground">Próximo: {{ formatDate(item.nextMaintenanceAt) }}</p>
-        <DocumentList
-          v-if="filesOf === item.maintenanceRecordId"
-          class="mt-2"
-          owner-type="MAINTENANCE"
-          :owner-id="item.maintenanceRecordId"
-          title="Archivos del servicio"
-          empty-text="Sin archivos. Adjunta el reporte o la factura del servicio."
-          can-upload
-          can-delete
-        />
+    <p v-if="inProgress" role="status" class="mb-3 rounded-md bg-warning/10 px-3 py-2 text-sm text-foreground">
+      Este equipo tiene un mantenimiento en curso desde el {{ formatDate(inProgress.startedAt) }}.
+      <RouterLink :to="`/maintenance/${inProgress.maintenanceRecordId}`" class="ml-1 font-medium text-primary underline underline-offset-2">
+        Ver mantenimiento en curso
+      </RouterLink>
+    </p>
+
+    <p v-if="listError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ listError }}</p>
+    <UiLoading v-else-if="!list">Cargando historial…</UiLoading>
+    <p v-else-if="list.items.length === 0" class="text-sm text-muted-foreground">Sin mantenimientos registrados.</p>
+
+    <ul v-else class="divide-y divide-border">
+      <li v-for="item in list.items" :key="item.maintenanceRecordId" class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
+        <span class="font-medium text-foreground">{{ formatDate(referenceDate(item)) }}</span>
+        <MaintenanceStatusChip :status="item.status" />
+        <span class="text-secondary">{{ item.maintenanceTypeName }}</span>
+        <span class="text-secondary">{{ item.performedBy?.fullName ?? 'Sin técnico' }}</span>
+        <span v-if="item.nextMaintenanceAt" class="text-xs text-muted-foreground">Próximo: {{ formatDate(item.nextMaintenanceAt) }}</span>
+        <RouterLink
+          v-if="item.incidentId && hasPermission('incidents.view')"
+          :to="`/incidents/${item.incidentId}`"
+          class="text-xs text-primary underline-offset-2 hover:underline"
+        >
+          Incidente #{{ item.incidentId }}
+        </RouterLink>
+        <span v-else-if="item.incidentId" class="text-xs text-muted-foreground">Incidente #{{ item.incidentId }}</span>
+        <RouterLink :to="`/maintenance/${item.maintenanceRecordId}`" class="ml-auto whitespace-nowrap text-primary underline-offset-2 hover:underline">
+          Ver detalle<span class="sr-only"> del mantenimiento #{{ item.maintenanceRecordId }}</span>
+        </RouterLink>
       </li>
     </ul>
 
-    <nav v-if="history && history.totalPages > 1" class="mt-3 flex items-center gap-2" aria-label="Paginación de mantenimientos">
+    <nav v-if="list && list.totalPages > 1" class="mt-3 flex items-center gap-2" aria-label="Paginación de mantenimientos">
       <UiButton :disabled="page <= 1" @click="page--">Anterior</UiButton>
-      <span class="text-sm text-muted-foreground">Página {{ history.pageNumber }} de {{ history.totalPages }}</span>
-      <UiButton :disabled="page >= history.totalPages" @click="page++">Siguiente</UiButton>
+      <span class="text-sm text-muted-foreground">Página {{ list.pageNumber }} de {{ list.totalPages }}</span>
+      <UiButton :disabled="page >= list.totalPages" @click="page++">Siguiente</UiButton>
     </nav>
 
-    <UiModal :open="open" title="Registrar mantenimiento" @close="open = false">
-      <form novalidate class="space-y-3" @submit.prevent="submit">
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label :for="typeFieldId" class="mb-1 block text-sm font-medium text-foreground">Tipo</label>
-            <select :id="typeFieldId" v-model="form.typeId" :class="[fieldClass, 'cursor-pointer px-2.5']">
-              <option value="">Selecciona</option>
-              <option v-for="t in catalogs?.maintenanceTypes ?? []" :key="t.id" :value="String(t.id)">{{ t.name }}</option>
-            </select>
-          </div>
-          <div>
-            <label :for="dateFieldId" class="mb-1 block text-sm font-medium text-foreground">Fecha en que se hizo</label>
-            <input :id="dateFieldId" v-model="form.performedAt" type="date" :max="todayIso()" :class="fieldClass" />
-          </div>
-        </div>
-        <div>
-          <label :for="descriptionFieldId" class="mb-1 block text-sm font-medium text-foreground">Qué se hizo</label>
-          <textarea :id="descriptionFieldId" v-model="form.description" rows="3" maxlength="4000" class="w-full rounded-md border border-border bg-background px-3 py-2 text-foreground" />
-        </div>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label :for="partsFieldId" class="mb-1 block text-sm font-medium text-foreground">Piezas usadas <span class="font-normal text-muted-foreground">(opcional)</span></label>
-            <input :id="partsFieldId" v-model="form.parts" type="text" maxlength="2000" :class="fieldClass" />
-          </div>
-          <div>
-            <label :for="costFieldId" class="mb-1 block text-sm font-medium text-foreground">Costo MXN <span class="font-normal text-muted-foreground">(opcional)</span></label>
-            <input :id="costFieldId" v-model="form.cost" type="number" min="0" step="0.01" inputmode="decimal" :class="fieldClass" />
-          </div>
-        </div>
-        <div>
-          <label :for="nextFieldId" class="mb-1 block text-sm font-medium text-foreground">Próximo mantenimiento <span class="font-normal text-muted-foreground">(opcional)</span></label>
-          <input :id="nextFieldId" v-model="form.nextAt" type="date" :min="form.performedAt" :class="fieldClass" />
-        </div>
-        <div v-if="isCorrective && incidents.length > 0">
-          <label :for="incidentFieldId" class="mb-1 block text-sm font-medium text-foreground">Incidente que lo originó <span class="font-normal text-muted-foreground">(opcional)</span></label>
-          <select :id="incidentFieldId" v-model="form.incidentId" :class="[fieldClass, 'cursor-pointer px-2.5']">
-            <option value="">Ninguno</option>
-            <option v-for="i in incidents" :key="i.incidentId" :value="String(i.incidentId)">#{{ i.incidentId }} {{ i.title }} ({{ i.statusName }})</option>
-          </select>
-          <label v-if="form.incidentId && hasPermission('incidents.resolve')" class="mt-2 flex cursor-pointer items-center gap-2 text-sm text-foreground">
-            <input v-model="form.resolve" type="checkbox" class="h-4 w-4 accent-accent" />
-            Resolver también el incidente (la descripción queda como solución)
-          </label>
-          <p v-else class="mt-1 text-xs text-muted-foreground">Registrar el correctivo no resuelve el incidente; resuélvelo desde su ficha.</p>
-        </div>
-        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
-        <div class="flex justify-end gap-2">
-          <UiButton :disabled="saving" @click="open = false">Cancelar</UiButton>
-          <UiButton type="submit" variant="primary" :disabled="saving">{{ saving ? 'Guardando…' : 'Guardar' }}</UiButton>
-        </div>
-      </form>
-    </UiModal>
+    <template v-if="canCreate">
+      <RecordModal
+        :open="creating === 'record'"
+        :asset-id="asset.assetId"
+        :inventory-code="asset.inventoryCode"
+        @close="creating = null"
+        @created="(id: number) => created(id, 'Mantenimiento registrado.')"
+      />
+      <ScheduleModal
+        :open="creating === 'schedule'"
+        :fixed-asset="fixedAsset"
+        @close="creating = null"
+        @created="(id: number) => created(id, 'Mantenimiento programado.')"
+      />
+      <StartDirectModal
+        :open="creating === 'start'"
+        :fixed-asset="fixedAsset"
+        @close="creating = null"
+        @created="(id: number, assetStatusCode: string) => created(id, startMessage(assetStatusCode))"
+      />
+    </template>
   </section>
 </template>

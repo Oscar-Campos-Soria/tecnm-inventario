@@ -3,9 +3,10 @@ using TecnmInventario.Api.Common.Behaviors;
 
 namespace TecnmInventario.Api.Features.Maintenance.ScheduleMaintenance;
 
-/// <param name="PerformedBy">Técnico asignado (opcional).</param>
+/// <summary>Programa un mantenimiento (queda PROGRAMADO; no cambia el activo).</summary>
 public sealed record ScheduleMaintenanceCommand(
-    long AssetId, long MaintenanceTypeId, DateTime ScheduledAt, string Description, long? PerformedBy)
-    : ICommand<ScheduleMaintenanceResponse>, ITransactionalCommand;
-
-public sealed record ScheduleMaintenanceResponse(long MaintenanceRecordId, DateTime ScheduledAt, int Version);
+    long AssetId,
+    long MaintenanceTypeId,
+    DateTime? ScheduledAt,
+    long? PerformedBy,
+    string? Description) : ICommand<ScheduleMaintenanceResponse>, ITransactionalCommand;

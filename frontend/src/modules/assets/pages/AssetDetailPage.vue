@@ -58,7 +58,9 @@ async function loadDetail() {
   try {
     const [d, c, l] = await Promise.all([
       assetsApi.getById(numericId.value),
-      assetsApi.catalogs(),
+      // Un catálogo roto no debe ocultar la ficha: los combos quedan vacíos y
+      // los nombres de tipo/estado caen al código.
+      assetsApi.catalogs().catch(() => null),
       // GET /api/locations exige locations.view; sin él la ficha carga igual
       // y la ubicación se muestra como "—".
       assetsApi.locations().catch(() => [] as LocationItem[]),
@@ -426,7 +428,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
       </form>
     </section>
 
-    <AssetMaintenanceSection :asset="detail" :catalogs="catalogs" @changed="loadDetail" />
+    <AssetMaintenanceSection :asset="detail" @changed="loadDetail" />
 
     <AssetComponentsSection :asset-id="detail.assetId" :disposed="isDisposed" :component-types="catalogs?.componentTypes ?? []" />
 

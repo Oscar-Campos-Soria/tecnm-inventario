@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TecnmInventario.Api.Common.Audit;
+using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
@@ -42,6 +43,7 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
     private readonly IAuditLogService _auditLog;
     private readonly AuthOptions _options;
     private readonly ILogger<CentralLoginHandler> _logger;
+    private readonly ITransactionHooks _hooks;
 
     public CentralLoginHandler(
         TecnmInventarioDbContext context,
@@ -50,7 +52,8 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
         IAuthSessionIssuer sessions,
         IAuditLogService auditLog,
         IOptions<AuthOptions> options,
-        ILogger<CentralLoginHandler> logger)
+        ILogger<CentralLoginHandler> logger,
+        ITransactionHooks hooks)
     {
         _context = context;
         _httpContextAccessor = httpContextAccessor;
@@ -59,6 +62,7 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
         _auditLog = auditLog;
         _options = options.Value;
         _logger = logger;
+        _hooks = hooks;
     }
 
     public async ValueTask<CentralLoginResponse> Handle(CentralLoginCommand command, CancellationToken cancellationToken)
@@ -134,7 +138,13 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
 
         if (user.IsDeleted || user.Status != "activo") return Fail(ErrorNoAccess);
 
-        await _sessions.IssueAsync(user, familyId: null, cancellationToken);
+        var session = await _sessions.IssueAsync(user, familyId: null, cancellationToken);
+        // Cookies solo con la sesión ya confirmada (TransactionBehavior es dueño de la transacción).
+        _hooks.OnCommit(() =>
+        {
+            _sessions.WriteCookies(session);
+            return Task.CompletedTask;
+        });
         return new CentralLoginResponse(SpaUrl("/"));
     }
 

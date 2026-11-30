@@ -3,13 +3,15 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Common.Middleware;
 
 namespace TecnmInventario.Api.Tests;
 
 public class ExceptionHandlingMiddlewareTests
 {
-    private static async Task<(int Status, string Body)> InvokeAsync(Exception exception)
+    private static async Task<(int Status, string Body)> InvokeAsync(
+        Exception exception, FunctionalRaiseMessages? functionalRaiseMessages = null)
     {
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/test";
@@ -17,7 +19,8 @@ public class ExceptionHandlingMiddlewareTests
 
         var middleware = new ExceptionHandlingMiddleware(
             _ => throw exception,
-            NullLogger<ExceptionHandlingMiddleware>.Instance);
+            NullLogger<ExceptionHandlingMiddleware>.Instance,
+            functionalRaiseMessages);
 
         await middleware.InvokeAsync(context);
 
@@ -56,20 +59,34 @@ public class ExceptionHandlingMiddlewareTests
         Assert.Equal("/api/test", problem.RootElement.GetProperty("instance").GetString());
     }
 
+    // 5.6 (R2): el mensaje de un trigger solo sale tal cual si está en la lista
+    // blanca (coincidencia exacta); antes salía siempre.
     [Fact]
-    public async Task P0001_conserva_el_mensaje_de_negocio_del_trigger()
+    public async Task P0001_conserva_el_mensaje_de_negocio_del_trigger_si_esta_en_la_lista_blanca()
+    {
+        const string message = "El documento no pertenece a un propietario válido.";
+        var postgres = new PostgresException(message, "ERROR", "ERROR", "P0001");
+        var exception = new DbUpdateException("update failed", postgres);
+
+        var (status, body) = await InvokeAsync(exception, new FunctionalRaiseMessages([message]));
+
+        Assert.Equal(400, status);
+        Assert.Contains("El documento no pertenece", body);
+    }
+
+    [Fact]
+    public async Task P0001_fuera_de_la_lista_blanca_se_sustituye_por_un_mensaje_generico()
     {
         var postgres = new PostgresException(
-            "El documento no pertenece a un propietario válido.",
-            "ERROR",
-            "ERROR",
-            "P0001");
+            "documents.owner_id 7 no existe en la tabla correspondiente a owner_type=INCIDENT",
+            "ERROR", "ERROR", "P0001");
         var exception = new DbUpdateException("update failed", postgres);
 
         var (status, body) = await InvokeAsync(exception);
 
         Assert.Equal(400, status);
-        Assert.Contains("El documento no pertenece", body);
+        Assert.Contains("La operación no cumple las reglas del sistema.", body);
+        Assert.DoesNotContain("owner_id", body);
     }
 
     [Fact]
@@ -85,6 +102,21 @@ public class ExceptionHandlingMiddlewareTests
 
         using var problem = JsonDocument.Parse(body);
         Assert.Equal("Conflicto de concurrencia", problem.RootElement.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task ReferenceInUseException_se_traduce_a_409()
+    {
+        var exception = new ReferenceInUseException("El proveedor tiene adquisiciones registradas.");
+
+        var (status, body) = await InvokeAsync(exception);
+
+        Assert.Equal(409, status);
+        using var problem = JsonDocument.Parse(body);
+        Assert.Equal(409, problem.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal("Recurso en uso", problem.RootElement.GetProperty("title").GetString());
+        Assert.Equal("El proveedor tiene adquisiciones registradas.", problem.RootElement.GetProperty("detail").GetString());
+        Assert.Equal("/api/test", problem.RootElement.GetProperty("instance").GetString());
     }
 
     [Fact]
