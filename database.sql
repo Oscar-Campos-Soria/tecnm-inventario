@@ -108,6 +108,21 @@ CREATE TABLE IF NOT EXISTS app_users (
   version        integer NOT NULL DEFAULT 1
 );
 
+-- Permisos delegados: extra a los del rol, con vencimiento opcional (scripts/add-user-permission-grants.sql).
+CREATE TABLE IF NOT EXISTS user_permission_grants (
+  user_permission_grant_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id        bigint NOT NULL REFERENCES app_users(user_id),
+  permission_id  bigint NOT NULL REFERENCES permissions(permission_id),
+  expires_at     timestamptz,
+  notes          varchar(300),
+  created_at     timestamptz NOT NULL DEFAULT now(), created_by bigint REFERENCES app_users(user_id),
+  updated_at     timestamptz NOT NULL DEFAULT now(), updated_by bigint REFERENCES app_users(user_id),
+  is_deleted     boolean NOT NULL DEFAULT false, deleted_at timestamptz, deleted_by bigint REFERENCES app_users(user_id),
+  version        integer NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_user_permission_grants_active
+  ON user_permission_grants (user_id, permission_id) WHERE NOT is_deleted;
+
 -- ============================================================
 -- 2. CATALOGOS (mismo patrón: code, name, auditoría completa)
 -- El admin agrega valores nuevos aquí sin tocar el esquema.
@@ -888,7 +903,7 @@ CREATE INDEX IF NOT EXISTS ix_refresh_tokens_user ON refresh_tokens(user_id);
 CREATE TABLE IF NOT EXISTS user_external_logins (
   user_external_login_id  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   user_id                 bigint NOT NULL REFERENCES app_users(user_id),
-  provider                varchar(20) NOT NULL CHECK (provider IN ('microsoft','google')),
+  provider                varchar(20) NOT NULL CHECK (provider IN ('microsoft','google','logincontrol')),
   subject                 varchar(255) NOT NULL,
   email                   varchar(254) NOT NULL,
   linked_at               timestamptz NOT NULL DEFAULT now(),

@@ -66,7 +66,7 @@ public sealed class AssignIncidentHandler : ICommandHandler<AssignIncidentComman
             .Select(r => r.Code)
             .FirstAsync(cancellationToken);
 
-        if (!await _rolePermissions.HasPermissionAsync(roleCode, ResolvePermission, cancellationToken))
+        if (!await _rolePermissions.UserHasPermissionAsync(technician.UserId, roleCode, ResolvePermission, cancellationToken))
         {
             throw new BusinessRuleViolationException(
                 "El usuario especificado no tiene permisos para atender incidentes.");

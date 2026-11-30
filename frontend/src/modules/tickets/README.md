@@ -31,7 +31,7 @@ incidente es el registro técnico del activo (se liga, no se mezcla).
 
 - **Lista:** pestañas por rol (usuario: Abiertos, Por confirmar, Todos; técnico: Pendientes, Sin asignar, Asignados a mí, Resueltos, Todos), búsqueda por título y filtro por tipo. Franja izquierda por prioridad: roja + "Urgente" (Crítica), naranja (Alta); Media/Baja sin franja. "El técnico necesita tu respuesta" resaltado.
 - **Nuevo ticket:** tipo con íconos, título, detalles, urgencia (Normal = MEDIA, Alta, Urgente = CRITICA; Baja solo la pone el técnico), equipo opcional (`assets.view`), foto/PDF opcional (≤ 5 MB) que se sube tras crear.
-- **Detalle:** hilo (lo propio a la derecha, notas internas en ámbar con candado, mensajes del sistema al centro), banner "¿Quedó bien?" con fecha del cierre automático, aviso de respuesta pendiente, archivos, datos y cancelar; panel "Atención" para el técnico.
+- **Detalle:** hilo (lo propio a la derecha, notas internas en ámbar con candado, mensajes del sistema al centro), banner "¿Quedó bien?" con fecha del cierre automático, aviso de respuesta pendiente, archivos, línea de tiempo (`GET /api/tickets/{id}/timeline`, `shared/components/ActivityTimeline.vue`), datos con tiempos (lleva abierto / se atendió en, tardó en asignarse) e incidente ligado para el solicitante, panel del equipo (`assets.view`) y cancelar; panel "Atención" para el técnico.
 
 ## Menú
 

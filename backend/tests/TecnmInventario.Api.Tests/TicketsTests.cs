@@ -14,6 +14,8 @@ using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
 using TecnmInventario.Api.Features.Documents;
 using TecnmInventario.Api.Features.Tickets.AddTicketComment;
+using TecnmInventario.Api.Features.Tickets.GetTicketTimeline;
+using TecnmInventario.Api.Features.History.Shared;
 using TecnmInventario.Api.Features.Tickets.AssignTicket;
 using TecnmInventario.Api.Features.Tickets.CreateTicket;
 using TecnmInventario.Api.Features.Tickets.GetTicketById;
@@ -98,6 +100,10 @@ public class TicketsTests
             => new GetTicketByIdHandler(Context, User, _permissions, _options)
                 .Handle(new GetTicketByIdQuery(id), default).AsTask();
 
+        public Task<IReadOnlyList<ActivityEvent>> Timeline(long id)
+            => new GetTicketTimelineHandler(Context, User, _permissions)
+                .Handle(new GetTicketTimelineQuery(id), default).AsTask();
+
         public Task<Common.Pagination.PagedResult<GetTicketsResponse>> List()
             => new GetTicketsHandler(Context, User, _permissions)
                 .Handle(new GetTicketsQuery(1, 50, null, null, null, null, null, null, null), default).AsTask();
@@ -166,6 +172,37 @@ public class TicketsTests
             FirstName = username, LastName = "Test", RoleId = roleId, Status = "activo",
             CreatedAt = now, UpdatedAt = now, Version = 1
         };
+    }
+
+    [Fact]
+    public async Task Linea_de_tiempo_muestra_alta_y_asignacion_y_un_ticket_ajeno_es_404()
+    {
+        var h = new Harness().As(UserAId, "USUARIO_GENERAL");
+        var created = await h.Create();
+        h.As(TechnicianId, "TECNICO");
+        await h.Assign(created.TicketId, created.Version, TechnicianId);
+
+        h.As(UserAId, "USUARIO_GENERAL");
+        var events = await h.Timeline(created.TicketId);
+        Assert.Equal(new[] { "INSERT", "UPDATE" }, events.Select(e => e.Action));
+        Assert.Equal("tec", events[1].AssignedTo);
+        Assert.All(events, e => Assert.Equal("tickets", e.Source));
+
+        h.As(UserBId, "USUARIO_GENERAL");
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => h.Timeline(created.TicketId));
+    }
+
+    [Fact]
+    public void Evento_solo_expone_estado_asignado_prioridad_y_nota()
+    {
+        var row = new AuditLog
+        {
+            AuditLogId = 1, TableName = "incidents", RecordId = 5, Action = "UPDATE", PerformedAt = DateTime.UtcNow,
+            NewData = "{\"Status\":\"RESUELTO\",\"Solution\":\"Cambio de fuente\",\"PasswordHash\":\"x\",\"AssignedToUsername\":\"tec\"}",
+        };
+        var e = ActivityEvents.From(row, "Técnico Prueba");
+        Assert.Equal(("RESUELTO", "tec", "Cambio de fuente", "Técnico Prueba"), (e.Status, e.AssignedTo, e.Note, e.PerformedBy));
+        Assert.DoesNotContain("PasswordHash", System.Text.Json.JsonSerializer.Serialize(e));
     }
 
     [Fact]

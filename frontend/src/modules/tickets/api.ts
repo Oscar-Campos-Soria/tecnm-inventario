@@ -1,4 +1,5 @@
 import { http } from '../../shared/api/http'
+import type { ActivityEvent } from '../../shared/utils/activity'
 import type {
   AssetOption,
   LocationOption,
@@ -31,6 +32,9 @@ export const ticketsApi = {
   },
   getById(ticketId: number) {
     return http.get<TicketDetail>(`/api/tickets/${ticketId}`)
+  },
+  timeline(ticketId: number) {
+    return http.get<ActivityEvent[]>(`/api/tickets/${ticketId}/timeline`)
   },
   create(input: CreateTicketInput) {
     return http.post<CreateTicketResult>('/api/tickets', input)

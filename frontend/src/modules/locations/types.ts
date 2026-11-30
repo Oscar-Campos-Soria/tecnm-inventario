@@ -5,6 +5,9 @@ export interface LocationItem {
   locationTypeCode: string
   parentLocationId: number | null
   version: number
+  // Activos vigentes directamente aquí y cuántos con falla o en mantenimiento; null sin assets.view.
+  assetCount?: number | null
+  attentionCount?: number | null
 }
 
 export interface LocationDetail {

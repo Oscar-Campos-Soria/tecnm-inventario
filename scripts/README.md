@@ -15,10 +15,12 @@ psql "$DATABASE_URL" -f add-procurement-permission.sql
 psql "$DATABASE_URL" -f add-incidents-permissions.sql
 psql "$DATABASE_URL" -f seed-users-view-permission.sql   # permiso users.view (selector de asignaciones)
 psql "$DATABASE_URL" -f add-auth-sessions.sql      # refresh_tokens + user_external_logins (cookies HttpOnly, login federado)
+psql "$DATABASE_URL" -f add-logincontrol-provider.sql   # user_external_logins acepta provider logincontrol (login central TecNM)
 psql "$DATABASE_URL" -f add-tickets.sql           # mesa de ayuda: tickets, comentarios, categorías, permisos tickets.*, adjuntos TICKET
 psql "$DATABASE_URL" -f add-maintenance-fields.sql       # maintenance_records: incident_id y cost
 psql "$DATABASE_URL" -f add-inventory-counts.sql        # levantamiento físico: columnas, motivo AJUSTE_INVENTARIO, permiso inventory.manage
 psql "$DATABASE_URL" -f add-admin-permissions.sql       # users.manage e history.view (solo ADMIN)
+psql "$DATABASE_URL" -f add-user-permission-grants.sql  # permisos delegados a un usuario (users.manage), con fecha de vencimiento si se pide
 psql "$DATABASE_URL" -f add-locations-view-permission.sql   # permiso locations.view (solo lectura de ubicaciones, todos los roles)
 psql "$DATABASE_URL" -f add-assistant-permission.sql    # assistant.use (asistente IA, todos los roles)
 psql "$DATABASE_URL" -f add-assistant-ticket-permission.sql   # assistant.tickets.propose (borrador de ticket por IA: RESPONSABLE_AREA, USUARIO_GENERAL)
@@ -49,7 +51,9 @@ psql "$DATABASE_URL" -f seed-assistant-demo.sql  # OPCIONAL, solo desarrollo: fa
 | `seed-dev-admin.sql` | OPCIONAL, solo desarrollo: primer administrador `admin_local` (hash por variable de psql) |
 | `add-locations-view-permission.sql` | Permiso `locations.view` (ver ubicaciones sin modificarlas) para ADMIN, TECNICO, RESPONSABLE_AREA y USUARIO_GENERAL |
 | `deactivate-system-account.sql` | Deja inactiva la cuenta técnica `system` (firma procesos automáticos; su hash no es bcrypt) |
+| `add-logincontrol-provider.sql` | El CHECK de `user_external_logins.provider` acepta `logincontrol` (login central LoginControl; `subject` = UUID del usuario en LoginControl) |
 | `add-tickets.sql` | Tablas `ticket_categories` (catálogo + seed), `tickets` y `ticket_comments`; permisos `tickets.create` (todos los roles) y `tickets.manage` (ADMIN, TECNICO); `documents.owner_type` acepta `TICKET` |
+| `add-user-permission-grants.sql` | Tabla `user_permission_grants`: permisos extra de un usuario sobre los de su rol, con vencimiento opcional y baja lógica; una delegación vigente por usuario y permiso. No delegables: `users.manage`, `users.register`, `roles.manage` (lo valida la API) |
 | `seed-locations-demo.sql` | **Opcional, solo desarrollo:** árbol de ejemplo (Edificio B → Plantas → Laboratorios/Oficinas → Rack); idempotente por `code`, no toca ED-A ni PRUEBA-LAB |
 | `seed-test-users.sql` | **Opcional, solo desarrollo:** usuarios `test_responsable` (RESPONSABLE_AREA) y `test_usuario` (USUARIO_GENERAL); idempotente por username; exige `-v hash=...` |
 

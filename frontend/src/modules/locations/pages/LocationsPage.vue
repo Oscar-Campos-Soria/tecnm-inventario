@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import UiButton from '../../../shared/components/UiButton.vue'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import LocationFormModal from '../components/LocationFormModal.vue'
+import LocationMap from '../components/LocationMap.vue'
 import LocationTreeNode from '../components/LocationTreeNode.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import { fetchLocationTypes, locationsApi } from '../api'
@@ -24,6 +26,21 @@ const createForm = ref<{ open: boolean; parentLocationId: number | null }>({ ope
 // Las acciones de escritura solo las ve ADMIN (locations.manage está asignado a ese rol).
 const { hasPermission } = useAuth()
 const canManage = computed(() => hasPermission('locations.manage'))
+
+// Vista y nivel del mapa en la URL (?vista=arbol, ?en=<id>) para que "Atrás" del navegador regrese de nivel.
+const route = useRoute()
+const router = useRouter()
+const view = computed(() => (route.query.vista === 'arbol' ? 'tree' : 'map'))
+const mapLevel = computed(() => {
+  const id = Number(route.query.en)
+  return Number.isInteger(id) && id > 0 && locations.value.some((l) => l.locationId === id) ? id : null
+})
+function setView(next: 'map' | 'tree') {
+  router.replace({ query: next === 'tree' ? { vista: 'arbol' } : {} })
+}
+function openLevel(locationId: number | null) {
+  router.push({ query: locationId === null ? {} : { en: String(locationId) } })
+}
 
 onMounted(() => {
   locationsApi
@@ -144,7 +161,31 @@ function toggle(locationId: number) {
       <p class="mt-1 text-sm text-muted-foreground">Registra el primer edificio del plantel.</p>
     </div>
 
-    <div v-if="state === 'ready' && locations.length > 0" class="space-y-3">
+    <div v-if="state === 'ready' && locations.length > 0" role="group" aria-label="Forma de ver las ubicaciones" class="inline-flex rounded-md border border-border bg-card p-0.5">
+      <button
+        v-for="option in [{ key: 'map', label: 'Mapa' }, { key: 'tree', label: 'Árbol' }] as const"
+        :key="option.key"
+        type="button"
+        class="min-h-[40px] rounded px-4 text-sm font-medium"
+        :class="view === option.key ? 'bg-primary text-on-primary' : 'text-foreground hover:bg-muted'"
+        :aria-pressed="view === option.key"
+        @click="setView(option.key)"
+      >
+        {{ option.label }}
+      </button>
+    </div>
+
+    <LocationMap
+      v-if="state === 'ready' && locations.length > 0 && view === 'map'"
+      :locations="locations"
+      :current-id="mapLevel"
+      :type-name-by-code="typeNameByCode"
+      :can-manage="canManage"
+      @open="openLevel"
+      @add-child="createForm = { open: true, parentLocationId: $event }"
+    />
+
+    <div v-if="state === 'ready' && locations.length > 0 && view === 'tree'" class="space-y-3">
       <div>
         <label for="location-search" class="mb-1 block text-sm font-medium text-foreground">Buscar</label>
         <input

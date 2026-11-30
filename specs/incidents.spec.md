@@ -16,6 +16,7 @@ misma transacción explícita.
 | --- | --- | --- | --- |
 | `GET` | `/api/incidents` | `incidents.view` | Listado paginado con filtros |
 | `GET` | `/api/incidents/{incidentId}` | `incidents.view` | Detalle |
+| `GET` | `/api/incidents/{incidentId}/timeline` | `incidents.view` | Línea de tiempo desde `audit_log`: el incidente y lo que lo referencia (`IncidentId`: ticket ligado, mantenimiento, levantamiento) |
 | `POST` | `/api/incidents` | `incidents.create` | Levanta incidente (estado inicial `ABIERTO`) |
 | `PUT` | `/api/incidents/{incidentId}/assignment?expectedVersion=N` | `incidents.resolve` | Asigna a técnico (`assigned_to`) |
 | `PATCH` | `/api/incidents/{incidentId}/status?expectedVersion=N` | `incidents.resolve` | Cambia estado (transiciones manuales) |

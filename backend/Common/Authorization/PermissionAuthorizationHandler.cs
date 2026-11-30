@@ -22,7 +22,12 @@ public sealed class PermissionAuthorizationHandler : AuthorizationHandler<Permis
             return;
         }
 
-        var hasPermission = await _rolePermissionService.HasPermissionAsync(
+        // Rol + delegaciones vigentes del usuario (sub del JWT).
+        long? userId = long.TryParse(
+            context.User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value
+                ?? context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : null;
+        var hasPermission = await _rolePermissionService.UserHasPermissionAsync(
+            userId,
             roleCode, requirement.PermissionCode, CancellationToken.None);
 
         if (hasPermission)

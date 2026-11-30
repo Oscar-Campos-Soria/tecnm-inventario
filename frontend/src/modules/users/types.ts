@@ -50,3 +50,36 @@ export interface EditUserInput {
   lastName: string
   roleCode: string
 }
+
+// Permisos delegados (GET/POST/DELETE /api/users/{id}/permission-grants, users.manage).
+export interface PermissionOption {
+  code: string
+  name: string
+}
+
+export interface PermissionGrant {
+  grantId: number
+  permissionCode: string
+  permissionName: string
+  expiresAt: string | null
+  isExpired: boolean
+  notes: string | null
+  createdAt: string
+  createdByName: string | null
+  version: number
+}
+
+export interface PermissionGrants {
+  userId: number
+  roleCode: string
+  roleName: string
+  rolePermissions: string[]
+  grants: PermissionGrant[]
+  delegable: PermissionOption[]
+}
+
+export interface GrantInput {
+  permissionCode: string
+  expiresAt: string | null
+  notes: string | null
+}

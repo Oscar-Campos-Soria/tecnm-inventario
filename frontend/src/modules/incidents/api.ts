@@ -1,4 +1,5 @@
 import { http } from '../../shared/api/http'
+import type { ActivityEvent } from '../../shared/utils/activity'
 import type {
   AssignTechnicianResult,
   ChangeStatusInput,
@@ -32,6 +33,9 @@ export const incidentsApi = {
   },
   getById(incidentId: number) {
     return http.get<IncidentDetail>(`/api/incidents/${incidentId}`)
+  },
+  timeline(incidentId: number) {
+    return http.get<ActivityEvent[]>(`/api/incidents/${incidentId}/timeline`)
   },
   create(input: CreateIncidentInput) {
     return http.post<CreateIncidentResult>('/api/incidents', input)

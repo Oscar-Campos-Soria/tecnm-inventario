@@ -20,6 +20,9 @@ public partial class TecnmInventarioDbContext
 
     public virtual DbSet<TicketCategory> TicketCategories { get; set; }
 
+    // Permisos delegados (scripts/add-user-permission-grants.sql). Mismo criterio: fuera del scaffold.
+    public virtual DbSet<UserPermissionGrant> UserPermissionGrants { get; set; }
+
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
         // Columnas agregadas por scripts/add-inventory-counts.sql (fuera del scaffold).
@@ -189,6 +192,31 @@ public partial class TecnmInventarioDbContext
         });
 
         // Baja lógica de software y licencias (mismo criterio que Supplier en el scaffold).
+        modelBuilder.Entity<UserPermissionGrant>(entity =>
+        {
+            entity.HasKey(e => e.UserPermissionGrantId);
+            entity.ToTable("user_permission_grants", "inventario");
+            entity.HasQueryFilter(e => !e.IsDeleted);
+
+            entity.Property(e => e.UserPermissionGrantId).UseIdentityAlwaysColumn().HasColumnName("user_permission_grant_id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.PermissionId).HasColumnName("permission_id");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.Notes).HasMaxLength(300).HasColumnName("notes");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").HasColumnName("created_at");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()").HasColumnName("updated_at");
+            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(e => e.IsDeleted).HasDefaultValue(false).HasColumnName("is_deleted");
+            entity.Property(e => e.DeletedAt).HasColumnName("deleted_at");
+            entity.Property(e => e.DeletedBy).HasColumnName("deleted_by");
+            entity.Property(e => e.Version).HasDefaultValue(1).HasColumnName("version");
+
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.ClientSetNull);
+            entity.HasOne(e => e.Permission).WithMany().HasForeignKey(e => e.PermissionId).OnDelete(DeleteBehavior.ClientSetNull);
+            entity.HasOne(e => e.CreatedByNavigation).WithMany().HasForeignKey(e => e.CreatedBy).OnDelete(DeleteBehavior.ClientSetNull);
+        });
+
         modelBuilder.Entity<Software>().HasQueryFilter(e => !e.IsDeleted);
         modelBuilder.Entity<SoftwareLicense>().HasQueryFilter(e => !e.IsDeleted);
         modelBuilder.Entity<AssetComponent>().HasQueryFilter(e => !e.IsDeleted);

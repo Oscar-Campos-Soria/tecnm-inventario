@@ -4,6 +4,8 @@ import { ApiError } from '../../../shared/api/http'
 import UiButton from '../../../shared/components/UiButton.vue'
 import UiModal from '../../../shared/components/UiModal.vue'
 import { rolesApi } from '../api'
+import { usersApi } from '../../users/api'
+import type { ManagedUser, PagedResult } from '../../users/types'
 import type { Permission, Role } from '../types'
 
 // El servidor rechaza quitarle estos a ADMIN (anti-bloqueo); aquí solo se bloquean.
@@ -52,7 +54,21 @@ const dirty = computed(() => {
   return current.length !== checked.value.size || current.some((c) => !checked.value.has(c))
 })
 
+// Personas con el rol elegido (primeras 20; el resto en Usuarios con el filtro ya puesto).
+const members = ref<PagedResult<ManagedUser> | null>(null)
+const membersError = ref('')
+
+function loadMembers(code: string) {
+  members.value = null
+  membersError.value = ''
+  usersApi
+    .list({ role: code })
+    .then((page) => (members.value = page))
+    .catch(() => (membersError.value = 'No se pudo cargar la lista de personas.'))
+}
+
 function select(role: Role) {
+  loadMembers(role.code)
   selectedId.value = role.roleId
   checked.value = new Set(role.permissions)
   notice.value = ''
@@ -178,6 +194,33 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
         </div>
       </section>
     </div>
+
+    <section v-if="selected" class="rounded-lg border border-border bg-card p-4" aria-labelledby="personas-rol">
+      <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="personas-rol" class="font-display text-lg font-semibold text-foreground">Personas con este rol</h2>
+        <RouterLink
+          v-if="members && members.totalCount > 0"
+          :to="{ path: '/users', query: { rol: selected.code } }"
+          class="text-sm text-primary underline-offset-2 hover:underline"
+        >
+          {{ members.totalCount > members.items.length ? `Ver las ${members.totalCount} en Usuarios` : 'Administrarlas en Usuarios' }}
+        </RouterLink>
+      </div>
+      <p v-if="membersError" role="alert" class="text-sm text-destructive">{{ membersError }}</p>
+      <p v-else-if="!members" class="text-sm text-muted-foreground">Cargando…</p>
+      <p v-else-if="members.items.length === 0" class="text-sm text-muted-foreground">Nadie tiene este rol todavía.</p>
+      <ul v-else class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <li v-for="m in members.items" :key="m.userId" class="rounded-md border border-border px-3 py-2">
+          <p class="text-sm font-medium text-foreground">{{ m.firstName }} {{ m.lastName }}</p>
+          <p class="text-xs text-muted-foreground">
+            {{ m.username }}<template v-if="m.status !== 'activo'">, <span class="capitalize">{{ m.status }}</span></template>
+          </p>
+        </li>
+      </ul>
+      <p class="mt-3 text-xs text-muted-foreground">
+        Para darle a alguien un permiso extra sin cambiarle el rol, usa «Permisos» en su fila de Usuarios.
+      </p>
+    </section>
 
     <UiModal :open="createOpen" title="Nuevo rol" @close="createOpen = false">
       <form novalidate class="space-y-3" @submit.prevent="create">

@@ -1,5 +1,5 @@
 import { http } from '../../shared/api/http'
-import type { EditUserInput, ManagedUser, NewUserInput, PagedResult, RoleOption, UserFilters, UserStatus } from './types'
+import type { EditUserInput, GrantInput, ManagedUser, NewUserInput, PagedResult, PermissionGrants, RoleOption, UserFilters, UserStatus } from './types'
 
 function buildQuery(params: Record<string, string | number | undefined>): string {
   const search = new URLSearchParams()
@@ -29,5 +29,14 @@ export const usersApi = {
   },
   resetPassword(userId: number, expectedVersion: number, newPassword: string) {
     return http.put<{ sessionsRevoked: number }>(`/api/users/${userId}/password?expectedVersion=${expectedVersion}`, { newPassword })
+  },
+  grants(userId: number) {
+    return http.get<PermissionGrants>(`/api/users/${userId}/permission-grants`)
+  },
+  grant(userId: number, input: GrantInput) {
+    return http.post<{ grantId: number }>(`/api/users/${userId}/permission-grants`, input)
+  },
+  revoke(userId: number, grantId: number, expectedVersion: number) {
+    return http.delete(`/api/users/${userId}/permission-grants/${grantId}?expectedVersion=${expectedVersion}`)
   },
 }

@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Mvc;
 using TecnmInventario.Api.Common.Pagination;
 using TecnmInventario.Api.Features.Incidents.CreateIncident;
 using TecnmInventario.Api.Features.Incidents.GetIncidentById;
+using TecnmInventario.Api.Features.Incidents.GetIncidentTimeline;
+using TecnmInventario.Api.Features.History.Shared;
 using TecnmInventario.Api.Features.Incidents.GetIncidents;
 using TecnmInventario.Api.Features.Incidents.AssignIncident;
 using TecnmInventario.Api.Features.Incidents.UpdateIncidentStatus;
@@ -56,6 +58,15 @@ public class IncidentsController : ControllerBase
     {
         var result = await _mediator.Send(new GetIncidentByIdQuery(incidentId), cancellationToken);
         return Ok(result);
+    }
+
+    [HttpGet("{incidentId:long}/timeline")]
+    [Authorize(Policy = "incidents.view")]
+    public async Task<ActionResult<IReadOnlyList<ActivityEvent>>> GetIncidentTimeline(
+        long incidentId,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await _mediator.Send(new GetIncidentTimelineQuery(incidentId), cancellationToken));
     }
 
     [HttpPost]

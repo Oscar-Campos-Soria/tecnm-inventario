@@ -52,7 +52,7 @@ public sealed class AssignTicketHandler : ICommandHandler<AssignTicketCommand, A
             ?? throw new BusinessRuleViolationException(
                 "El técnico especificado no existe o no está activo.");
 
-        if (!await _rolePermissions.HasPermissionAsync(technician.RoleCode, TicketAccess.ManagePermission, cancellationToken))
+        if (!await _rolePermissions.UserHasPermissionAsync(technician.UserId, technician.RoleCode, TicketAccess.ManagePermission, cancellationToken))
             throw new BusinessRuleViolationException(
                 "El usuario especificado no tiene permisos para atender tickets.");
 

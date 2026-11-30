@@ -6,6 +6,8 @@ using TecnmInventario.Api.Features.Tickets.AddTicketComment;
 using TecnmInventario.Api.Features.Tickets.AssignTicket;
 using TecnmInventario.Api.Features.Tickets.CreateTicket;
 using TecnmInventario.Api.Features.Tickets.GetTicketById;
+using TecnmInventario.Api.Features.Tickets.GetTicketTimeline;
+using TecnmInventario.Api.Features.History.Shared;
 using TecnmInventario.Api.Features.Tickets.GetTickets;
 using TecnmInventario.Api.Features.Tickets.LinkTicketIncident;
 using TecnmInventario.Api.Features.Tickets.ResolveTicket;
@@ -60,6 +62,15 @@ public class TicketsController : ControllerBase
         CancellationToken cancellationToken)
     {
         return Ok(await _mediator.Send(new GetTicketByIdQuery(ticketId), cancellationToken));
+    }
+
+    [HttpGet("{ticketId:long}/timeline")]
+    [Authorize(Policy = "tickets.create")]
+    public async Task<ActionResult<IReadOnlyList<ActivityEvent>>> GetTicketTimeline(
+        long ticketId,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await _mediator.Send(new GetTicketTimelineQuery(ticketId), cancellationToken));
     }
 
     [HttpPost]

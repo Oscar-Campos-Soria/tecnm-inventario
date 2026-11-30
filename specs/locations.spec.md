@@ -8,7 +8,7 @@
 
 | Método | Ruta | Permiso | Descripción |
 | --- | --- | --- | --- |
-| `GET` | `/api/locations` | `locations.view` | Árbol / listado |
+| `GET` | `/api/locations` | `locations.view` | Árbol / listado. Con `assets.view` agrega `assetCount` y `attentionCount` (activos vigentes directamente ahí y cuántos con falla o en mantenimiento); sin él van nulos |
 | `GET` | `/api/locations/{locationId}` | `locations.view` | Detalle |
 | `POST` | `/api/locations` | `locations.create` | Crea nodo |
 | `PUT` | `/api/locations/{locationId}` | `locations.update` | Edita nodo |
@@ -26,6 +26,7 @@
 - [x] CRUD de nodos con validación
 - [x] Estructura de árbol padre/hijo
 - [x] Protección contra eliminación con hijos/activos
+- [x] Mapa por niveles en `/locations` (edificios → plantas → áreas…), conteos por rama y activos del nivel (pruebas: `LocationsMapTests`)
 
 ## Implementación
 

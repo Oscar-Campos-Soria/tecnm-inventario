@@ -18,6 +18,9 @@ Administración de usuarios del sistema (alta, edición, habilitación/inhabilit
 | `PUT` | `/api/users/{id}?expectedVersion=` | `users.manage` | Correo, nombre, apellido, rol |
 | `PATCH` | `/api/users/{id}/status?expectedVersion=` | `users.manage` | activo / inactivo / suspendido |
 | `PUT` | `/api/users/{id}/password?expectedVersion=` | `users.manage` | Contraseña nueva fijada por el admin |
+| `GET` | `/api/users/{id}/permission-grants` | `users.manage` | Permisos del rol, delegaciones (vigentes y vencidas) y lo que aún se puede delegar |
+| `POST` | `/api/users/{id}/permission-grants` | `users.manage` | Delega un permiso (`permissionCode`, `expiresAt?`, `notes?`) |
+| `DELETE` | `/api/users/{id}/permission-grants/{grantId}?expectedVersion=` | `users.manage` | Retira la delegación (baja lógica) |
 
 ## Reglas de negocio
 
@@ -32,11 +35,26 @@ Administración de usuarios del sistema (alta, edición, habilitación/inhabilit
 - Permiso `users.manage` (solo ADMIN): `scripts/add-admin-permissions.sql`.
 - El usuario es quien firma `created_by` / `updated_by` / `performed_by` en todo el sistema.
 
+## Delegación de permisos
+
+- `user_permission_grants` (`scripts/add-user-permission-grants.sql`): permisos extra de una persona sobre los de
+  su rol, con vencimiento opcional (`expires_at`) y nota. Una delegación por usuario y permiso (índice único parcial).
+- Permiso efectivo = rol + delegaciones no borradas y no vencidas (`IRolePermissionService.UserHasPermissionAsync`,
+  caché de 5 min por usuario que se limpia al confirmar la transacción). Lo usan las políticas `[Authorize]` y los
+  handlers que validan a otra persona (técnico asignado a ticket o incidente, mantenimiento).
+- No delegables (400 y también ignorados al resolver si alguien los inserta a mano): `users.manage`,
+  `users.register`, `roles.manage` (`DelegablePermissions`).
+- 400 si el rol ya incluye el permiso o si ya está delegado (aunque haya vencido: se retira y se vuelve a dar).
+- Auditoría: INSERT al delegar y DELETE (soft delete) al retirar, en `user_permission_grants`.
+- El perfil de sesión (`/api/auth/...`) suma las delegaciones: el menú las refleja al iniciar o renovar sesión.
+
 ## Criterios de aceptación
 
 - [x] Alta, edición, rol, estado y contraseña desde `/users` (solo ADMIN)
 - [x] Protecciones anti-bloqueo y cierre de sesiones (pruebas: `UserAdministrationTests`)
 - [ ] Perfil y cambio de contraseña propio (backlog)
+- [x] Delegar y retirar permisos por persona, con vencimiento opcional (pruebas: `PermissionGrantsTests`)
+- [ ] El selector de técnicos (`GET /api/users?roles=`) aún filtra por rol: no lista a quien tiene `tickets.manage` delegado
 
 ## Implementación
 

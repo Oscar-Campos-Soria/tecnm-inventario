@@ -2,7 +2,10 @@
 import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError } from '../../../shared/api/http'
+import ActivityTimeline from '../../../shared/components/ActivityTimeline.vue'
 import DocumentList from '../../../shared/components/DocumentList.vue'
+import { firstAssignment, formatDuration, type ActivityEvent } from '../../../shared/utils/activity'
+import AssetContextPanel from '../../assets/components/AssetContextPanel.vue'
 import NavIcon from '../../../shared/components/NavIcon.vue'
 import UiButton from '../../../shared/components/UiButton.vue'
 import UiField from '../../../shared/components/UiField.vue'
@@ -39,10 +42,32 @@ const isRequester = computed(() => ticket.value?.requesterId === currentUserId.v
 const isOpen = computed(() => (ticket.value ? OPEN_STATUSES.includes(ticket.value.status) : false))
 const isTerminal = computed(() => (ticket.value ? TERMINAL_STATUSES.includes(ticket.value.status) : false))
 
+const events = ref<ActivityEvent[] | null>(null)
+const timelineError = ref('')
+
 async function load() {
   const detail = await ticketsApi.getById(numericId.value)
   ticket.value = detail
+  ticketsApi
+    .timeline(numericId.value)
+    .then((list) => {
+      timelineError.value = ''
+      events.value = list
+    })
+    .catch(() => (timelineError.value = 'No se pudo cargar la línea de tiempo.'))
 }
+
+const timelineLabel = (code: string) => `Pasó a «${statusLabel(code as TicketStatus, isRequester.value)}»`
+
+// Tiempos de atención: abierto (o lo que tardó en resolverse) y cuánto tardó en tener técnico.
+const durations = computed(() => {
+  if (!ticket.value) return null
+  const assigned = events.value ? firstAssignment(events.value) : undefined
+  return {
+    open: formatDuration(ticket.value.createdAt, ticket.value.resolvedAt ?? ticket.value.closedAt),
+    toAssign: assigned ? formatDuration(ticket.value.createdAt, assigned.at) : ticket.value.assignedToName ? '—' : 'Aún sin técnico',
+  }
+})
 
 watch(
   numericId,
@@ -184,6 +209,7 @@ function cancelTicket() {
           :can-upload="!isTerminal"
           :can-delete="ticket.canManage"
         />
+        <ActivityTimeline :events="events" :error="timelineError" owner="tickets" :status-label="timelineLabel" />
       </div>
 
       <aside class="space-y-5">
@@ -205,11 +231,25 @@ function cancelTicket() {
             </UiField>
             <UiField v-if="ticket.locationName" label="Ubicación" :value="ticket.locationName" />
             <UiField v-if="ticket.closedAt" label="Cerrado" :value="formatDate(ticket.closedAt)" />
+            <UiField :label="ticket.resolvedAt || ticket.closedAt ? 'Se atendió en' : 'Lleva abierto'" :value="durations?.open" />
+            <UiField label="Tardó en asignarse" :value="durations?.toAssign" />
+            <UiField v-if="ticket.incidentId !== null && !ticket.canManage" label="Incidente técnico">
+              <RouterLink
+                v-if="hasPermission('incidents.view')"
+                :to="`/incidents/${ticket.incidentId}`"
+                class="text-primary underline-offset-2 hover:underline"
+              >
+                #{{ ticket.incidentId }}<template v-if="ticket.incidentStatusName"> ({{ ticket.incidentStatusName.toLowerCase() }})</template>
+              </RouterLink>
+              <template v-else>{{ ticket.incidentStatusName ?? 'Registrado' }}</template>
+            </UiField>
           </dl>
           <UiButton v-if="isOpen && (isRequester || ticket.canManage)" class="mt-4 w-full" :disabled="acting" @click="cancelTicket">
             Cancelar ticket
           </UiButton>
         </section>
+
+        <AssetContextPanel v-if="ticket.assetId !== null && hasPermission('assets.view')" :asset-id="ticket.assetId" />
 
         <TicketStaffPanel v-if="ticket.canManage" :ticket="ticket" :catalogs="catalogs" @changed="reload" @conflict="conflict" />
       </aside>

@@ -6,7 +6,7 @@
 
 | Ruta | Página | Menú |
 | --- | --- | --- |
-| `/locations` | `pages/LocationsPage.vue` — árbol (`components/LocationTreeNode.vue`, recursivo) con búsqueda por nombre/código/tipo | "Ubicaciones", orden 30, `locations.manage` |
+| `/locations` | `pages/LocationsPage.vue` — vista **Mapa** por defecto (`components/LocationMap.vue`: tarjetas por nivel, silueta con una franja por sububicación, conteos por rama, `?en=<id>`) o **Árbol** (`?vista=arbol`, `components/LocationTreeNode.vue`) con búsqueda | "Ubicaciones", orden 30, `locations.view` |
 | `/locations/:locationId` | `pages/LocationDetailPage.vue` — breadcrumb con enlaces, datos generales, editar y eliminar | — |
 
 ## Reglas reflejadas

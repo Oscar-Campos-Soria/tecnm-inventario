@@ -6,7 +6,9 @@ import UiModal from '../../../shared/components/UiModal.vue'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { formatDate } from '../../../shared/utils/format'
 import { usersApi } from '../api'
+import PermissionGrantsModal from '../components/PermissionGrantsModal.vue'
 import UserFormModal from '../components/UserFormModal.vue'
+import { useRoute } from 'vue-router'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import type { ManagedUser, PagedResult, RoleOption, UserFilters, UserStatus } from '../types'
 
@@ -18,7 +20,10 @@ const roles = ref<RoleOption[]>([])
 const page = ref(1)
 const search = ref('')
 const debounced = ref('')
-const roleFilter = ref('')
+// ?rol=CODIGO: llega desde Roles con la lista ya filtrada.
+const initialRole = useRoute().query.rol
+const roleFilter = ref(typeof initialRole === 'string' ? initialRole : '')
+const grantsUser = ref<ManagedUser | null>(null)
 const statusFilter = ref<UserStatus | ''>('')
 const error = ref('')
 const notice = ref('')
@@ -182,6 +187,7 @@ const select = 'min-h-[44px] cursor-pointer rounded-md border border-border bg-b
               <div class="flex flex-wrap justify-end gap-2">
                 <UiButton :disabled="busy === u.userId" @click="openEdit(u)">Editar</UiButton>
                 <UiButton :disabled="busy === u.userId" @click="openPassword(u)">Contraseña</UiButton>
+                <UiButton :disabled="busy === u.userId" @click="grantsUser = u">Permisos</UiButton>
                 <template v-if="u.userId !== session?.userId">
                   <UiButton v-if="u.status !== 'activo'" :disabled="busy === u.userId" @click="changeStatus(u, 'activo')">Activar</UiButton>
                   <UiButton v-else variant="danger" :disabled="busy === u.userId" @click="changeStatus(u, 'inactivo')">Desactivar</UiButton>
@@ -200,6 +206,8 @@ const select = 'min-h-[44px] cursor-pointer rounded-md border border-border bg-b
         <UiButton :disabled="page >= result.totalPages" @click="page++">Siguiente</UiButton>
       </div>
     </nav>
+
+    <PermissionGrantsModal :user="grantsUser" @close="grantsUser = null" />
 
     <UserFormModal :open="formOpen" :user="editing" :roles="roles" @close="formOpen = false" @saved="load" @conflict="conflict" />
 

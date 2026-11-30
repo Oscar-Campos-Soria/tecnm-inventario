@@ -16,4 +16,18 @@ public interface IRolePermissionService
     /// para que el cambio surta efecto sin esperar el TTL.
     /// </summary>
     void InvalidateCache(string roleCode);
+
+    /// <summary>
+    /// Permiso efectivo de un usuario: el de su rol o una delegación vigente (user_permission_grants).
+    /// Por omisión solo mira el rol (implementaciones de prueba sin delegaciones).
+    /// </summary>
+    Task<bool> UserHasPermissionAsync(long? userId, string roleCode, string permissionCode, CancellationToken cancellationToken)
+        => HasPermissionAsync(roleCode, permissionCode, cancellationToken);
+
+    /// <summary>Códigos delegados y vigentes del usuario (para armar la sesión y el menú).</summary>
+    Task<IReadOnlyList<string>> GetDelegatedPermissionsAsync(long userId, CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<string>>([]);
+
+    /// <summary>Invalida las delegaciones cacheadas de un usuario (al otorgar o retirar).</summary>
+    void InvalidateUserCache(long userId) { }
 }

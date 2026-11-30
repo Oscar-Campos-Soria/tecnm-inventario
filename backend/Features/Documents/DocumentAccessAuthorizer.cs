@@ -60,7 +60,7 @@ public sealed class DocumentAccessAuthorizer : IDocumentAccessAuthorizer
         CancellationToken cancellationToken)
     {
         var userId = _currentUser.UserId ?? throw new UnauthorizedAccessException();
-        var isManager = await _rolePermissionService.HasPermissionAsync(roleCode, TicketAccess.ManagePermission, cancellationToken);
+        var isManager = await _rolePermissionService.UserHasPermissionAsync(userId, roleCode, TicketAccess.ManagePermission, cancellationToken);
 
         var ticket = await _context.Tickets.AsNoTracking()
             .Where(t => t.TicketId == ticketId)
@@ -103,7 +103,7 @@ public sealed class DocumentAccessAuthorizer : IDocumentAccessAuthorizer
     {
         foreach (var permission in permissions)
         {
-            if (await _rolePermissionService.HasPermissionAsync(roleCode, permission, cancellationToken))
+            if (await _rolePermissionService.UserHasPermissionAsync(_currentUser.UserId, roleCode, permission, cancellationToken))
                 return true;
         }
         return false;

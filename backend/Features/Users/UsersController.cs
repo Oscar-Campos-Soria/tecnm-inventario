@@ -3,9 +3,12 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TecnmInventario.Api.Common.Pagination;
 using TecnmInventario.Api.Features.Users.ChangeUserStatus;
+using TecnmInventario.Api.Features.Users.GetPermissionGrants;
 using TecnmInventario.Api.Features.Users.GetUsers;
+using TecnmInventario.Api.Features.Users.GrantPermission;
 using TecnmInventario.Api.Features.Users.ListUsers;
 using TecnmInventario.Api.Features.Users.ResetUserPassword;
+using TecnmInventario.Api.Features.Users.RevokePermission;
 using TecnmInventario.Api.Features.Users.UpdateUser;
 
 namespace TecnmInventario.Api.Features.Users;
@@ -71,4 +74,22 @@ public class UsersController : ControllerBase
     public async Task<ActionResult<ResetUserPasswordResponse>> ResetPassword(
         long userId, [FromQuery] int expectedVersion, ResetUserPasswordBody body, CancellationToken cancellationToken)
         => Ok(await _mediator.Send(new ResetUserPasswordCommand(userId, expectedVersion, body.NewPassword), cancellationToken));
+
+    // Permisos delegados: extra a los del rol, con vencimiento opcional (solo administración).
+    [HttpGet("{userId:long}/permission-grants")]
+    [Authorize(Policy = "users.manage")]
+    public async Task<ActionResult<GetPermissionGrantsResponse>> GetPermissionGrants(long userId, CancellationToken cancellationToken)
+        => Ok(await _mediator.Send(new GetPermissionGrantsQuery(userId), cancellationToken));
+
+    [HttpPost("{userId:long}/permission-grants")]
+    [Authorize(Policy = "users.manage")]
+    public async Task<ActionResult<GrantPermissionResponse>> GrantPermission(
+        long userId, GrantPermissionRequest body, CancellationToken cancellationToken)
+        => Ok(await _mediator.Send(new GrantPermissionCommand(userId, body.PermissionCode, body.ExpiresAt, body.Notes), cancellationToken));
+
+    [HttpDelete("{userId:long}/permission-grants/{grantId:long}")]
+    [Authorize(Policy = "users.manage")]
+    public async Task<ActionResult<RevokePermissionResponse>> RevokePermission(
+        long userId, long grantId, [FromQuery] int expectedVersion, CancellationToken cancellationToken)
+        => Ok(await _mediator.Send(new RevokePermissionCommand(userId, grantId, expectedVersion), cancellationToken));
 }

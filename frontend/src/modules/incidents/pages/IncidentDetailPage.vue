@@ -2,7 +2,11 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError } from '../../../shared/api/http'
+import ActivityTimeline from '../../../shared/components/ActivityTimeline.vue'
 import DocumentList from '../../../shared/components/DocumentList.vue'
+import { useAuth } from '../../../shared/hooks/useAuth'
+import { firstAssignment, formatDuration, type ActivityEvent } from '../../../shared/utils/activity'
+import AssetContextPanel from '../../assets/components/AssetContextPanel.vue'
 import IncidentActions from '../components/IncidentActions.vue'
 import UiField from '../../../shared/components/UiField.vue'
 import { formatDateTime } from '../../../shared/utils/format'
@@ -40,7 +44,37 @@ function assetStatusClass(statusCode: string): string {
   }
 }
 
+const INCIDENT_STATUS_LABELS: Record<string, string> = {
+  ABIERTO: 'Quedó abierto',
+  EN_DIAGNOSTICO: 'Pasó a diagnóstico',
+  EN_REPARACION: 'Pasó a reparación',
+  RESUELTO: 'Se resolvió',
+  CERRADO: 'Se cerró',
+}
+const incidentStatusLabel = (code: string) => INCIDENT_STATUS_LABELS[code] ?? code
+
 const route = useRoute()
+const { hasPermission } = useAuth()
+const events = ref<ActivityEvent[] | null>(null)
+const timelineError = ref('')
+
+function loadTimeline() {
+  timelineError.value = ''
+  incidentsApi
+    .timeline(numericId.value)
+    .then((list) => (events.value = list))
+    .catch(() => (timelineError.value = 'No se pudo cargar la línea de tiempo.'))
+}
+
+// Tiempos de atención: abierto (o lo que tardó en resolverse) y cuánto tardó en tener técnico.
+const durations = computed(() => {
+  if (!detail.value) return null
+  const assigned = events.value ? firstAssignment(events.value) : undefined
+  return {
+    open: formatDuration(detail.value.reportedAt, detail.value.resolvedAt),
+    toAssign: assigned ? formatDuration(detail.value.reportedAt, assigned.at) : detail.value.assignedToId ? '—' : 'Aún sin técnico',
+  }
+})
 const numericId = computed(() => Number(route.params.incidentId))
 const isValidId = computed(() => Number.isInteger(numericId.value))
 
@@ -57,6 +91,7 @@ function reload(message?: string) {
     .getById(numericId.value)
     .then((incident) => (detail.value = incident))
     .catch(() => (pageError.value = 'No se pudo recargar el incidente. Recarga la página.'))
+  loadTimeline()
 }
 
 function onConflict() {
@@ -69,6 +104,8 @@ watch(
   () => {
     if (!isValidId.value) return
     state.value = 'loading'
+    events.value = null
+    loadTimeline()
     incidentsApi
       .getById(numericId.value)
       .then((incident) => {
@@ -132,6 +169,8 @@ const assetNote = computed(() => {
       <p v-if="assetNote" class="mt-2 text-sm text-muted-foreground">{{ assetNote }}</p>
     </section>
 
+    <AssetContextPanel v-if="hasPermission('assets.view')" :asset-id="detail.assetId" :exclude-incident-id="detail.incidentId" />
+
     <section aria-labelledby="detalles" class="rounded-lg border border-border bg-card p-5">
       <h2 id="detalles" class="mb-3 font-display text-base font-semibold text-foreground">Detalles</h2>
       <dl class="grid gap-x-8 gap-y-3 sm:grid-cols-2">
@@ -150,12 +189,16 @@ const assetNote = computed(() => {
           multiline
         />
         <UiField label="Fecha de resolución" :value="formatDateTime(detail.resolvedAt)" multiline />
+        <UiField :label="detail.resolvedAt ? 'Se resolvió en' : 'Lleva abierto'" :value="durations?.open" multiline />
+        <UiField label="Tardó en asignarse" :value="durations?.toAssign" multiline />
         <UiField label="Diagnóstico" :value="detail.diagnosis" multiline />
         <UiField label="Solución" :value="detail.solution" multiline />
       </dl>
     </section>
 
     <IncidentActions :incident="detail" @changed="reload" @conflict="onConflict" />
+
+    <ActivityTimeline :events="events" :error="timelineError" owner="incidents" :status-label="incidentStatusLabel" />
 
     <DocumentList owner-type="INCIDENT" :owner-id="detail.incidentId" can-delete />
   </div>

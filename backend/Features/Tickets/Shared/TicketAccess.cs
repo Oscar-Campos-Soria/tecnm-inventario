@@ -25,7 +25,7 @@ public static class TicketAccess
     {
         var roleCode = currentUser.RoleCode;
         return !string.IsNullOrEmpty(roleCode)
-            && await rolePermissions.HasPermissionAsync(roleCode, ManagePermission, cancellationToken);
+            && await rolePermissions.UserHasPermissionAsync(currentUser.UserId, roleCode, ManagePermission, cancellationToken);
     }
 
     /// <summary>Carga (con tracking) el ticket si el usuario puede verlo; si no, 404.</summary>

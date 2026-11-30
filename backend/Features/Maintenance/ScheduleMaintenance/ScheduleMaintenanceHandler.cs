@@ -58,7 +58,7 @@ public sealed class ScheduleMaintenanceHandler : ICommandHandler<ScheduleMainten
                 .Where(u => u.UserId == assignee && !u.IsDeleted && u.Status == "activo")
                 .Select(u => u.Role.Code)
                 .FirstOrDefaultAsync(cancellationToken);
-            if (roleCode is null || !await _rolePermissions.HasPermissionAsync(roleCode, ManagePermission, cancellationToken))
+            if (roleCode is null || !await _rolePermissions.UserHasPermissionAsync(assignee, roleCode, ManagePermission, cancellationToken))
                 throw new BusinessRuleViolationException("El técnico indicado no existe, está inactivo o no da mantenimiento.");
         }
 

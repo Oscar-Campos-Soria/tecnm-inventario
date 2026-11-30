@@ -15,6 +15,7 @@ flujo existente y lo vincula (`incident_id`).
 | --- | --- | --- | --- |
 | `GET` | `/api/tickets` | `tickets.create` | Paginado. Sin `tickets.manage` solo devuelve los propios |
 | `GET` | `/api/tickets/{ticketId}` | `tickets.create` | Detalle + comentarios. Ajeno sin `manage` → **404** |
+| `GET` | `/api/tickets/{ticketId}/timeline` | `tickets.create` | Línea de tiempo desde `audit_log` (estado, asignado, prioridad, nota). Misma visibilidad que el detalle; sin comentarios |
 | `POST` | `/api/tickets` | `tickets.create` | Levanta ticket (estado `ABIERTO`) |
 | `POST` | `/api/tickets/{ticketId}/comments` | `tickets.create` | Comenta (dueño o `manage`) |
 | `PUT` | `/api/tickets/{ticketId}/assignment?expectedVersion=N` | `tickets.manage` | Asigna técnico |

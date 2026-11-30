@@ -62,7 +62,7 @@ public sealed class CreateTicketHandler : ICommandHandler<CreateTicketCommand, C
 
             // Quien no ve el inventario (usuario general) solo puede ligar sus propios equipos.
             var canSeeAll = _currentUser.RoleCode is { } role
-                && await _permissions.HasPermissionAsync(role, "assets.view", cancellationToken);
+                && await _permissions.UserHasPermissionAsync(_currentUser.UserId, role, "assets.view", cancellationToken);
             if (!canSeeAll && !await _context.AssetAssignments.AnyAsync(a =>
                     a.AssetId == command.AssetId.Value && a.AssignedTo == userId && a.ReturnedAt == null, cancellationToken))
                 throw new BusinessRuleViolationException("Solo puedes reportar equipos que tienes asignados.");

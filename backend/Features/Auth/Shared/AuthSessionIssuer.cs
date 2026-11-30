@@ -1,3 +1,4 @@
+using TecnmInventario.Api.Common.Authorization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,7 @@ namespace TecnmInventario.Api.Features.Auth.Shared;
 
 public sealed class AuthSessionIssuer : IAuthSessionIssuer
 {
+    private readonly IRolePermissionService _rolePermissions;
     private readonly TecnmInventarioDbContext _context;
     private readonly IJwtTokenGenerator _tokenGenerator;
     private readonly IAuthCookieWriter _cookies;
@@ -23,8 +25,10 @@ public sealed class AuthSessionIssuer : IAuthSessionIssuer
         IAuthCookieWriter cookies,
         ICurrentUserService currentUser,
         IHttpContextAccessor httpContextAccessor,
-        IOptions<AuthOptions> options)
+        IOptions<AuthOptions> options,
+        IRolePermissionService rolePermissions)
     {
+        _rolePermissions = rolePermissions;
         _context = context;
         _tokenGenerator = tokenGenerator;
         _cookies = cookies;
@@ -68,8 +72,12 @@ public sealed class AuthSessionIssuer : IAuthSessionIssuer
         var permissions = await _context.Roles
             .Where(r => r.RoleId == user.RoleId && !r.IsDeleted)
             .SelectMany(r => r.Permissions.Select(p => p.Code))
-            .OrderBy(code => code)
             .ToListAsync(cancellationToken);
+        // Más las delegaciones vigentes: el menú y los botones las reflejan en la siguiente sesión o renovación.
+        permissions = permissions
+            .Union(await _rolePermissions.GetDelegatedPermissionsAsync(user.UserId, cancellationToken))
+            .OrderBy(code => code, StringComparer.Ordinal)
+            .ToList();
 
         return new AuthUserResponse(
             user.UserId,
