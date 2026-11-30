@@ -16,9 +16,9 @@ export const authApi = {
   logout(): Promise<void> {
     return http.post<void>('/api/auth/logout')
   },
-  async providers(): Promise<ExternalProvider[]> {
-    const response = await http.get<{ providers: ExternalProvider[] }>('/api/auth/providers')
-    return response.providers
+  // centralLoginUrl: portal de LoginControl (login central TecNM); null si no está configurado.
+  providers(): Promise<{ providers: ExternalProvider[]; centralLoginUrl: string | null }> {
+    return http.get('/api/auth/providers')
   },
   // Navegación completa (no fetch): el proveedor redirige de vuelta al
   // backend, que deja las cookies y regresa a la SPA en returnUrl.

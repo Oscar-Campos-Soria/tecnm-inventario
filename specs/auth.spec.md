@@ -12,9 +12,10 @@ Autenticar usuarios del sistema (JWT) y autorizar cada operación mediante RBAC 
 | `POST` | `/api/auth/refresh` | público (cookie `tecnm_rt`) | Rota el refresh token y renueva el JWT |
 | `POST` | `/api/auth/logout` | público | Revoca el refresh token y borra cookies (idempotente) |
 | `GET` | `/api/auth/me` | autenticado | Perfil y **permisos efectivos** del rol |
-| `GET` | `/api/auth/providers` | público | Proveedores federados configurados |
+| `GET` | `/api/auth/providers` | público | Proveedores federados configurados y `centralLoginUrl` (portal de LoginControl o null) |
 | `GET` | `/api/auth/external/{microsoft\|google}?returnUrl=` | público | Inicia el challenge OIDC |
 | `GET` | `/api/auth/external/callback` | público | Vincula identidad, abre sesión y redirige a la SPA |
+| `GET` | `/api/auth/central?ticket=` / `?code=&state=` | público (límite de login) | Receptor de LoginControl (ver abajo); siempre redirige |
 | `POST` | `/api/auth/register` | rol `ADMIN` | Crea un usuario con hash BCrypt |
 
 ## Sesión por cookies
@@ -39,6 +40,32 @@ Autenticar usuarios del sistema (JWT) y autorizar cada operación mediante RBAC 
 - Errores → `/login?error=sin_cuenta|dominio_no_permitido|cuenta_inactiva|federado_fallido`.
 - Secrets (user-secrets): `Auth:Entra:{TenantId,ClientId,ClientSecret}`, `Auth:Google:{ClientId,ClientSecret,HostedDomain}`.
 - Redirect URIs a registrar: `{origen SPA}/api/auth/signin-microsoft` y `{origen SPA}/api/auth/signin-google` (desarrollo: `http://localhost:5173/...`).
+
+## LoginControl (login central TecNM)
+
+El inventario es un **módulo receptor** de LoginControl (contrato `specs/module-access.spec.md` de
+RubenTecNM/TecNM_LoginControl y su guía "Requisitos de integración con LoginControl", entregada por el equipo de
+LoginControl). El login propio (contraseña y Google/Microsoft directo) se conserva como respaldo.
+
+- Configuración `Auth:LoginControl` (`BaseUrl`, `ModuleId`, `ApiKey`); `ApiKey` solo en user-secrets o
+  variables (`LOGINCONTROL_*` en `database/.env.prod`). Vacío = deshabilitado → `/login?error=central_no_configurado`.
+- URL a registrar en LoginControl: `https://<host>:6011/api/auth/central` (`CentralLoginHandler`).
+- Paso 1 (`ticket`, 64 hex): genera `state` (32 bytes base64url), lo guarda en la cookie `tecnm_lc_state`
+  (HttpOnly, Secure, SameSite=Lax, path `/api/auth/central`, 2 min como el `Max-Age=120` de la guía) y redirige a
+  `{BaseUrl}/api/modules/authorize?ticket=&state=`. `Referrer-Policy: no-referrer` en ambos pasos.
+- Paso 2 (`code` 64 hex + `state`): borra la cookie **antes** de canjear y compara en tiempo constante; sin
+  coincidencia no canjea. Canje `POST {BaseUrl}/api/modules/exchange` con `Authorization: Bearer ApiKey` y
+  `{moduleId, code}` con `Accept: application/json` (10 s). `403` del canje (módulo deshabilitado o sin asignación
+  vigente) → `/login?error=central_sin_acceso`; cualquier otro error (400/401/409, red, timeout) →
+  `/login?error=central_fallido` ("vuelve a abrir el inventario desde tu panel"), sin detalles.
+- Vínculo: `user_external_logins` con `provider = 'logincontrol'` y `subject` = UUID de LoginControl
+  (`scripts/add-logincontrol-provider.sql`). Sin vínculo, se liga **una vez** por correo (googleEmail o
+  microsoftEmail, sin distinguir mayúsculas) si coincide con **exactamente un** usuario activo; el vínculo se
+  audita (INSERT). Ninguno, varios, usuario inactivo o cuenta ya ligada a otra identidad →
+  `/login?error=central_sin_acceso`. **Nunca crea usuarios.**
+- Éxito: sesión propia con `IAuthSessionIssuer` (mismas cookies) y redirección a la raíz de la SPA.
+- Pruebas: `CentralLoginTests` (state distinto, ligado existente, correo único con auditoría, sin cuenta, correo
+  ambiguo, canje rechazado). Pendiente: probar contra un LoginControl real con el módulo registrado.
 
 ## Reglas de negocio
 
@@ -67,6 +94,8 @@ Autenticar usuarios del sistema (JWT) y autorizar cada operación mediante RBAC 
 - [x] CSRF double-submit en escrituras con cookie
 - [x] `GET /me` con permisos efectivos; la UI filtra por permiso
 - [ ] Login federado probado contra app registrations reales de Entra y Google
+- [x] Receptor de LoginControl (state, canje, vínculo por UUID o correo único, sin altas)
+- [ ] LoginControl probado con el módulo registrado en una instancia real
 
 ## Implementación
 

@@ -19,6 +19,7 @@ public sealed class GetProvidersHandler : IQueryHandler<GetProvidersQuery, GetPr
         if (_options.Entra.IsConfigured) providers.Add(AuthCookies.MicrosoftScheme);
         if (_options.Google.IsConfigured) providers.Add(AuthCookies.GoogleScheme);
 
-        return ValueTask.FromResult(new GetProvidersResponse(providers));
+        return ValueTask.FromResult(new GetProvidersResponse(
+            providers, _options.LoginControl.IsConfigured ? _options.LoginControl.BaseUrl : null));
     }
 }

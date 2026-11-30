@@ -21,6 +21,8 @@ public class AuthOptions
 
     public GoogleOptions Google { get; set; } = new();
 
+    public LoginControlOptions LoginControl { get; set; } = new();
+
     public sealed class EntraOptions
     {
         public string TenantId { get; set; } = string.Empty;
@@ -40,5 +42,20 @@ public class AuthOptions
         public string HostedDomain { get; set; } = string.Empty;
 
         public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId);
+    }
+
+    /// <summary>
+    /// Inicio de sesión central del TecNM (LoginControl): el inventario es un módulo receptor.
+    /// ModuleId y ApiKey los entrega el superadmin al registrar el módulo; ApiKey va en user-secrets o variables de entorno.
+    /// </summary>
+    public sealed class LoginControlOptions
+    {
+        /// <summary>Origen HTTPS público de LoginControl, p. ej. https://login.tecnm.mx.</summary>
+        public string BaseUrl { get; set; } = string.Empty;
+        public string ModuleId { get; set; } = string.Empty;
+        public string ApiKey { get; set; } = string.Empty;
+
+        public bool IsConfigured =>
+            Uri.TryCreate(BaseUrl, UriKind.Absolute, out _) && Guid.TryParse(ModuleId, out _) && !string.IsNullOrWhiteSpace(ApiKey);
     }
 }

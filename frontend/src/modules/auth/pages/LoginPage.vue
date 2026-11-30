@@ -17,6 +17,10 @@ const EXTERNAL_ERRORS: Record<string, string> = {
   dominio_no_permitido: 'Usa tu cuenta de Google institucional del TecNM.',
   cuenta_inactiva: 'Tu cuenta está desactivada. Contacta a un administrador.',
   federado_fallido: 'No se pudo completar el inicio de sesión con el proveedor. Intenta de nuevo.',
+  // Login central (CentralLoginHandler).
+  central_sin_acceso: 'Tu cuenta institucional aún no tiene acceso al inventario. Pide acceso al administrador.',
+  central_fallido: 'No se pudo completar el acceso desde LoginControl. Vuelve a abrir el inventario desde tu panel.',
+  central_no_configurado: 'El acceso con cuenta institucional no está habilitado. Usa tu usuario del sistema.',
 }
 
 const PROVIDER_LABELS: Record<ExternalProvider, string> = {
@@ -36,11 +40,15 @@ const password = ref('')
 const error = ref(EXTERNAL_ERRORS[String(route.query.error ?? '')] ?? '')
 const isSubmitting = ref(false)
 const providers = ref<ExternalProvider[]>([])
+const centralLoginUrl = ref<string | null>(null)
 
 onMounted(() => {
   authApi
     .providers()
-    .then((list) => (providers.value = list))
+    .then((info) => {
+      providers.value = info.providers
+      centralLoginUrl.value = info.centralLoginUrl
+    })
     .catch(() => (providers.value = []))
 })
 
@@ -78,8 +86,17 @@ async function handleSubmit() {
       Inventario de activos tecnológicos del TecNM.
     </p>
 
-    <template v-if="providers.length > 0">
+    <template v-if="providers.length > 0 || centralLoginUrl">
       <div class="mt-8 space-y-3">
+        <!-- El acceso central empieza en LoginControl: desde su panel se abre el inventario. -->
+        <a
+          v-if="centralLoginUrl"
+          :href="centralLoginUrl"
+          rel="noreferrer"
+          class="flex min-h-[48px] w-full items-center justify-center gap-3 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary transition-colors duration-150 hover:bg-secondary"
+        >
+          Entrar con LoginControl (cuenta institucional)
+        </a>
         <a
           v-for="provider in providers"
           :key="provider"
@@ -98,7 +115,7 @@ async function handleSubmit() {
       </div>
     </template>
 
-    <form :class="providers.length > 0 ? '' : 'mt-8'" novalidate @submit.prevent="handleSubmit">
+    <form :class="providers.length > 0 || centralLoginUrl ? '' : 'mt-8'" novalidate @submit.prevent="handleSubmit">
       <div class="mb-4">
         <label for="username" class="mb-1.5 block text-sm font-medium text-foreground">
           Usuario o correo

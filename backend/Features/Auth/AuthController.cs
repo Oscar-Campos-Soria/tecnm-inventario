@@ -2,6 +2,7 @@ using Mediator;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TecnmInventario.Api.Features.Auth.CentralLogin;
 using TecnmInventario.Api.Features.Auth.ExternalLogin;
 using TecnmInventario.Api.Features.Auth.GetMe;
 using TecnmInventario.Api.Features.Auth.GetProviders;
@@ -90,6 +91,20 @@ public class AuthController : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new ExternalLoginCallbackCommand(returnUrl), cancellationToken);
+        return Redirect(result.RedirectUrl);
+    }
+
+    // URL de recepción registrada en LoginControl: ?ticket= (paso 1) o ?code=&state= (paso 2).
+    [HttpGet("central")]
+    [AllowAnonymous]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(AuthRateLimits.LoginPolicy)]
+    public async Task<IActionResult> CentralLogin(
+        [FromQuery] string? ticket,
+        [FromQuery] string? code,
+        [FromQuery] string? state,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new CentralLoginCommand(ticket, code, state), cancellationToken);
         return Redirect(result.RedirectUrl);
     }
 
