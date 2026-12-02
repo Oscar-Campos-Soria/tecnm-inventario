@@ -6,6 +6,7 @@ import UiModal from '../../../shared/components/UiModal.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import { procurementApi } from '../api'
 import type { PagedResult, Supplier, SupplierInput } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 const result = ref<PagedResult<Supplier> | null>(null)
 const page = ref(1)
@@ -64,7 +65,7 @@ async function submit() {
 }
 
 async function remove(s: Supplier) {
-  if (!window.confirm(`¿Eliminar al proveedor ${s.name}?`)) return
+  if (!await confirmDialog(`¿Eliminar al proveedor ${s.name}?`)) return
   try {
     await procurementApi.deleteSupplier(s)
     load()

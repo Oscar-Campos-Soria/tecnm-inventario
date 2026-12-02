@@ -1,5 +1,5 @@
 import { http } from '../../shared/api/http'
-import type { AskResponse, AssistantStatus, TicketDraft } from './types'
+import type { AskResponse, AssistantStatus, IncidentDraft, TicketDraft } from './types'
 
 export const assistantApi = {
   status() {
@@ -16,6 +16,16 @@ export const assistantApi = {
       title: draft.titulo,
       description: draft.descripcion ?? undefined,
       assetId: draft.activo_id ?? undefined,
+    })
+  },
+  // Crea el borrador de proponer_incidente solo al confirmar (mismo POST que la pantalla Incidentes).
+  createIncident(draft: IncidentDraft) {
+    return http.post<{ incidentId: number }>('/api/incidents', {
+      assetId: draft.activo_id,
+      incidentTypeId: draft.tipo_id,
+      incidentPriorityId: draft.prioridad_id,
+      title: draft.titulo,
+      description: draft.descripcion ?? undefined,
     })
   },
   end(conversationId: string) {

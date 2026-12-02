@@ -22,3 +22,16 @@ export interface DashboardSummary {
   windowDays: number
   generatedAt: string
 }
+
+// Serie mensual del panel (GET /api/dashboard/history); month = "YYYY-MM".
+export interface DashboardMonth {
+  month: string
+  assetsCreated: number
+  assetsDisposed: number
+  incidentsReported: number
+  ticketsCreated: number
+}
+
+export interface DashboardHistory {
+  months: DashboardMonth[]
+}

@@ -6,6 +6,7 @@ import UiLoading from '../../../shared/components/UiLoading.vue'
 import { formatDate } from '../../../shared/utils/format'
 import { disposalApi } from '../api'
 import type { CatalogItem, DisposalFilters, DisposalSummary, PagedResult } from '../types'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 const result = ref<PagedResult<DisposalSummary> | null>(null)
 const reasons = ref<CatalogItem[]>([])
@@ -100,7 +101,7 @@ watch(
           <tr v-for="d in result.items" :key="d.assetDisposalId" class="border-b border-border last:border-0">
             <td class="px-4 py-3 font-medium text-foreground">{{ d.folio }}</td>
             <td class="px-4 py-3">
-              <RouterLink :to="`/assets/${d.assetId}`" class="text-primary underline-offset-2 hover:underline">{{ d.assetInventoryCode }}</RouterLink>
+              <AssetTag :code="d.assetInventoryCode" :to="`/assets/${d.assetId}`" />
               <p class="text-xs text-muted-foreground">{{ d.assetTypeName }}</p>
             </td>
             <td class="px-4 py-3 text-secondary">{{ d.reasonName }}</td>

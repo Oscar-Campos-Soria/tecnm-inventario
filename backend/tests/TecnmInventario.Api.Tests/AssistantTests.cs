@@ -1,3 +1,4 @@
+using TecnmInventario.Api.Common.Domain;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using TecnmInventario.Api.Common.Ai;
@@ -293,6 +294,38 @@ public class AssistantTests
         Assert.Empty(db.Tickets);
         await Assert.ThrowsAsync<ToolArgumentException>(() => tool.ExecuteAsync(
             new ToolArgs(new JsonObject { ["categoria"] = "NO_EXISTE", ["titulo"] = "x" }), ctx, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Proponer_incidente_solo_arma_el_borrador_con_ids_y_no_escribe()
+    {
+        using var h = AssetFlowsHarness.CreateInMemory();
+        var asset = h.AddAsset(AssetStatusCodes.Disponible);
+        var catalog = new AiCatalog([], [], null,
+            IncidentTypes: [(4, "HARDWARE", "Hardware")],
+            IncidentPriorities: [(1, "BAJA", "Baja"), (2, "MEDIA", "Media"), (3, "ALTA", "Alta")]);
+        var ctx = new ToolContext(null!, h.Context, catalog, DateTime.UtcNow);
+        var tool = new ProposeIncidentTool();
+        var incidentsBefore = h.Context.Incidents.Count();
+
+        var result = await tool.ExecuteAsync(new ToolArgs(new JsonObject
+        {
+            ["equipo"] = asset.InventoryCode.ToLower(), ["tipo"] = "hardware", ["titulo"] = new string('x', 250),
+        }), ctx, CancellationToken.None);
+
+        var draft = result.Data["borrador"]!;
+        Assert.Equal(asset.AssetId, (long)draft["activo_id"]!);
+        Assert.Equal(4, (long)draft["tipo_id"]!);
+        Assert.Equal(2, (long)draft["prioridad_id"]!); // MEDIA si no se indica
+        Assert.Equal(200, ((string)draft["titulo"]!).Length);
+        Assert.Contains("CON_FALLA", (string)result.Data["aviso"]!);
+        Assert.Equal(incidentsBefore, h.Context.Incidents.Count());
+        Assert.Equal("incidents.create", tool.Permission);
+
+        await Assert.ThrowsAsync<ToolArgumentException>(() => tool.ExecuteAsync(
+            new ToolArgs(new JsonObject { ["equipo"] = "NO-EXISTE", ["tipo"] = "HARDWARE", ["titulo"] = "x" }), ctx, CancellationToken.None));
+        await Assert.ThrowsAsync<ToolArgumentException>(() => tool.ExecuteAsync(
+            new ToolArgs(new JsonObject { ["equipo"] = asset.InventoryCode, ["tipo"] = "OTRO", ["titulo"] = "x" }), ctx, CancellationToken.None));
     }
 
     [Fact]

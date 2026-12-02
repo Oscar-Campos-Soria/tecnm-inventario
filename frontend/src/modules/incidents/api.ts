@@ -77,8 +77,8 @@ export const incidentsApi = {
     return http.get<IncidentCatalogs>('/api/catalogs')
   },
   // Técnicos asignables: el backend exige que el destino tenga
-  // incidents.resolve (solo ADMIN y TECNICO); el servidor filtra por rol.
+  // incidents.resolve; el servidor lista a quien lo tiene por rol o por delegación vigente.
   technicians(search?: string) {
-    return http.get<UserItem[]>(`/api/users${buildQuery({ search, roles: 'ADMIN,TECNICO' })}`)
+    return http.get<UserItem[]>(`/api/users${buildQuery({ search, permission: 'incidents.resolve' })}`)
   },
 }

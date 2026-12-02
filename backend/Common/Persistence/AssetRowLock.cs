@@ -21,6 +21,24 @@ public readonly record struct LockedAssetRow(
 /// </summary>
 public static class AssetRowLock
 {
+    /// <summary>
+    /// Toma el lock del activo sin leer la fila, para handlers que no cambian el activo pero
+    /// dependen de su estado (no DADO_DE_BAJA) o serializan filas hijas por activo. Llamarlo
+    /// ANTES de comprobar el estado: así una baja concurrente no se cuela entre ambos pasos.
+    /// </summary>
+    public static async Task LockForCheckAsync(
+        TecnmInventarioDbContext context, long assetId, CancellationToken cancellationToken)
+    {
+        // InMemory (tests rápidos) no tiene bloqueos de fila; el caso real se prueba con Testcontainers.
+        if (!context.Database.IsRelational())
+        {
+            return;
+        }
+
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM inventario.assets WHERE asset_id = {assetId} FOR UPDATE", cancellationToken);
+    }
+
     public static async Task<LockedAssetRow> LockAsync(
         TecnmInventarioDbContext context, long assetId, CancellationToken cancellationToken)
     {

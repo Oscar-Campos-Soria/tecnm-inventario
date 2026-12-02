@@ -9,6 +9,8 @@ using TecnmInventario.Api.Features.Components.DeleteComponent;
 using TecnmInventario.Api.Features.Components.GetAssetComponents;
 using TecnmInventario.Api.Features.Components.RemoveComponent;
 using TecnmInventario.Api.Features.Components.ReplaceComponent;
+using TecnmInventario.Api.Features.Components.UpdateComponent;
+using TecnmInventario.Api.Features.Assets.GetAssets;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -122,5 +124,56 @@ public class ComponentsTests : IDisposable
         Assert.True((await validator.ValidateAsync(new AddComponentCommand(1, 1, null, "SN-1", null))).IsValid);
         Assert.False((await validator.ValidateAsync(new AddComponentCommand(1, 1, "RAM", null, DateTime.UtcNow.AddDays(5)))).IsValid);
         Assert.False((await validator.ValidateAsync(new AddComponentCommand(1, 99, "RAM", null, null))).IsValid);
+    }
+
+    private Task<ComponentWriteResponse> Update(long assetId, long id, int version, string? description, string? serial, DateTime installedAt)
+        => new UpdateComponentHandler(_h.Context, _user, _audit)
+            .Handle(new UpdateComponentCommand(assetId, id, version, description, serial, installedAt), default).AsTask();
+
+    [Fact]
+    public async Task Editar_corrige_datos_audita_y_sin_cambios_no_escribe()
+    {
+        var asset = _h.AddAsset(AssetStatusCodes.Disponible);
+        var at = DateTime.UtcNow.AddDays(-10);
+        var added = await Add(asset.AssetId, "8 GB", at);
+        var audits = _audit.Entries.Count;
+
+        var same = await Update(asset.AssetId, added.AssetComponentId, added.Version, "8 GB", null, at);
+        Assert.Equal(added.Version, same.Version);
+        Assert.Equal(audits, _audit.Entries.Count);
+
+        await Update(asset.AssetId, added.AssetComponentId, added.Version, "8 GB DDR4 Kingston", "KVR-123", at);
+        var current = Assert.Single(await List(asset.AssetId, removed: false));
+        Assert.Equal(("8 GB DDR4 Kingston", "KVR-123"), (current.Description, current.SerialNumber));
+        Assert.Equal(audits + 1, _audit.Entries.Count);
+    }
+
+    [Fact]
+    public async Task Editar_un_retirado_o_en_activo_dado_de_baja_se_rechaza()
+    {
+        var asset = _h.AddAsset(AssetStatusCodes.Disponible);
+        var added = await Add(asset.AssetId, "SSD", DateTime.UtcNow.AddDays(-5));
+        var removed = await Remove(asset.AssetId, added.AssetComponentId, added.Version);
+        await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
+            Update(asset.AssetId, added.AssetComponentId, removed.Version, "SSD 1TB", null, DateTime.UtcNow.AddDays(-5)));
+
+        var disposed = _h.AddAsset(AssetStatusCodes.DadoDeBaja);
+        await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
+            Update(disposed.AssetId, 999, 1, "x", null, DateTime.UtcNow));
+    }
+
+    [Fact]
+    public async Task Buscar_activos_encuentra_el_equipo_por_serie_de_componente_instalado()
+    {
+        var withRam = _h.AddAsset(AssetStatusCodes.Disponible);
+        var other = _h.AddAsset(AssetStatusCodes.Disponible);
+        var ram = await Add(withRam.AssetId, "RAM", DateTime.UtcNow.AddDays(-3));
+        await Update(withRam.AssetId, ram.AssetComponentId, ram.Version, "RAM", "ZZ-SERIE-77", DateTime.UtcNow.AddDays(-3));
+
+        var found = await new GetAssetsHandler(_h.Context).Handle(new GetAssetsQuery(1, 20, Search: "zz-serie-77"), default);
+
+        var item = Assert.Single(found.Items);
+        Assert.Equal(withRam.AssetId, item.AssetId);
+        Assert.NotEqual(other.AssetId, item.AssetId);
     }
 }

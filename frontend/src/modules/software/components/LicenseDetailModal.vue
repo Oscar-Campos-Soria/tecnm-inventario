@@ -6,11 +6,12 @@ import UiModal from '../../../shared/components/UiModal.vue'
 import { formatDate, formatDateTime } from '../../../shared/utils/format'
 import { softwareApi } from '../api'
 import { expiry, usage } from '../status'
-import type { AssetOption, LicenseAssignment, LicenseDetail } from '../types'
+import type { AssetOption, LicenseAssignment, LicenseDetail, UserOption } from '../types'
 import UsageBar from './UsageBar.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
-// Detalle de una licencia: en qué equipos está, asignarla a otro y liberarla.
+// Detalle de una licencia: en qué equipos o personas está, asignarla y liberarla.
 const props = defineProps<{ licenseId: number | null }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 
@@ -22,6 +23,9 @@ const busy = ref(false)
 const showHistory = ref(false)
 const assetSearch = ref('')
 const assetResults = ref<AssetOption[]>([])
+// Licencias por máquina o por cuenta (p. ej. Office 365): a quién se asigna.
+const target = ref<'asset' | 'user'>('asset')
+const userResults = ref<UserOption[]>([])
 const searchId = useId()
 
 const active = computed(() => assignments.value.filter((a) => a.endedAt === null))
@@ -30,7 +34,7 @@ const blockedReason = computed(() => {
   const l = license.value
   if (!l) return ''
   if (l.isExpired) return 'La licencia ya venció; renuévala (edita la fecha de vencimiento) para asignarla.'
-  if (usage(l).full) return 'Ya no quedan lugares. Libera un equipo o aumenta la cantidad permitida.'
+  if (usage(l).full) return 'Ya no quedan lugares. Libera una asignación o aumenta la cantidad permitida.'
   return ''
 })
 
@@ -54,6 +58,7 @@ watch(
     notice.value = ''
     showHistory.value = false
     assetSearch.value = ''
+    target.value = 'asset'
     if (id !== null) load(id)
   },
 )
@@ -62,11 +67,43 @@ let timer: ReturnType<typeof setTimeout> | undefined
 watch(assetSearch, (v) => {
   clearTimeout(timer)
   const term = v.trim()
-  if (term.length < 2) return void (assetResults.value = [])
+  if (term.length < 2) {
+    assetResults.value = []
+    userResults.value = []
+    return
+  }
   timer = setTimeout(() => {
-    softwareApi.searchAssets(term).then((r) => (assetResults.value = r)).catch(() => (assetResults.value = []))
+    if (target.value === 'asset')
+      softwareApi.searchAssets(term).then((r) => (assetResults.value = r)).catch(() => (assetResults.value = []))
+    else softwareApi.searchUsers(term).then((r) => (userResults.value = r)).catch(() => (userResults.value = []))
   }, 250)
 })
+watch(target, () => {
+  assetSearch.value = ''
+  assetResults.value = []
+  userResults.value = []
+})
+
+const holder = (a: LicenseAssignment) => a.inventoryCode ?? a.userFullName ?? 'Sin dato'
+const fullName = (u: UserOption) => `${u.firstName} ${u.lastName}`
+
+async function assignUser(user: UserOption) {
+  if (!license.value) return
+  assetSearch.value = ''
+  userResults.value = []
+  busy.value = true
+  error.value = ''
+  try {
+    await softwareApi.assign(license.value.licenseId, { userId: user.userId })
+    notice.value = `Licencia asignada a ${fullName(user)}.`
+    await load(license.value.licenseId)
+    emit('changed')
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : 'No se pudo asignar la licencia.'
+  } finally {
+    busy.value = false
+  }
+}
 onBeforeUnmount(() => clearTimeout(timer))
 
 async function assign(asset: AssetOption) {
@@ -76,7 +113,7 @@ async function assign(asset: AssetOption) {
   busy.value = true
   error.value = ''
   try {
-    await softwareApi.assign(license.value.licenseId, asset.assetId)
+    await softwareApi.assign(license.value.licenseId, { assetId: asset.assetId })
     notice.value = `Licencia asignada a ${asset.inventoryCode}.`
     await load(license.value.licenseId)
     emit('changed')
@@ -88,12 +125,12 @@ async function assign(asset: AssetOption) {
 }
 
 async function release(a: LicenseAssignment) {
-  if (!license.value || !window.confirm(`¿Liberar la licencia de ${a.inventoryCode}?`)) return
+  if (!license.value || !await confirmDialog(`¿Liberar la licencia de ${holder(a)}?`)) return
   busy.value = true
   error.value = ''
   try {
     await softwareApi.release(a)
-    notice.value = `${a.inventoryCode} ya no ocupa esta licencia.`
+    notice.value = `${holder(a)} ya no ocupa esta licencia.`
   } catch (err) {
     error.value =
       err instanceof ApiError && err.status === 409
@@ -128,7 +165,11 @@ async function release(a: LicenseAssignment) {
       <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-destructive">{{ error }}</p>
 
       <div>
-        <label :for="searchId" class="mb-1 block font-medium text-foreground">Asignar a un equipo</label>
+        <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1" role="radiogroup" aria-label="Asignar a">
+          <label class="flex min-h-[44px] cursor-pointer items-center gap-2"><input v-model="target" type="radio" value="asset" /> Un equipo</label>
+          <label class="flex min-h-[44px] cursor-pointer items-center gap-2"><input v-model="target" type="radio" value="user" /> Una persona (licencia por cuenta)</label>
+        </div>
+        <label :for="searchId" class="mb-1 block font-medium text-foreground">{{ target === 'asset' ? 'Buscar equipo' : 'Buscar persona' }}</label>
         <p v-if="blockedReason" class="rounded-md bg-muted px-3 py-2 text-secondary">{{ blockedReason }}</p>
         <div v-else class="relative">
           <input
@@ -137,10 +178,24 @@ async function release(a: LicenseAssignment) {
             type="search"
             autocomplete="off"
             :disabled="busy"
-            placeholder="Buscar por código, serie o hostname"
+            :placeholder="target === 'asset' ? 'Buscar por código, serie o hostname' : 'Buscar por nombre o usuario'"
             class="min-h-[44px] w-full rounded-md border border-border bg-background px-3 text-foreground"
           />
-          <ul v-if="assetResults.length" class="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md border border-border bg-card shadow">
+          <ul v-if="target === 'user' && userResults.length" class="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md border border-border bg-card shadow">
+            <li v-for="u in userResults" :key="u.userId">
+              <button
+                type="button"
+                class="w-full cursor-pointer px-3 py-2 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="active.some((x) => x.userId === u.userId)"
+                @click="assignUser(u)"
+              >
+                <span class="font-medium text-foreground">{{ fullName(u) }}</span>
+                <span class="text-muted-foreground"> {{ u.username }}</span>
+                <span v-if="active.some((x) => x.userId === u.userId)" class="text-muted-foreground">, ya tiene esta licencia</span>
+              </button>
+            </li>
+          </ul>
+          <ul v-if="target === 'asset' && assetResults.length" class="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md border border-border bg-card shadow">
             <li v-for="a in assetResults" :key="a.assetId">
               <button
                 type="button"
@@ -158,14 +213,16 @@ async function release(a: LicenseAssignment) {
       </div>
 
       <div>
-        <h3 class="mb-2 font-display font-semibold text-foreground">Equipos con la licencia ({{ active.length }})</h3>
-        <p v-if="active.length === 0" class="text-muted-foreground">Ningún equipo la usa todavía.</p>
+        <h3 class="mb-2 font-display font-semibold text-foreground">Quién usa la licencia ({{ active.length }})</h3>
+        <p v-if="active.length === 0" class="text-muted-foreground">Nadie la usa todavía.</p>
         <ul v-else class="divide-y divide-border rounded-md border border-border">
           <li v-for="a in active" :key="a.licenseAssignmentId" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
             <div>
-              <RouterLink :to="`/assets/${a.assetId}`" class="font-medium text-accent hover:underline">{{ a.inventoryCode }}</RouterLink>
+              <RouterLink v-if="a.assetId !== null" :to="`/assets/${a.assetId}`" class="font-medium text-accent hover:underline">{{ a.inventoryCode }}</RouterLink>
+              <span v-else class="font-medium text-foreground">{{ a.userFullName }}</span>
               <p class="text-xs text-muted-foreground">
-                {{ [a.hostname, a.locationName].filter(Boolean).join(', ') || 'Sin hostname ni ubicación' }}. Desde {{ formatDateTime(a.assignedAt) }}
+                <template v-if="a.assetId !== null">{{ [a.hostname, a.locationName].filter(Boolean).join(', ') || 'Sin hostname ni ubicación' }}</template>
+                <template v-else>Persona, usuario {{ a.username }}</template>. Desde {{ formatDateTime(a.assignedAt) }}
               </p>
             </div>
             <UiButton :disabled="busy" @click="release(a)">Liberar</UiButton>
@@ -175,11 +232,11 @@ async function release(a: LicenseAssignment) {
 
       <div v-if="ended.length">
         <UiButton :aria-expanded="showHistory" @click="showHistory = !showHistory">
-          {{ showHistory ? 'Ocultar equipos anteriores' : `Ver equipos anteriores (${ended.length})` }}
+          {{ showHistory ? 'Ocultar asignaciones anteriores' : `Ver asignaciones anteriores (${ended.length})` }}
         </UiButton>
         <ul v-if="showHistory" class="mt-2 divide-y divide-border rounded-md border border-border">
           <li v-for="a in ended" :key="a.licenseAssignmentId" class="px-3 py-2">
-            <span class="font-medium text-foreground">{{ a.inventoryCode }}</span>
+            <span class="font-medium text-foreground">{{ holder(a) }}</span>
             <span class="text-muted-foreground"> del {{ formatDateTime(a.assignedAt) }} al {{ formatDateTime(a.endedAt) }}</span>
           </li>
         </ul>

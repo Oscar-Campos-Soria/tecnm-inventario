@@ -51,6 +51,8 @@ export const MESSAGES = {
   startedAfter: 'El inicio no puede ser posterior a la fecha de realización.',
   nextAfterPerformed: 'La fecha del próximo mantenimiento debe ser posterior a la de realización.',
   recordDescriptionRequired: 'Describe qué se hizo en el mantenimiento.',
+  solutionRequired: 'Escribe la solución del incidente para resolverlo junto con el mantenimiento.',
+  solutionLength: `La solución no puede superar ${LIMITS.textLength} caracteres.`,
   costComma: 'Usa punto para los decimales y sin separador de miles (por ejemplo 1234.50).',
   versionConflict: 'Otra persona modificó este mantenimiento mientras lo veías. Recarga para ver los datos actuales antes de intentarlo de nuevo.',
 } as const
@@ -152,6 +154,8 @@ export interface CompleteForm {
   partsUsed: string
   cost: string
   nextDate: string
+  resolveIncident?: boolean
+  incidentSolution?: string
 }
 
 /** POST /{id}/complete. `today` = "YYYY-MM-DD" local; la próxima fecha debe ser posterior. */
@@ -161,6 +165,9 @@ export function validateComplete(expectedVersion: number, form: CompleteForm, to
   const cost = validateCost(form.cost)
   if (!cost.ok) return cost
   if (form.nextDate && form.nextDate <= today) return { ok: false, error: MESSAGES.nextFuture }
+  const solution = form.incidentSolution?.trim() ?? ''
+  if (form.resolveIncident && !solution) return { ok: false, error: MESSAGES.solutionRequired }
+  if (form.resolveIncident && solution.length > LIMITS.textLength) return { ok: false, error: MESSAGES.solutionLength }
   return {
     ok: true,
     value: {
@@ -169,6 +176,7 @@ export function validateComplete(expectedVersion: number, form: CompleteForm, to
       partsUsed: trimOrNull(form.partsUsed),
       cost: cost.value,
       nextMaintenanceAt: form.nextDate ? dateInputToIso(form.nextDate) : null,
+      ...(form.resolveIncident ? { resolveIncident: true as const, incidentSolution: solution } : {}),
     },
   }
 }
@@ -514,6 +522,13 @@ export function editFormFrom(detail: MaintenanceDetail, types: readonly CatalogO
  */
 export function completeFormFrom(detail: Pick<MaintenanceDetail, 'description' | 'partsUsed'>): CompleteForm {
   return { description: detail.description ?? '', partsUsed: detail.partsUsed ?? '', cost: '', nextDate: '' }
+}
+
+/** Solo un correctivo cuyo incidente sigue abierto ofrece resolverlo al completar. */
+export function canResolveIncident(detail: Pick<MaintenanceDetail, 'maintenanceTypeCode' | 'incident'>): boolean {
+  return detail.maintenanceTypeCode === 'CORRECTIVO'
+    && detail.incident !== null
+    && OPEN_INCIDENT_STATUSES.includes(detail.incident.status)
 }
 
 /** Aviso en Editar cuando el PUT va a borrar el técnico o la descripción (null explícito). */

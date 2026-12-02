@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { authApi } from '../../../shared/api/auth'
 import type { ExternalProvider } from '../../../shared/api/auth'
@@ -39,6 +39,9 @@ const usernameOrEmail = ref('')
 const password = ref('')
 const error = ref(EXTERNAL_ERRORS[String(route.query.error ?? '')] ?? '')
 const isSubmitting = ref(false)
+// 429: segundos que faltan para poder volver a intentar (Retry-After); el botón espera.
+const lockSeconds = ref(0)
+let lockTimer: ReturnType<typeof setInterval> | undefined
 const providers = ref<ExternalProvider[]>([])
 const centralLoginUrl = ref<string | null>(null)
 
@@ -51,6 +54,17 @@ onMounted(() => {
     })
     .catch(() => (providers.value = []))
 })
+
+onUnmounted(() => clearInterval(lockTimer))
+
+function lockFor(seconds: number) {
+  clearInterval(lockTimer)
+  lockSeconds.value = seconds
+  lockTimer = setInterval(() => {
+    lockSeconds.value -= 1
+    if (lockSeconds.value <= 0) clearInterval(lockTimer)
+  }, 1000)
+}
 
 async function handleSubmit() {
   error.value = ''
@@ -69,6 +83,7 @@ async function handleSubmit() {
       err instanceof ApiError
         ? err.message
         : 'No se pudo conectar con el servidor. Verifica que la API esté activa.'
+    if (err instanceof ApiError && err.retryAfterSeconds) lockFor(err.retryAfterSeconds)
   } finally {
     isSubmitting.value = false
   }
@@ -123,6 +138,7 @@ async function handleSubmit() {
         <input
           id="username"
           v-model="usernameOrEmail"
+          maxlength="254"
           type="text"
           autocomplete="username"
           autofocus
@@ -138,6 +154,7 @@ async function handleSubmit() {
         <input
           id="password"
           v-model="password"
+          maxlength="1024"
           type="password"
           autocomplete="current-password"
           class="min-h-[48px] w-full rounded-lg border border-border bg-card px-3.5 text-foreground placeholder:text-muted-foreground/70 focus:border-accent"
@@ -150,10 +167,10 @@ async function handleSubmit() {
 
       <button
         type="submit"
-        :disabled="isSubmitting"
+        :disabled="isSubmitting || lockSeconds > 0"
         class="min-h-[48px] w-full cursor-pointer rounded-lg bg-accent font-semibold text-on-accent transition-colors duration-150 hover:bg-accent-hover disabled:cursor-wait disabled:opacity-60"
       >
-        {{ isSubmitting ? 'Iniciando sesión…' : 'Iniciar sesión' }}
+        {{ isSubmitting ? 'Iniciando sesión…' : lockSeconds > 0 ? `Espera ${lockSeconds} s` : 'Iniciar sesión' }}
       </button>
     </form>
   </div>

@@ -33,7 +33,10 @@ public sealed class GetAssetsHandler : IQueryHandler<GetAssetsQuery, PagedResult
             assets = assets.Where(a =>
                 a.InventoryCode.ToLower().Contains(term)
                 || (a.SerialNumber != null && a.SerialNumber.ToLower().Contains(term))
-                || (a.Hostname != null && a.Hostname.ToLower().Contains(term)));
+                || (a.Hostname != null && a.Hostname.ToLower().Contains(term))
+                // Serie de un componente instalado (RAM, disco…): encuentra el equipo que lo lleva.
+                || a.AssetComponents.Any(c => c.RemovedAt == null && c.SerialNumber != null
+                                              && c.SerialNumber.ToLower().Contains(term)));
         }
 
         if (query.AssetTypeId.HasValue)

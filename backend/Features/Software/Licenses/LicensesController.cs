@@ -91,13 +91,14 @@ public class LicensesController : ControllerBase
         return Ok(await _mediator.Send(query, cancellationToken));
     }
 
-    public sealed record AssignLicenseBody(long AssetId);
+    // Equipo O persona (licencias por cuenta, p. ej. Office 365).
+    public sealed record AssignLicenseBody(long? AssetId, long? UserId);
 
     [HttpPost("{licenseId:long}/assignments")]
     public async Task<ActionResult<AssignLicenseResponse>> Assign(
         long licenseId, AssignLicenseBody body, CancellationToken cancellationToken)
     {
-        var result = await _mediator.Send(new AssignLicenseCommand(licenseId, body.AssetId), cancellationToken);
+        var result = await _mediator.Send(new AssignLicenseCommand(licenseId, body.AssetId, body.UserId), cancellationToken);
         return CreatedAtAction(nameof(GetAssignments), new { licenseId }, result);
     }
 

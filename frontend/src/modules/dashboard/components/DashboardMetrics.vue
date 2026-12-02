@@ -117,7 +117,7 @@ function widthOf(item: CountItem, list: CountItem[]) {
           v-for="s in states.filter((x) => x.count > 0)"
           :key="s.code"
           :class="[
-            'flex min-w-9 items-center justify-center font-display text-2xl font-bold tabular-nums transition-opacity duration-150 first:rounded-l-lg last:rounded-r-lg',
+            'flex min-w-9 items-center justify-center font-display text-2xl font-semibold tabular-nums transition-opacity duration-150 first:rounded-l-lg last:rounded-r-lg',
             s.fill,
             s.ink,
             highlighted && highlighted !== s.code ? 'opacity-35' : '',
@@ -145,7 +145,7 @@ function widthOf(item: CountItem, list: CountItem[]) {
             @focus="highlighted = s.code"
             @blur="highlighted = null"
           >
-            <span class="min-w-8 font-display text-2xl font-bold leading-none text-foreground tabular-nums">{{ s.count }}</span>
+            <span class="min-w-8 font-display text-2xl font-semibold leading-none text-foreground tabular-nums">{{ s.count }}</span>
             <span class="min-w-0">
               <span :class="['chip', s.chip]">{{ s.name }}</span>
               <span class="mt-1 block text-xs text-muted-foreground">{{ s.help }}</span>
@@ -168,7 +168,7 @@ function widthOf(item: CountItem, list: CountItem[]) {
               :to="a.to ?? undefined"
               :class="['flex min-h-[72px] items-center gap-4 px-2 py-3', a.to ? 'transition-colors duration-150 hover:bg-muted' : '']"
             >
-              <span class="w-10 text-right font-display text-3xl font-bold leading-none text-foreground tabular-nums">{{ a.count }}</span>
+              <span class="w-10 text-right font-display text-3xl font-semibold leading-none text-foreground tabular-nums">{{ a.count }}</span>
               <span class="min-w-0 flex-1">
                 <span class="block font-medium text-foreground">{{ a.label }}</span>
                 <span class="block text-sm text-muted-foreground">{{ a.detail }}</span>

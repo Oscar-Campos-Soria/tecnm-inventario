@@ -9,7 +9,7 @@ public partial class SoftwareLicenseAssignment
 
     public long LicenseId { get; set; }
 
-    public long AssetId { get; set; }
+    public long? AssetId { get; set; }
 
     public DateTime AssignedAt { get; set; }
 
@@ -23,7 +23,7 @@ public partial class SoftwareLicenseAssignment
 
     public int Version { get; set; }
 
-    public virtual Asset Asset { get; set; } = null!;
+    public virtual Asset? Asset { get; set; }
 
     public virtual AppUser? CreatedByNavigation { get; set; }
 

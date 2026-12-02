@@ -5,6 +5,7 @@ import UiButton from '../../../shared/components/UiButton.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import { locationsApi } from '../api'
 import type { LocationAssetItem, PagedResult } from '../types'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 // Activos en la ubicación y sus sub-ubicaciones (GET /api/assets?locationId=, assets.view).
 const props = defineProps<{ locationId: number }>()
@@ -40,7 +41,7 @@ watch(
     <p v-else-if="result.items.length === 0" class="text-sm text-muted-foreground">No hay activos registrados en esta ubicación.</p>
     <ul v-else class="divide-y divide-border">
       <li v-for="a in result.items" :key="a.assetId" class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm">
-        <RouterLink :to="`/assets/${a.assetId}`" class="font-medium text-primary underline-offset-2 hover:underline">{{ a.inventoryCode }}</RouterLink>
+        <AssetTag :code="a.inventoryCode" :to="`/assets/${a.assetId}`" />
         <span class="text-secondary">{{ a.assetTypeName }}</span>
         <span class="text-secondary">{{ a.statusName }}</span>
         <span class="text-muted-foreground">{{ a.locationName }}</span>

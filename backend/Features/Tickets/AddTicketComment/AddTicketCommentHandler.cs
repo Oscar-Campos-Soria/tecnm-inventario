@@ -48,8 +48,6 @@ public sealed class AddTicketCommentHandler : ICommandHandler<AddTicketCommentCo
             && !command.IsInternal
             && ticket.Status == TicketStatusCodes.EsperandoUsuario;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-
         var comment = new TicketComment
         {
             TicketId = ticket.TicketId,
@@ -88,8 +86,6 @@ public sealed class AddTicketCommentHandler : ICommandHandler<AddTicketCommentCo
                 newData: new { ticket.Status, Reason = "Respuesta del solicitante" },
                 cancellationToken);
         }
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new AddTicketCommentResponse(
             comment.TicketCommentId, ticket.TicketId, comment.IsInternal, comment.CreatedAt,

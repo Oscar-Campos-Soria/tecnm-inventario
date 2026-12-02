@@ -8,6 +8,7 @@ import { statusClass, statusLabel } from '../../tickets/labels'
 import { assetsApi } from '../api'
 import { assetStatusView } from '../status'
 import type { MyAsset } from '../types'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 // "Mis equipos": lo que el usuario tiene a su cargo (asignaciones vigentes). El servidor
 // devuelve solo lo suyo; desde aquí reporta fallas de su equipo sin ver el inventario completo.
@@ -58,8 +59,8 @@ function title(asset: MyAsset): string {
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0">
               <h2 :id="`asset-${asset.assetId}`" class="text-lg font-semibold text-foreground">{{ title(asset) }}</h2>
-              <p class="mt-0.5 text-sm text-muted-foreground">
-                {{ asset.inventoryCode }}<template v-if="asset.serialNumber">, serie {{ asset.serialNumber }}</template>
+              <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <AssetTag :code="asset.inventoryCode" /><template v-if="asset.serialNumber">Serie {{ asset.serialNumber }}</template>
               </p>
             </div>
             <span :class="['shrink-0 chip', assetStatusView(asset.statusCode).chip]">

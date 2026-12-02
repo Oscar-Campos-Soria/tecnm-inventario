@@ -8,6 +8,7 @@ import { useAuth } from '../../../shared/hooks/useAuth'
 import { formatDate, todayIso } from '../../../shared/utils/format'
 import { assetsApi } from '../api'
 import type { SupplierOption, WarrantyItem } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 // Garantías del activo (procurement.manage, solo ADMIN).
 const props = defineProps<{ assetId: number }>()
@@ -78,7 +79,7 @@ async function submit() {
 }
 
 async function remove(w: WarrantyItem) {
-  if (!window.confirm('¿Eliminar esta garantía?')) return
+  if (!await confirmDialog('¿Eliminar esta garantía?')) return
   try {
     await assetsApi.removeWarranty(w.warrantyId, w.version)
     load()

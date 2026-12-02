@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import NavIcon from '../../../shared/components/NavIcon.vue'
+import DashboardHistory from '../components/DashboardHistory.vue'
 import DashboardMetrics from '../components/DashboardMetrics.vue'
 import { useAuth } from '../../../shared/hooks/useAuth'
 
@@ -61,17 +62,17 @@ const SHORTCUTS: Shortcut[] = [
 ]
 
 const shortcuts = computed(() => SHORTCUTS.filter((s) => hasPermission(s.permission)))
-const greeting = computed(() => {
-  const hour = new Date().getHours()
-  return hour < 12 ? 'Buenos días' : hour < 19 ? 'Buenas tardes' : 'Buenas noches'
-})
+// El título nombra el contexto (qué y cuándo), no saluda: "Inventario, diciembre de 2026".
+const period = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric' }).format(new Date())
 </script>
 
 <template>
   <div class="space-y-8">
     <header>
-      <h1 class="font-display text-3xl font-bold text-foreground text-balance">{{ greeting }}, {{ session?.firstName ?? session?.username ?? 'usuario' }}</h1>
-      <p class="mt-1 text-sm text-muted-foreground">{{ session?.roleName }}</p>
+      <h1 class="font-display text-3xl font-medium text-foreground text-balance">Inventario, {{ period }}</h1>
+      <p class="mt-1 text-sm text-muted-foreground">
+        {{ session?.firstName ?? session?.username }}<template v-if="session?.roleName">, {{ session.roleName }}</template>
+      </p>
     </header>
 
     <component :is="hasPermission('dashboard.view') ? DashboardMetrics : 'div'">
@@ -96,5 +97,7 @@ const greeting = computed(() => {
         </ul>
       </nav>
     </component>
+
+    <DashboardHistory v-if="hasPermission('dashboard.view')" />
   </div>
 </template>

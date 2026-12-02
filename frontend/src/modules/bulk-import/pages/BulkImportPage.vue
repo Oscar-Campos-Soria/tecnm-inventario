@@ -4,6 +4,7 @@ import { ApiError } from '../../../shared/api/http'
 import UiButton from '../../../shared/components/UiButton.vue'
 import { formatBytes } from '../../../shared/utils/format'
 import { bulkImportApi, type PreviewResult } from '../api'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 const MAX_BYTES = 5 * 1024 * 1024
 const fileId = useId()
@@ -55,7 +56,7 @@ async function onFile(event: Event) {
 
 async function commit() {
   if (!file.value || !preview.value) return
-  if (!window.confirm(`¿Dar de alta ${preview.value.totalRows} activos? Quedan DISPONIBLES en las ubicaciones del archivo.`)) return
+  if (!await confirmDialog(`¿Dar de alta ${preview.value.totalRows} activos? Quedan DISPONIBLES en las ubicaciones del archivo.`)) return
   busy.value = 'commit'
   error.value = ''
   try {

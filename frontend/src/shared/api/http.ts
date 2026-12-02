@@ -5,10 +5,14 @@
  * - mismo origen: en desarrollo el proxy de Vite manda /api a :5112
  *   (vite.config.ts); por eso BASE_URL es '' por defecto
  * - header X-CSRF-Token (copia de la cookie tecnm_csrf) en métodos que escriben
- * - ante un 401 renueva la sesión una sola vez (POST /api/auth/refresh) y
- *   reintenta; si no se puede, avisa a useAuth y redirige al login
- * - errores: lee `detail` de ProblemDetails (.NET)
+ * - ante un 401 renueva la sesión una sola vez (POST /api/auth/refresh), compartida entre
+ *   peticiones y entre pestañas (navigator.locks), y reintenta UNA vez; si el reintento da 401,
+ *   avisa a useAuth y lleva al login una sola vez. Un 429, un error de red o del servidor al
+ *   renovar NO cierran la sesión: la petición falla con su mensaje.
+ * - errores: mensajes en español por estado (./problem.ts, docs/FRONTEND-PENDIENTES-SEGURIDAD.md)
  */
+
+import { NETWORK_ERROR, SESSION_EXPIRED, problemFrom } from './problem'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -17,7 +21,7 @@ const CSRF_HEADER = 'X-CSRF-Token'
 const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS']
 
 // Rutas que no deben disparar el refresh automático ante un 401
-// (son las que abren, renuevan o leen la sesión).
+// (son las que abren, renuevan o cierran la sesión).
 const NO_REFRESH_PATHS = ['/api/auth/login', '/api/auth/refresh', '/api/auth/logout']
 
 /** Perfil de la sesión (GET /api/auth/me); no incluye el token. */
@@ -51,23 +55,34 @@ function fileNameFrom(disposition: string | null): string {
 
 export class ApiError extends Error {
   public readonly status: number
-  // Errores de validación por campo. FluentValidation
-  // los devuelve en la extensión "errors" de
-  // ProblemDetails (el "detail" en ese caso es un
-  // texto genérico: "Se produjeron uno o más errores
-  // de validación.").
+  // Errores de validación por campo (extensión "errors" de los ProblemDetails del backend).
   public readonly errors?: Record<string, string[]>
+  // 429: segundos de Retry-After, para que la pantalla bloquee el botón ese tiempo.
+  public readonly retryAfterSeconds?: number
 
   constructor(
     message: string,
     status: number,
     errors?: Record<string, string[]>,
+    retryAfterSeconds?: number,
   ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.errors = errors
+    this.retryAfterSeconds = retryAfterSeconds
   }
+}
+
+async function toApiError(response: Response): Promise<ApiError> {
+  let body: unknown
+  try {
+    body = JSON.parse(await response.text())
+  } catch {
+    body = undefined
+  }
+  const problem = problemFrom(response.status, body, response.headers.get('retry-after'))
+  return new ApiError(problem.message, response.status, problem.errors, problem.retryAfterSeconds)
 }
 
 function readCookie(name: string): string | null {
@@ -76,15 +91,26 @@ function readCookie(name: string): string | null {
   return entry ? decodeURIComponent(entry.slice(prefix.length)) : null
 }
 
-// useAuth registra aquí cómo limpiar su estado cuando la sesión
-// se pierde (refresh fallido), sin que este módulo dependa de Vue.
+// useAuth registra aquí cómo limpiar su estado cuando la sesión se pierde y cómo recargar
+// el perfil tras renovarla (el token nuevo puede traer otro rol), sin depender de Vue.
 let onSessionLost: (() => void) | null = null
+let onSessionRefreshed: (() => void) | null = null
 
 export function setSessionLostHandler(handler: (() => void) | null): void {
   onSessionLost = handler
 }
 
+export function setSessionRefreshedHandler(handler: (() => void) | null): void {
+  onSessionRefreshed = handler
+}
+
+// Varias peticiones pueden fallar a la vez: se avisa y se navega una sola vez.
+// Se rearma con el siguiente login correcto.
+let sessionLostNotified = false
+
 function sessionLost(): void {
+  if (sessionLostNotified) return
+  sessionLostNotified = true
   onSessionLost?.()
   if (!window.location.pathname.startsWith('/login')) {
     // Conserva a dónde iba para volver ahí después de iniciar sesión.
@@ -93,21 +119,37 @@ function sessionLost(): void {
   }
 }
 
-// Una sola renovación en vuelo: varias peticiones que reciben 401 a la
-// vez esperan el mismo refresh en lugar de rotar el token N veces.
-let refreshInFlight: Promise<boolean> | null = null
+// ok: renovada. expired: 401 (definitivo o la gracia de otra pestaña: se reintenta igual).
+// failed: 429, red o servidor; la petición falla con ese error y la sesión sigue.
+type RefreshResult = { kind: 'ok' } | { kind: 'expired' } | { kind: 'failed'; error: ApiError }
 
-function refreshSession(): Promise<boolean> {
-  refreshInFlight ??= fetch(`${BASE_URL}/api/auth/refresh`, {
+function callRefresh(): Promise<RefreshResult> {
+  return fetch(`${BASE_URL}/api/auth/refresh`, {
     method: 'POST',
     credentials: 'include',
     headers: csrfHeaders('POST'),
   })
-    .then((response) => response.ok)
-    .catch(() => false)
-    .finally(() => {
-      refreshInFlight = null
+    .then(async (response): Promise<RefreshResult> => {
+      if (response.ok) return { kind: 'ok' }
+      if (response.status === 401) return { kind: 'expired' }
+      return { kind: 'failed', error: await toApiError(response) }
     })
+    .catch((): RefreshResult => ({ kind: 'failed', error: new ApiError(NETWORK_ERROR, 0) }))
+}
+
+// Entre pestañas: el lock serializa los refresh (no los fusiona). navigator.locks solo existe
+// en contextos seguros (HTTPS o localhost); sin él queda la promesa por pestaña.
+function refreshExclusively(): Promise<RefreshResult> {
+  return navigator.locks ? navigator.locks.request('tecnm-refresh', callRefresh) : callRefresh()
+}
+
+// Una sola renovación en vuelo por pestaña: varias peticiones con 401 esperan la misma.
+let refreshInFlight: Promise<RefreshResult> | null = null
+
+function refreshSession(): Promise<RefreshResult> {
+  refreshInFlight ??= refreshExclusively().finally(() => {
+    refreshInFlight = null
+  })
   return refreshInFlight
 }
 
@@ -117,7 +159,7 @@ function csrfHeaders(method: string): Record<string, string> {
   return token ? { [CSRF_HEADER]: token } : {}
 }
 
-// fetch con cookies + CSRF y un reintento tras renovar la sesión.
+// fetch con cookies + CSRF y, ante un 401, un refresh y UN reintento.
 async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const method = init.method ?? 'GET'
   const doFetch = () =>
@@ -125,78 +167,38 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
       ...init,
       credentials: 'include',
       headers: { ...csrfHeaders(method), ...init.headers },
+    }).catch(() => {
+      throw new ApiError(NETWORK_ERROR, 0)
     })
 
   const response = await doFetch()
+  if (path === '/api/auth/login' && response.ok) sessionLostNotified = false
   if (response.status !== 401 || NO_REFRESH_PATHS.includes(path)) {
     return response
   }
 
-  // Aunque el refresh falle se reintenta una vez: otra pestaña pudo
-  // haber rotado el token y dejado ya cookies nuevas.
-  await refreshSession()
+  const refresh = await refreshSession()
+  if (refresh.kind === 'failed') throw refresh.error
+  if (refresh.kind === 'ok') onSessionRefreshed?.()
+  // Tras un 401 del refresh también se reintenta: otra pestaña pudo rotar ya las cookies.
   return doFetch()
 }
 
-interface ProblemDetails {
-  detail?: string
-  title?: string
-  errors?: Record<string, string[]>
-}
-
-// El primer mensaje de validación es el más útil
-// para mostrar en pantalla; sin esto, el usuario
-// vería el texto genérico de FluentValidation.
-function firstValidationError(
-  errors?: Record<string, string[]>,
-): string | undefined {
-  if (!errors) return undefined
-  for (const messages of Object.values(errors)) {
-    if (messages.length > 0) {
-      return messages[0]
-    }
-  }
-  return undefined
-}
-
-async function extractProblem(
-  response: Response,
-): Promise<{
-  message: string
-  errors?: Record<string, string[]>
-}> {
-  try {
-    const problem = (await response.json()) as ProblemDetails
-    return {
-      message:
-        firstValidationError(problem.errors) ??
-        problem.detail ??
-        problem.title ??
-        `Error ${response.status}`,
-      errors: problem.errors,
-    }
-  } catch {
-    return { message: `Error ${response.status}` }
-  }
-}
-
-// En las rutas de sesión un 401 es un error normal (credenciales
-// inválidas, refresh vencido) que la pantalla muestra; no se redirige.
-async function handleResponse<T>(response: Response, path = ''): Promise<T> {
+// En las rutas de sesión un 401 es un error normal (credenciales inválidas, refresh vencido)
+// que la pantalla muestra; en el resto, tras el reintento, la sesión terminó.
+async function ensureOk(response: Response, path: string): Promise<void> {
   if (response.status === 401 && !NO_REFRESH_PATHS.includes(path)) {
     sessionLost()
-    throw new ApiError('Tu sesión expiró. Inicia sesión de nuevo.', response.status)
+    throw new ApiError(SESSION_EXPIRED, response.status)
   }
+  if (!response.ok) throw await toApiError(response)
+}
 
-  if (!response.ok) {
-    const problem = await extractProblem(response)
-    throw new ApiError(problem.message, response.status, problem.errors)
-  }
-
+async function handleResponse<T>(response: Response, path: string): Promise<T> {
+  await ensureOk(response, path)
   if (response.status === 204) {
     return undefined as T
   }
-
   return (await response.json()) as T
 }
 
@@ -236,26 +238,14 @@ export const http = {
   },
   // POST multipart (evidencias): el navegador fija Content-Type
   // con el boundary del FormData, así que no se envía desde aquí.
-  postForm<T>(path: string, formData: FormData): Promise<T> {
-    return send(path, { method: 'POST', body: formData }).then((response) =>
-      handleResponse<T>(response),
-    )
+  async postForm<T>(path: string, formData: FormData): Promise<T> {
+    return handleResponse<T>(await send(path, { method: 'POST', body: formData }), path)
   },
-  // Descarga binaria (evidencias): mismo manejo de 401/403 que el
-  // resto del cliente. El llamador revoca el blob URL tras usarlo.
+  // Descarga binaria (evidencias): misma lógica de 401 y errores que el resto.
+  // El llamador revoca el blob URL tras usarlo.
   async download(path: string): Promise<DownloadedFile> {
     const response = await send(path)
-
-    if (response.status === 401) {
-      sessionLost()
-      throw new ApiError('Tu sesión expiró. Inicia sesión de nuevo.', response.status)
-    }
-
-    if (!response.ok) {
-      const problem = await extractProblem(response)
-      throw new ApiError(problem.message, response.status, problem.errors)
-    }
-
+    await ensureOk(response, path)
     return {
       blob: await response.blob(),
       fileName: fileNameFrom(response.headers.get('content-disposition')),

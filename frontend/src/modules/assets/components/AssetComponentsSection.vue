@@ -8,6 +8,7 @@ import { useAuth } from '../../../shared/hooks/useAuth'
 import { formatDate, todayIso } from '../../../shared/utils/format'
 import { assetsApi } from '../api'
 import type { AssetComponentItem, CatalogItem } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 // Hardware interno del equipo (components.manage: ADMIN y TECNICO).
 const props = defineProps<{ assetId: number; disposed: boolean; componentTypes: CatalogItem[] }>()
@@ -20,8 +21,9 @@ const items = ref<AssetComponentItem[] | null>(null)
 const showHistory = ref(false)
 const listError = ref('')
 const open = ref(false)
-// null = agregar; un componente = reemplazar ese.
-const replacing = ref<AssetComponentItem | null>(null)
+// add = agregar; replace = cambiar la pieza (queda historial); edit = corregir lo capturado.
+const mode = ref<'add' | 'replace' | 'edit'>('add')
+const target = ref<AssetComponentItem | null>(null)
 const saving = ref(false)
 const error = ref('')
 const form = ref({ typeId: '', description: '', serial: '', date: '' })
@@ -40,9 +42,13 @@ watch(() => [props.assetId, canManage.value, showHistory.value], () => canManage
 const current = computed(() => items.value?.filter((c) => c.removedAt === null) ?? [])
 const removed = computed(() => items.value?.filter((c) => c.removedAt !== null) ?? [])
 
-function openForm(c: AssetComponentItem | null) {
-  replacing.value = c
-  form.value = { typeId: c ? String(c.componentTypeId) : '', description: '', serial: '', date: todayIso() }
+function openForm(c: AssetComponentItem | null, kind: 'add' | 'replace' | 'edit' = c ? 'replace' : 'add') {
+  mode.value = kind
+  target.value = c
+  form.value =
+    kind === 'edit' && c
+      ? { typeId: String(c.componentTypeId), description: c.description ?? '', serial: c.serialNumber ?? '', date: todayIso(new Date(c.installedAt)) }
+      : { typeId: c ? String(c.componentTypeId) : '', description: '', serial: '', date: todayIso() }
   error.value = ''
   open.value = true
 }
@@ -52,14 +58,16 @@ const toIso = (date: string) => (date ? new Date(`${date}T12:00:00`).toISOString
 
 async function submit() {
   const f = form.value
-  if (!replacing.value && !f.typeId) return void (error.value = 'Elige el tipo de componente.')
+  if (mode.value === 'add' && !f.typeId) return void (error.value = 'Elige el tipo de componente.')
   if (!f.description.trim() && !f.serial.trim()) return void (error.value = 'Describe el componente (marca, modelo, capacidad) o indica su número de serie.')
   if (f.date && f.date > todayIso()) return void (error.value = 'La fecha no puede estar en el futuro.')
+  if (mode.value === 'edit' && !f.date) return void (error.value = 'Indica la fecha de instalación.')
   const detail = { description: f.description.trim() || null, serialNumber: f.serial.trim() || null }
   saving.value = true
   error.value = ''
   try {
-    if (replacing.value) await assetsApi.replaceComponent(props.assetId, replacing.value, { ...detail, replacedAt: toIso(f.date) })
+    if (mode.value === 'edit' && target.value) await assetsApi.updateComponent(props.assetId, target.value, { ...detail, installedAt: toIso(f.date)! })
+    else if (mode.value === 'replace' && target.value) await assetsApi.replaceComponent(props.assetId, target.value, { ...detail, replacedAt: toIso(f.date) })
     else await assetsApi.addComponent(props.assetId, { ...detail, componentTypeId: Number(f.typeId), installedAt: toIso(f.date) })
     open.value = false
     load()
@@ -79,7 +87,7 @@ async function act(c: AssetComponentItem, kind: 'remove' | 'delete') {
     kind === 'remove'
       ? `¿Registrar que se retiró ${label(c)} sin reemplazo?`
       : `¿Eliminar ${label(c)}? Úsalo solo si se capturó por error; queda en la bitácora de auditoría.`
-  if (!window.confirm(question)) return
+  if (!await confirmDialog(question)) return
   try {
     if (kind === 'remove') await assetsApi.removeComponent(props.assetId, c)
     else await assetsApi.deleteComponent(props.assetId, c)
@@ -91,6 +99,10 @@ async function act(c: AssetComponentItem, kind: 'remove' | 'delete') {
   }
   load()
 }
+
+const modalTitle = computed(() =>
+  mode.value === 'add' || !target.value ? 'Agregar componente' : `${mode.value === 'edit' ? 'Editar' : 'Reemplazar'} ${label(target.value)}`)
+const submitLabel = computed(() => ({ add: 'Agregar componente', replace: 'Reemplazar componente', edit: 'Guardar cambios' })[mode.value])
 
 function label(c: AssetComponentItem) {
   return c.description ?? `${c.componentTypeName} ${c.serialNumber ?? ''}`.trim()
@@ -121,6 +133,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
             </p>
           </div>
           <div v-if="!disposed" class="flex flex-wrap gap-2">
+            <UiButton :aria-label="`Editar datos de ${label(c)}`" @click="openForm(c, 'edit')">Editar</UiButton>
             <UiButton @click="openForm(c)">Reemplazar</UiButton>
             <UiButton @click="act(c, 'remove')">Retirar</UiButton>
             <UiButton variant="danger" :aria-label="`Eliminar ${label(c)} (captura errónea)`" @click="act(c, 'delete')">Eliminar</UiButton>
@@ -144,12 +157,15 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
       </div>
     </template>
 
-    <UiModal :open="open" :title="replacing ? `Reemplazar ${label(replacing)}` : 'Agregar componente'" @close="open = false">
+    <UiModal :open="open" :title="modalTitle" @close="open = false">
       <form novalidate class="space-y-3" @submit.prevent="submit">
-        <p v-if="replacing" class="rounded-md bg-muted px-3 py-2 text-sm text-secondary">
-          El actual queda en el historial como retirado en la fecha del cambio; el nuevo es del mismo tipo ({{ replacing.componentTypeName }}).
+        <p v-if="mode === 'replace' && target" class="rounded-md bg-muted px-3 py-2 text-sm text-secondary">
+          El actual queda en el historial como retirado en la fecha del cambio; el nuevo es del mismo tipo ({{ target.componentTypeName }}).
         </p>
-        <div v-else>
+        <p v-else-if="mode === 'edit'" class="rounded-md bg-muted px-3 py-2 text-sm text-secondary">
+          Corrige lo que se capturó mal. Si se cambió la pieza física, usa Reemplazar para conservar el historial.
+        </p>
+        <div v-if="mode === 'add'">
           <label :for="ids.type" class="mb-1 block text-sm font-medium text-foreground">Tipo</label>
           <select :id="ids.type" v-model="form.typeId" :class="[field, 'cursor-pointer px-2.5']">
             <option value="" disabled>Elige el tipo</option>
@@ -166,14 +182,14 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
             <input :id="ids.serial" v-model="form.serial" type="text" maxlength="150" :class="field" />
           </div>
           <div>
-            <label :for="ids.date" class="mb-1 block text-sm font-medium text-foreground">{{ replacing ? 'Fecha del cambio' : 'Fecha de instalación' }}</label>
+            <label :for="ids.date" class="mb-1 block text-sm font-medium text-foreground">{{ mode === 'replace' ? 'Fecha del cambio' : 'Fecha de instalación' }}</label>
             <input :id="ids.date" v-model="form.date" type="date" :max="todayIso()" :class="field" />
           </div>
         </div>
         <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
         <div class="flex justify-end gap-2">
           <UiButton :disabled="saving" @click="open = false">Cancelar</UiButton>
-          <UiButton type="submit" variant="primary" :disabled="saving">{{ saving ? 'Guardando…' : replacing ? 'Reemplazar componente' : 'Agregar componente' }}</UiButton>
+          <UiButton type="submit" variant="primary" :disabled="saving">{{ saving ? 'Guardando…' : submitLabel }}</UiButton>
         </div>
       </form>
     </UiModal>

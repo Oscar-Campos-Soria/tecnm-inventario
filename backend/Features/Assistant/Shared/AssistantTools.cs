@@ -428,7 +428,55 @@ public sealed class ProposeTicketTool : IAssistantTool
         });
     }
 
-    private static string? Clip(string? text, int max) => text is null ? null : text.Length <= max ? text : text[..max];
+    internal static string? Clip(string? text, int max) => text is null ? null : text.Length <= max ? text : text[..max];
+}
+
+/// <summary>
+/// Etapa 4 (specs/assistant.spec.md): borrador de incidente. No escribe: la tarjeta del panel lo crea con
+/// POST /api/incidents al confirmar (mismo permiso, validación y auditoría que la pantalla Incidentes).
+/// </summary>
+public sealed class ProposeIncidentTool : IAssistantTool
+{
+    public string Name => "proponer_incidente";
+    public string Summary => "Preparar un borrador de incidente (falla de un equipo concreto) para que el usuario lo confirme.";
+    public string Source => "borrador; lo crea POST /api/incidents al confirmar";
+    public ToolKind Kind => ToolKind.Borrador;
+    public string? Permission => "incidents.create";
+    public string Description => "Prepara un borrador de incidente cuando el usuario reporta la falla de un equipo concreto (\"la impresora TEC-0123 no enciende\"). No crea nada: el usuario lo revisa y confirma en una tarjeta. Necesita el código de inventario; si no lo sabes, búscalo antes con buscar_activos y, si hay varios candidatos, pregunta cuál. Para consultar incidentes existentes usa buscar_incidentes.";
+
+    public JsonObject Parameters(AiCatalog catalog) => Object(
+        ("equipo", Text("código de inventario del equipo con la falla")),
+        ("tipo", OneOf((catalog.IncidentTypes ?? []).Select(t => t.Code),
+            "tipo de falla: " + string.Join(", ", (catalog.IncidentTypes ?? []).Select(t => $"{t.Code} = {t.Name}")))),
+        ("prioridad", OneOf((catalog.IncidentPriorities ?? []).Select(p => p.Code), "MEDIA si el usuario no indica urgencia")),
+        ("titulo", Text("qué falla, en una frase corta")),
+        ("descripcion", Text("solo detalles que el usuario escribió; no inventes; vacío si no dio"))).Required("equipo", "tipo", "titulo");
+
+    public Task<ToolResult> ExecuteAsync(ToolArgs args, ToolContext ctx, CancellationToken ct)
+    {
+        var types = ctx.Catalog.IncidentTypes ?? [];
+        var priorities = ctx.Catalog.IncidentPriorities ?? [];
+        var typeCode = args.Enum("tipo", types.Select(t => t.Code)) ?? throw new ToolArgumentException("Falta el tipo de falla.");
+        var priorityCode = args.Enum("prioridad", priorities.Select(p => p.Code)) ?? IncidentPriorityCodes.Media;
+        var type = types.First(t => t.Code == typeCode);
+        var priority = priorities.FirstOrDefault(p => p.Code == priorityCode);
+        if (priority == default) throw new ToolArgumentException("La prioridad no existe.");
+        var title = ProposeTicketTool.Clip(args.Str("titulo"), 200) ?? throw new ToolArgumentException("Falta el título del incidente.");
+        var equipo = args.Str("equipo") ?? throw new ToolArgumentException("Falta el código de inventario del equipo.");
+        var assetId = ctx.AssetId(equipo);
+
+        return Task.FromResult(new ToolResult($"Borrador de incidente «{title}» en {equipo} (aún sin crear)", new JsonObject
+        {
+            ["borrador"] = new JsonObject
+            {
+                ["activo_id"] = assetId, ["equipo"] = equipo.Trim().ToUpperInvariant(),
+                ["tipo_id"] = type.Id, ["tipo"] = type.Name,
+                ["prioridad_id"] = priority.Id, ["prioridad"] = priority.Name,
+                ["titulo"] = title, ["descripcion"] = ProposeTicketTool.Clip(args.Str("descripcion"), 4000),
+            },
+            ["aviso"] = "Aún no existe: se crea solo si el usuario pulsa «Reportar incidente» en la tarjeta. Al crearlo, el equipo queda CON_FALLA.",
+        }));
+    }
 }
 
 public sealed class NewsTool : IAssistantTool

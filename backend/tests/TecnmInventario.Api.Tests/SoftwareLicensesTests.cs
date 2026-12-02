@@ -245,4 +245,30 @@ public class SoftwareLicensesTests : IDisposable
             .Handle(new CreateSoftwareCommand("Notepad++", "  ", null), default);
         Assert.False((await validator.ValidateAsync(new CreateSoftwareCommand("Notepad++", null, null))).IsValid);
     }
+
+    [Fact]
+    public async Task Assign_APersona_CuentaEnElCupo_SinDuplicados_YExigeUnSoloDestino()
+    {
+        var license = AddLicense(quantity: 2);
+        var asset = _h.AddAsset(AssetStatusCodes.Disponible);
+        var handler = new AssignLicenseHandler(_h.Context, _user, _audit);
+
+        var toUser = await handler.Handle(new AssignLicenseCommand(license.LicenseId, null, AssetFlowsHarness.TechnicianId), default);
+        Assert.Equal((null, AssetFlowsHarness.TechnicianId), (toUser.AssetId, toUser.UserId));
+        await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
+            handler.Handle(new AssignLicenseCommand(license.LicenseId, null, AssetFlowsHarness.TechnicianId), default).AsTask());
+
+        var toAsset = await Assign(license.LicenseId, asset.AssetId);
+        Assert.Equal(2, toAsset.InUse);
+        await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
+            handler.Handle(new AssignLicenseCommand(license.LicenseId, null, AssetFlowsHarness.UserId), default).AsTask());
+
+        await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
+            handler.Handle(new AssignLicenseCommand(AddLicense(null).LicenseId, null, 9999), default).AsTask());
+
+        var validator = new AssignLicenseValidator();
+        Assert.False(validator.Validate(new AssignLicenseCommand(1, 1, 2)).IsValid);
+        Assert.False(validator.Validate(new AssignLicenseCommand(1, null, null)).IsValid);
+        Assert.True(validator.Validate(new AssignLicenseCommand(1, null, 2)).IsValid);
+    }
 }

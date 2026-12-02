@@ -159,7 +159,7 @@ public sealed class Fase4d1UsuariosRolesReproTests : PostgresTestBase
         await db.ExecuteAsync($"UPDATE inventario.roles SET is_deleted = true WHERE role_id = {roleId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetUsersHandler(context);
+        var handler = new GetUsersHandler(context, new RolePermissionService(context, new MemoryCache(new MemoryCacheOptions())));
 
         // H1: Role queda exento del filtro global -> el usuario activo
         // (no borrado) sigue apareciendo aunque su rol esté borrado lógicamente.
@@ -455,7 +455,7 @@ public sealed class Fase4d1UsuariosRolesReproTests : PostgresTestBase
             $"UPDATE inventario.app_users SET is_deleted = true WHERE user_id = {userId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetUsersHandler(context);
+        var handler = new GetUsersHandler(context, new RolePermissionService(context, new MemoryCache(new MemoryCacheOptions())));
 
         var result = await handler.Handle(new GetUsersQuery(null), CancellationToken.None);
 

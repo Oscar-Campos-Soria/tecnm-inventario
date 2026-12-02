@@ -78,7 +78,6 @@ public sealed class AdjustInventoryRecordHandler : ICommandHandler<AdjustInvento
         record.IncidentId = command.Adjustment == InventoryAdjustmentCodes.Incidente ? command.IncidentId : null;
         record.UpdatedBy = userId;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
         await _context.Entry(record).ReloadAsync(cancellationToken);
 
@@ -89,8 +88,6 @@ public sealed class AdjustInventoryRecordHandler : ICommandHandler<AdjustInvento
             oldData: new { Status = status, Adjustment = (string?)null },
             newData: new { record.Adjustment, record.IncidentId, record.AssetId },
             cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new AdjustInventoryRecordResponse(record.InventoryRecordId, record.Adjustment!, record.Version);
     }

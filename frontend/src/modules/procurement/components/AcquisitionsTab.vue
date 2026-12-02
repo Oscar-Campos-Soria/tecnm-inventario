@@ -8,6 +8,7 @@ import UiLoading from '../../../shared/components/UiLoading.vue'
 import { formatDate, todayIso } from '../../../shared/utils/format'
 import { procurementApi } from '../api'
 import type { AcquisitionDetail, AcquisitionSummary, AssetOption, PagedResult, Supplier } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 const result = ref<PagedResult<AcquisitionSummary> | null>(null)
 const page = ref(1)
@@ -53,7 +54,7 @@ async function show(a: AcquisitionSummary) {
 }
 
 async function remove(a: AcquisitionSummary) {
-  if (!window.confirm(`¿Eliminar la compra ${a.purchaseOrder ?? a.invoiceNumber ?? `#${a.acquisitionId}`}?`)) return
+  if (!await confirmDialog(`¿Eliminar la compra ${a.purchaseOrder ?? a.invoiceNumber ?? `#${a.acquisitionId}`}?`)) return
   try {
     await procurementApi.deleteAcquisition(a)
     load()

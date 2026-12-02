@@ -6,6 +6,7 @@ using TecnmInventario.Api.Features.Components.DeleteComponent;
 using TecnmInventario.Api.Features.Components.GetAssetComponents;
 using TecnmInventario.Api.Features.Components.RemoveComponent;
 using TecnmInventario.Api.Features.Components.ReplaceComponent;
+using TecnmInventario.Api.Features.Components.UpdateComponent;
 
 namespace TecnmInventario.Api.Features.Components;
 
@@ -51,6 +52,18 @@ public class ComponentsController : ControllerBase
             cancellationToken);
         return CreatedAtAction(nameof(GetComponents), new { assetId }, result);
     }
+
+    public sealed record UpdateComponentBody(string? Description, string? SerialNumber, DateTime InstalledAt);
+
+    // Corrige datos capturados (descripción, serie, fecha); cambiar la pieza física es /replace.
+    [HttpPut("{assetComponentId:long}")]
+    public async Task<ActionResult<ComponentWriteResponse>> Update(
+        long assetId, long assetComponentId, [FromQuery] int expectedVersion,
+        UpdateComponentBody body, CancellationToken cancellationToken)
+        => Ok(await _mediator.Send(
+            new UpdateComponentCommand(
+                assetId, assetComponentId, expectedVersion, body.Description, body.SerialNumber, body.InstalledAt),
+            cancellationToken));
 
     public sealed record RemoveComponentBody(DateTime? RemovedAt);
 

@@ -1,4 +1,5 @@
 using Mediator;
+using TecnmInventario.Api.Common.Persistence;
 using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Domain;
@@ -27,7 +28,8 @@ public sealed class InstallSoftwareHandler : ICommandHandler<InstallSoftwareComm
     public async ValueTask<InstallSoftwareResponse> Handle(
         InstallSoftwareCommand command, CancellationToken cancellationToken)
     {
-        await InstallationRules.LockAssetAsync(_context, command.AssetId, cancellationToken);
+        // Lock del activo: ni dos filas vigentes del mismo programa (sin índice único) ni una baja concurrente.
+        await AssetRowLock.LockForCheckAsync(_context, command.AssetId, cancellationToken);
 
         var asset = await _context.Assets
             .Include(a => a.AssetStatus)

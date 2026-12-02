@@ -14,6 +14,7 @@ import { incidentsApi } from '../api'
 import StatusChip from '../components/StatusChip.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import type { IncidentDetail } from '../types'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 type LoadState = 'loading' | 'not-found' | 'error' | 'ready'
 
@@ -159,9 +160,7 @@ const assetNote = computed(() => {
     <section aria-labelledby="activo-afectado" class="rounded-lg border border-border bg-card p-5">
       <h2 id="activo-afectado" class="mb-3 font-display text-base font-semibold text-foreground">Activo afectado</h2>
       <div class="flex flex-wrap items-center gap-3">
-        <RouterLink :to="`/assets/${detail.assetId}`" class="font-medium text-primary underline-offset-2 hover:underline">
-          {{ detail.assetInventoryCode }}
-        </RouterLink>
+        <AssetTag :code="detail.assetInventoryCode" :to="`/assets/${detail.assetId}`" />
         <span :class="['chip', assetStatusClass(detail.assetStatusCode)]">
           {{ ASSET_STATUS_LABELS[detail.assetStatusCode] ?? detail.assetStatusCode }}
         </span>

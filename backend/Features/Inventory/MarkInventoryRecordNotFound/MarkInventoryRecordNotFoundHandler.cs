@@ -51,7 +51,6 @@ public sealed class MarkInventoryRecordNotFoundHandler
         record.CheckedBy = userId;
         record.UpdatedBy = userId;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
         await _context.Entry(record).ReloadAsync(cancellationToken);
 
@@ -62,8 +61,6 @@ public sealed class MarkInventoryRecordNotFoundHandler
             oldData: previous,
             newData: new { record.Found, Status = InventoryRecordStatusCodes.NoEncontrado },
             cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new MarkInventoryRecordNotFoundResponse(record.InventoryRecordId, InventoryRecordStatusCodes.NoEncontrado, record.Version);
     }

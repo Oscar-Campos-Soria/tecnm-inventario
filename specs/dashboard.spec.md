@@ -31,7 +31,7 @@ RESPONSABLE_AREA).
 
 - [x] Endpoint de métricas agregadas (prueba de integración con PostgreSQL real)
 - [x] Panel visual en frontend (`modules/dashboard/components/DashboardMetrics.vue`)
-- [ ] Gráficas históricas (altas/bajas por mes) — backlog
+- [x] Gráficas históricas: `GET /api/dashboard/history?months=12` (1 a 24; meses en hora de México; caché 60 s): altas, bajas, incidentes reportados y tickets recibidos por mes. Una gráfica principal espejo (altas arriba en el acento, bajas abajo en el gris de "Dado de baja", un solo eje), tabla corta de incidentes y tickets de los últimos 6 meses y tabla completa de 12 meses; tooltip con ratón o teclado.
 
 ## Implementación
 

@@ -10,6 +10,7 @@ import type {
   SoftwareInput,
   SoftwareItem,
   SupplierOption,
+  UserOption,
 } from './types'
 
 function query(params: Record<string, string | number | boolean | null | undefined>): string {
@@ -42,8 +43,10 @@ export const softwareApi = {
     http.get<PagedResult<LicenseAssignment>>(
       `/api/software/licenses/${licenseId}/assignments${query({ onlyActive, pageSize: 100 })}`,
     ),
-  assign: (licenseId: number, assetId: number) =>
-    http.post(`/api/software/licenses/${licenseId}/assignments`, { assetId }),
+  // A un equipo o a una persona (licencias por cuenta); el servidor exige exactamente uno.
+  assign: (licenseId: number, target: { assetId: number } | { userId: number }) =>
+    http.post(`/api/software/licenses/${licenseId}/assignments`, target),
+  searchUsers: (search: string) => http.get<UserOption[]>(`/api/users${query({ search })}`),
   release: (a: LicenseAssignment) =>
     http.post(`/api/software/licenses/assignments/${a.licenseAssignmentId}/end?expectedVersion=${a.version}`, {}),
 

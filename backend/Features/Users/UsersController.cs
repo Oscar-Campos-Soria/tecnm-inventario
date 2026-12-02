@@ -29,11 +29,12 @@ public class UsersController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<GetUsersResponse>>> GetUsers(
         [FromQuery] string? search,
         [FromQuery] string? roles,
+        [FromQuery] string? permission,
         CancellationToken cancellationToken)
     {
-        // roles=ADMIN,TECNICO (selector de técnicos; antes se filtraba en el cliente).
+        // permission=tickets.manage: selector de técnicos (rol o delegación vigente). roles=ADMIN,... sigue disponible.
         var roleCodes = roles?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var result = await _mediator.Send(new GetUsersQuery(search, roleCodes), cancellationToken);
+        var result = await _mediator.Send(new GetUsersQuery(search, roleCodes, permission), cancellationToken);
         return Ok(result);
     }
 

@@ -50,6 +50,7 @@ internal static class LicenseRules
     {
         a.LicenseId,
         a.AssetId,
+        a.UserId,
         a.AssignedAt,
         a.EndedAt,
         a.Version

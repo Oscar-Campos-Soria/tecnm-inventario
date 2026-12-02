@@ -185,6 +185,24 @@ describe('validateComplete', () => {
     assert.deepEqual(validateComplete(4, { ...empty, nextDate: '2026-11-01' }, today), { ok: false, error: MESSAGES.nextFuture })
   })
 
+  test('resolver el incidente exige solución y la envía recortada', () => {
+    assert.deepEqual(validateComplete(4, { ...empty, resolveIncident: true, incidentSolution: '  ' }, today), { ok: false, error: MESSAGES.solutionRequired })
+    assert.deepEqual(validateComplete(4, { ...empty, resolveIncident: true, incidentSolution: 'x'.repeat(4001) }, today), { ok: false, error: MESSAGES.solutionLength })
+    const result = validateComplete(4, { ...empty, resolveIncident: true, incidentSolution: ' Cambio de fuente ' }, today)
+    assert.equal(result.ok, true)
+    if (!result.ok) return
+    assert.equal(result.value.resolveIncident, true)
+    assert.equal(result.value.incidentSolution, 'Cambio de fuente')
+  })
+
+  test('sin la casilla no se envían los campos del incidente aunque haya texto', () => {
+    const result = validateComplete(4, { ...empty, resolveIncident: false, incidentSolution: 'algo' }, today)
+    assert.equal(result.ok, true)
+    if (!result.ok) return
+    assert.equal('resolveIncident' in result.value, false)
+    assert.equal('incidentSolution' in result.value, false)
+  })
+
   test('textos de más de 4000 caracteres se rechazan', () => {
     assert.deepEqual(validateComplete(4, { ...empty, description: 'x'.repeat(4001) }, today), { ok: false, error: MESSAGES.descriptionLength })
     assert.deepEqual(validateComplete(4, { ...empty, partsUsed: 'x'.repeat(4001) }, today), { ok: false, error: MESSAGES.partsLength })

@@ -6,6 +6,7 @@ import UiLoading from '../../../shared/components/UiLoading.vue'
 import { formatDate } from '../../../shared/utils/format'
 import { profileApi } from '../api'
 import type { ExternalLoginItem, Profile } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 const PROVIDER_NAMES: Record<string, string> = { microsoft: 'Microsoft (cuenta institucional)', google: 'Google' }
 
@@ -51,7 +52,7 @@ async function changePassword() {
 
 async function unlink(l: ExternalLoginItem) {
   const name = PROVIDER_NAMES[l.provider] ?? l.provider
-  if (!window.confirm(`¿Desvincular ${name}? Ya no podrás entrar con ese botón; tu contraseña sigue funcionando.`)) return
+  if (!await confirmDialog(`¿Desvincular ${name}? Ya no podrás entrar con ese botón; tu contraseña sigue funcionando.`)) return
   linkError.value = ''
   try {
     await profileApi.unlink(l.provider)

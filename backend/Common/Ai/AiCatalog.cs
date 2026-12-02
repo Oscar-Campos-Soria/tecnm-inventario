@@ -9,10 +9,12 @@ namespace TecnmInventario.Api.Common.Ai;
 /// <summary>
 /// Catálogos que el modelo y las reglas usan: tipos (código, nombre) y ubicaciones con su ruta
 /// ("Edificio B, Planta 1, Laboratorio de redes"). Lo comparten la carga masiva y el asistente.
-/// TicketCategories: para el borrador de ticket del asistente.
+/// TicketCategories: para el borrador de ticket del asistente; IncidentTypes e IncidentPriorities: para el de incidente.
 /// </summary>
 public sealed record AiCatalog(IReadOnlyList<(string Code, string Name)> Types, IReadOnlyList<(string Code, string Path)> Locations,
-    IReadOnlyList<(long Id, string Code, string Name)>? TicketCategories = null)
+    IReadOnlyList<(long Id, string Code, string Name)>? TicketCategories = null,
+    IReadOnlyList<(long Id, string Code, string Name)>? IncidentTypes = null,
+    IReadOnlyList<(long Id, string Code, string Name)>? IncidentPriorities = null)
 {
     public static async Task<AiCatalog> LoadAsync(TecnmInventarioDbContext context, CancellationToken ct)
     {
@@ -22,6 +24,10 @@ public sealed record AiCatalog(IReadOnlyList<(string Code, string Name)> Types, 
             .Select(l => new { l.LocationId, l.ParentLocationId, l.Code, l.Name }).ToListAsync(ct);
         var categories = await context.TicketCategories.AsNoTracking().Where(c => !c.IsDeleted).OrderBy(c => c.Code)
             .Select(c => new { c.TicketCategoryId, c.Code, c.Name }).ToListAsync(ct);
+        var incidentTypes = await context.IncidentTypes.AsNoTracking().Where(t => !t.IsDeleted).OrderBy(t => t.Code)
+            .Select(t => new { t.IncidentTypeId, t.Code, t.Name }).ToListAsync(ct);
+        var priorities = await context.IncidentPriorities.AsNoTracking().Where(p => !p.IsDeleted).OrderBy(p => p.IncidentPriorityId)
+            .Select(p => new { p.IncidentPriorityId, p.Code, p.Name }).ToListAsync(ct);
         var byId = locations.ToDictionary(l => l.LocationId);
         string PathOf(long id)
         {
@@ -33,7 +39,9 @@ public sealed record AiCatalog(IReadOnlyList<(string Code, string Name)> Types, 
         return new AiCatalog(
             types.Select(t => (t.Code, t.Name)).ToList(),
             locations.OrderBy(l => l.Code).Select(l => (l.Code, PathOf(l.LocationId))).ToList(),
-            categories.Select(c => (c.TicketCategoryId, c.Code, c.Name)).ToList());
+            categories.Select(c => (c.TicketCategoryId, c.Code, c.Name)).ToList(),
+            incidentTypes.Select(t => (t.IncidentTypeId, t.Code, t.Name)).ToList(),
+            priorities.Select(p => (p.IncidentPriorityId, p.Code, p.Name)).ToList());
     }
 
     /// <summary>Texto -> código de ubicación por palabras en común. Fuerte = 2+ palabras, una del nombre propio del lugar.</summary>

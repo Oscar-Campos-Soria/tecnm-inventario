@@ -8,6 +8,7 @@ import { downloadFile } from '../../../shared/utils/download'
 import { assetsApi } from '../api'
 import { assetStatusView } from '../status'
 import type { AssetFilters, AssetSummary, GetCatalogsResponse, LocationItem, PagedResult } from '../types'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 const result = ref<PagedResult<AssetSummary> | null>(null)
 const catalogs = ref<GetCatalogsResponse | null>(null)
@@ -152,7 +153,7 @@ async function printLabels() {
             id="asset-search"
             v-model="search"
             type="search"
-            placeholder="Código, serie o hostname"
+            placeholder="Código, serie, hostname o serie de componente"
             class="min-h-[44px] w-full rounded-md border border-border bg-background px-3 text-sm text-foreground"
           />
         </div>
@@ -212,9 +213,7 @@ async function printLabels() {
               <input type="checkbox" class="h-4 w-4 cursor-pointer accent-accent" :checked="selected.has(asset.assetId)" :aria-label="`Elegir ${asset.inventoryCode} para etiquetas`" @change="toggle(asset.assetId)" />
             </td>
             <td class="px-4 py-3">
-              <RouterLink :to="`/assets/${asset.assetId}`" class="font-medium text-primary underline-offset-2 hover:underline">
-                {{ asset.inventoryCode }}
-              </RouterLink>
+              <AssetTag :code="asset.inventoryCode" :to="`/assets/${asset.assetId}`" />
             </td>
             <td class="px-4 py-3 text-secondary">{{ asset.assetTypeName }}</td>
             <td class="px-4 py-3">

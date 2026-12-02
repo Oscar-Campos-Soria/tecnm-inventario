@@ -11,6 +11,7 @@ import UserFormModal from '../components/UserFormModal.vue'
 import { useRoute } from 'vue-router'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import type { ManagedUser, PagedResult, RoleOption, UserFilters, UserStatus } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 const { session } = useAuth()
 const passwordFieldId = useId()
@@ -80,7 +81,7 @@ function openEdit(u: ManagedUser) {
 
 async function changeStatus(u: ManagedUser, status: UserStatus) {
   const verb = status === 'activo' ? 'activar' : status === 'suspendido' ? 'suspender' : 'desactivar'
-  if (status !== 'activo' && !window.confirm(`¿${verb[0].toUpperCase() + verb.slice(1)} a ${u.username}? Se cerrarán sus sesiones abiertas.`)) return
+  if (status !== 'activo' && !await confirmDialog(`¿${verb[0].toUpperCase() + verb.slice(1)} a ${u.username}? Se cerrarán sus sesiones abiertas.`)) return
   busy.value = u.userId
   error.value = ''
   notice.value = ''

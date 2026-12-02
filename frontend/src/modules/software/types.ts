@@ -69,15 +69,26 @@ export interface LicenseInput {
   notes: string | null
 }
 
+// Asignación a un equipo (asset*) o a una persona (user*): exactamente uno de los dos.
 export interface LicenseAssignment {
   licenseAssignmentId: number
-  assetId: number
-  inventoryCode: string
+  assetId: number | null
+  inventoryCode: string | null
   hostname: string | null
   locationName: string | null
+  userId: number | null
+  userFullName: string | null
+  username: string | null
   assignedAt: string
   endedAt: string | null
   version: number
+}
+
+export interface UserOption {
+  userId: number
+  username: string
+  firstName: string
+  lastName: string
 }
 
 export interface AssetOption {

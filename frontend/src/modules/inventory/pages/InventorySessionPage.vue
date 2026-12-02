@@ -10,6 +10,8 @@ import CameraScanner from '../components/CameraScanner.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import { RECORD_CLASSES, RECORD_LABELS, SESSION_LABELS } from '../labels'
 import type { InventoryCatalogs, InventoryRecord, LocationOption, RecordStatus, SessionDetail } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 const route = useRoute()
 const { hasPermission } = useAuth()
@@ -113,7 +115,7 @@ async function close() {
   const msg = pending > 0
     ? `Quedan ${pending} equipo(s) sin revisar; contarán como no encontrados. ¿Cerrar el conteo?`
     : '¿Cerrar el conteo? Ya no se podrán escanear equipos.'
-  if (!window.confirm(msg)) return
+  if (!await confirmDialog(msg)) return
   pageError.value = ''
   try {
     await inventoryApi.close(session.value.inventorySessionId, session.value.version)
@@ -299,7 +301,7 @@ const FILTERS: (RecordStatus | 'TODOS')[] = ['TODOS', 'PENDIENTE', 'ENCONTRADO',
       <li v-if="records.length === 0" class="px-4 py-6 text-center text-sm text-muted-foreground">Nada en esta vista.</li>
       <li v-for="r in records" :key="r.inventoryRecordId" class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm">
         <div class="min-w-0 flex-1">
-          <RouterLink :to="`/assets/${r.assetId}`" class="font-medium text-primary underline-offset-2 hover:underline">{{ r.inventoryCode }}</RouterLink>
+          <AssetTag :code="r.inventoryCode" :to="`/assets/${r.assetId}`" />
           <span class="ml-2 text-secondary">{{ r.assetTypeName }}</span>
           <p class="text-xs text-muted-foreground">
             <template v-if="r.expectedLocationName">Debía estar en {{ r.expectedLocationName }}</template>

@@ -132,7 +132,9 @@ public class MaintenanceController : ControllerBase
         string? Description,
         string? PartsUsed,
         decimal? Cost,
-        DateTime? NextMaintenanceAt);
+        DateTime? NextMaintenanceAt,
+        bool ResolveIncident = false,
+        string? IncidentSolution = null);
 
     [HttpPost("{maintenanceId:long}/complete")]
     [Authorize(Policy = MaintenancePermissions.Manage)]
@@ -143,7 +145,8 @@ public class MaintenanceController : ControllerBase
     {
         var result = await _mediator.Send(
             new CompleteMaintenanceCommand(
-                maintenanceId, body.ExpectedVersion, body.Description, body.PartsUsed, body.Cost, body.NextMaintenanceAt),
+                maintenanceId, body.ExpectedVersion, body.Description, body.PartsUsed, body.Cost, body.NextMaintenanceAt,
+                body.ResolveIncident, body.IncidentSolution),
             cancellationToken);
         return Ok(result);
     }

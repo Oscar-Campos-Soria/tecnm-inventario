@@ -28,6 +28,7 @@ psql "$DATABASE_URL" -f restrict-general-user.sql       # USUARIO_GENERAL sin as
 psql "$DATABASE_URL" -f deactivate-system-account.sql   # cuenta técnica "system" inactiva (no inicia sesión)
 psql "$DATABASE_URL" -f add-users-manage-permission.sql   # permiso users.manage (alta de usuarios)
 psql "$DATABASE_URL" -f add-app-users-lower-indexes.sql   # unicidad de username y email sin distinguir mayúsculas
+psql "$DATABASE_URL" -f add-license-user-assignments.sql   # licencias asignadas a un equipo O a una persona (user_id, CHECK)
 psql "$DATABASE_URL" -f add-maintenance-workflow.sql   # mantenimiento: estado, inicio, incidente, costo, cancelación, CHECK e índices
 psql "$DATABASE_URL" -f add-maintenance-permissions.sql   # permisos maintenance.view y maintenance.delete (y asignaciones de maintenance.manage)
 psql "$DATABASE_URL" -f seed-locations-demo.sql  # OPCIONAL, solo desarrollo: árbol de ejemplo (Edificio B)

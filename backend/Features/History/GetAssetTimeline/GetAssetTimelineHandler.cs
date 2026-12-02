@@ -23,7 +23,8 @@ public sealed class GetAssetTimelineHandler : IQueryHandler<GetAssetTimelineQuer
 
     public async ValueTask<IReadOnlyList<AuditLogItem>> Handle(GetAssetTimelineQuery query, CancellationToken cancellationToken)
     {
-        if (!await _context.Assets.AnyAsync(a => a.AssetId == query.AssetId, cancellationToken))
+        // Regla 20: el historial siempre se ve, también el de un activo borrado (creado por error).
+        if (!await _context.Assets.IgnoreQueryFilters(["SoftDelete"]).AnyAsync(a => a.AssetId == query.AssetId, cancellationToken))
             throw new KeyNotFoundException("El activo solicitado no existe.");
 
         var assetId = query.AssetId;

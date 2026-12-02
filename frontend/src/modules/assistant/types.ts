@@ -24,6 +24,18 @@ export interface TicketDraft {
   equipo: string | null
 }
 
+// Borrador de proponer_incidente (etapa 4); lo crea POST /api/incidents al confirmar.
+export interface IncidentDraft {
+  activo_id: number
+  equipo: string
+  tipo_id: number
+  tipo: string
+  prioridad_id: number
+  prioridad: string
+  titulo: string
+  descripcion: string | null
+}
+
 export interface AskResponse {
   conversationId: string
   answer: string

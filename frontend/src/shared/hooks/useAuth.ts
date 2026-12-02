@@ -1,6 +1,6 @@
 import { readonly, ref } from 'vue'
 import { authApi } from '../api/auth'
-import { setSessionLostHandler } from '../api/http'
+import { setSessionLostHandler, setSessionRefreshedHandler } from '../api/http'
 import type { AuthSession } from '../api/http'
 
 // Estado de sesión compartido por toda la app (un solo módulo = un solo
@@ -15,6 +15,18 @@ let loadPromise: Promise<void> | null = null
 
 setSessionLostHandler(() => {
   session.value = null
+})
+
+// El token renovado puede traer otro rol (la API lo revalida en cada petición):
+// se recarga el perfil para que menú y permisos coincidan. Si falla, se queda el anterior.
+setSessionRefreshedHandler(() => {
+  if (!session.value) return
+  authApi
+    .me()
+    .then((profile) => {
+      session.value = profile
+    })
+    .catch(() => {})
 })
 
 /** Carga la sesión una sola vez (el guard del router la espera). */

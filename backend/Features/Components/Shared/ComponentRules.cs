@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
+using TecnmInventario.Api.Common.Persistence;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
 
@@ -14,6 +15,9 @@ internal static class ComponentRules
     /// <summary>Activo existente y en servicio: a un activo dado de baja no se le cambia hardware.</summary>
     public static async Task EnsureAssetInServiceAsync(TecnmInventarioDbContext context, long assetId, CancellationToken ct)
     {
+        // Regla 19: lock del activo antes de comprobar su estado, para que una baja concurrente no se cuele.
+        await AssetRowLock.LockForCheckAsync(context, assetId, ct);
+
         var status = await context.Assets
             .Where(a => a.AssetId == assetId && !a.IsDeleted)
             .Select(a => a.AssetStatus.Code)

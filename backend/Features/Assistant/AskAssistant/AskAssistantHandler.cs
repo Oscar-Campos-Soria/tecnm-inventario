@@ -62,8 +62,8 @@ public sealed partial class AskAssistantHandler : ICommandHandler<AskAssistantCo
             }
 
             var (answer, steps) = await _orchestrator.AskAsync(conversation, role, question, cancellationToken);
-            // Un borrador de ticket no se repite (se crearía dos veces) ni se guarda una respuesta con errores.
-            if (key is not null && steps.All(s => s.Error is null && s.Tool != "proponer_ticket"))
+            // Un borrador (ticket o incidente) no se repite (se crearía dos veces) ni se guarda una respuesta con errores.
+            if (key is not null && steps.All(s => s.Error is null && s.Tool is not ("proponer_ticket" or "proponer_incidente")))
                 _cache.Set(key, new CachedAnswer(answer, steps, conversation.Turns[^1].Work.Select(w => (JsonObject)w.DeepClone()).ToList()), CacheFor);
             return new AskAssistantResponse(conversation.Id, answer, steps);
         }

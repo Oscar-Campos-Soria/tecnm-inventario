@@ -51,8 +51,6 @@ public sealed class UpdateTicketPriorityHandler : ICommandHandler<UpdateTicketPr
         ticket.IncidentPriorityId = newPriority.IncidentPriorityId;
         ticket.UpdatedBy = userId;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-
         await _context.SaveChangesAsync(cancellationToken);
         await _context.Entry(ticket).ReloadAsync(cancellationToken);
 
@@ -63,8 +61,6 @@ public sealed class UpdateTicketPriorityHandler : ICommandHandler<UpdateTicketPr
             oldData: new { Priority = previousCode },
             newData: new { Priority = newPriority.Code },
             cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new UpdateTicketPriorityResponse(ticket.TicketId, newPriority.Code, ticket.Version);
     }

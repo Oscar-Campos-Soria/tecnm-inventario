@@ -177,7 +177,6 @@ public sealed class SoftDeleteGuardianTests
             // (comentarios: Author.Username/FirstName/LastName), protegida con
             // IgnoreQueryFilters(["SoftDelete"]). TicketComment no tiene is_deleted.
             "TicketComment.AuthorId -> AppUser",
-            "SoftwareLicenseAssignment.AssetId -> Asset",
             "SoftwareLicenseAssignment.LicenseId -> SoftwareLicense",
             // UserExternalLogin.UserId -> AppUser: navegada por
             // ExternalLoginCallbackHandler.cs:76-82 (Include(l.User)), protegida

@@ -6,6 +6,7 @@ import UiModal from '../../../shared/components/UiModal.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import { softwareApi } from '../api'
 import type { CatalogItem, PagedResult, SoftwareItem } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 const result = ref<PagedResult<SoftwareItem> | null>(null)
 const page = ref(1)
@@ -70,7 +71,7 @@ async function submit() {
 }
 
 async function remove(s: SoftwareItem) {
-  if (!window.confirm(`¿Eliminar ${s.name}?`)) return
+  if (!await confirmDialog(`¿Eliminar ${s.name}?`)) return
   try {
     await softwareApi.deleteSoftware(s)
     load()

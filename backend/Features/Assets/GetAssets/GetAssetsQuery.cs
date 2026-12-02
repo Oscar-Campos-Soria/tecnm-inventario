@@ -6,7 +6,7 @@ namespace TecnmInventario.Api.Features.Assets.GetAssets;
 public sealed record GetAssetsQuery(
     int PageNumber,
     int PageSize,
-    // Texto libre: código de inventario, serie o hostname.
+    // Texto libre: código de inventario, serie, hostname o serie de un componente instalado.
     string? Search = null,
     string? StatusCode = null,
     long? AssetTypeId = null,

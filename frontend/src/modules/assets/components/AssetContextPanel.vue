@@ -8,6 +8,7 @@ import { locationsApi } from '../../locations/api'
 import { assetsApi } from '../api'
 import { assetStatusView } from '../status'
 import type { AssetAssignment, AssetDetail } from '../types'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 // Contexto del equipo en el detalle de un incidente o ticket: dónde está, quién lo tiene y qué le ha pasado.
 // Solo con assets.view (quien lo monta lo verifica); cada parte falla por separado sin tumbar el panel.
@@ -54,9 +55,7 @@ watch(
     <p v-else-if="!asset" class="text-sm text-muted-foreground">Cargando…</p>
     <template v-else>
       <div class="flex flex-wrap items-center gap-2">
-        <RouterLink :to="`/assets/${asset.assetId}`" class="font-medium text-primary underline-offset-2 hover:underline">
-          {{ asset.inventoryCode }}
-        </RouterLink>
+        <AssetTag :code="asset.inventoryCode" :to="`/assets/${asset.assetId}`" />
         <span :class="['chip', assetStatusView(asset.statusCode).chip]">{{ asset.statusCode.replace(/_/g, ' ').toLowerCase() }}</span>
       </div>
       <dl class="mt-3 space-y-2 text-sm">

@@ -55,8 +55,6 @@ public sealed class LinkTicketIncidentHandler : ICommandHandler<LinkTicketIncide
         ticket.AssetId ??= incident.AssetId;
         ticket.UpdatedBy = userId;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-
         await _context.SaveChangesAsync(cancellationToken);
         await _context.Entry(ticket).ReloadAsync(cancellationToken);
 
@@ -67,8 +65,6 @@ public sealed class LinkTicketIncidentHandler : ICommandHandler<LinkTicketIncide
             oldData: previous,
             newData: new { ticket.IncidentId, ticket.AssetId },
             cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new LinkTicketIncidentResponse(ticket.TicketId, incident.IncidentId, incident.AssetId, ticket.Version);
     }

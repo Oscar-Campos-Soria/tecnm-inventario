@@ -8,6 +8,7 @@ import { SCHEDULE_WINDOWS, daysUntil, dueLabel, scheduleSections } from '../logi
 import type { ScheduleRow, ScheduleWindow } from '../logic'
 import type { MaintenanceSchedule } from '../types'
 import MaintenanceStatusChip from './MaintenanceStatusChip.vue'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 // Calendario (GET /api/maintenance/schedule): solo lectura. La ventana vive en la URL.
 const props = defineProps<{ days: ScheduleWindow }>()
@@ -80,9 +81,7 @@ function dueClass(row: ScheduleRow): string {
         <p v-if="section.items.length === 0" class="text-sm text-muted-foreground">{{ section.emptyText }}</p>
         <ul v-else class="divide-y divide-border">
           <li v-for="row in section.items" :key="row.item.maintenanceRecordId" class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 text-sm">
-            <RouterLink :to="`/maintenance/${row.item.maintenanceRecordId}`" class="font-medium text-primary underline-offset-2 hover:underline">
-              {{ row.item.assetInventoryCode }}
-            </RouterLink>
+            <AssetTag :code="row.item.assetInventoryCode" :to="`/maintenance/${row.item.maintenanceRecordId}`" />
             <span v-if="row.item.assetHostname" class="text-xs text-muted-foreground">{{ row.item.assetHostname }}</span>
             <span v-if="row.item.assetIsDeleted" class="chip chip-danger">Activo eliminado</span>
             <span class="text-secondary">{{ row.item.maintenanceTypeName }}</span>

@@ -7,6 +7,7 @@ import { formatBytes, formatDate } from '../utils/format'
 import { useAuth } from '../hooks/useAuth'
 import UiModal from './UiModal.vue'
 import UiLoading from './UiLoading.vue'
+import { confirmDialog } from '../hooks/useConfirm'
 
 // Lista de adjuntos de un registro (evidencias de incidente, fotos de ticket).
 const props = withDefaults(
@@ -31,7 +32,7 @@ function canRemove(file: StoredDocument) {
 }
 
 async function handleDelete(file: StoredDocument) {
-  if (!window.confirm(`¿Eliminar ${file.fileName}? Ya no se podrá ver ni descargar.`)) return
+  if (!await confirmDialog(`¿Eliminar ${file.fileName}? Ya no se podrá ver ni descargar.`)) return
   error.value = ''
   deleting.value = file.documentId
   try {

@@ -2,9 +2,10 @@
 import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { ApiError } from '../../../shared/api/http'
 import { assistantApi } from '../api'
-import type { AssistantStatus, ChatMessage, TicketDraft } from '../types'
+import type { AssistantStatus, ChatMessage, IncidentDraft, TicketDraft } from '../types'
 import AnswerText from './AnswerText.vue'
 import StepEvidence from './StepEvidence.vue'
+import IncidentDraftCard from './IncidentDraftCard.vue'
 import TicketDraftCard from './TicketDraftCard.vue'
 
 // Botón flotante "Pregúntale" + panel de conversación. Solo aparece si el modelo responde
@@ -46,6 +47,12 @@ const suggestions = computed(() => {
 function draftOf(message: ChatMessage): TicketDraft | null {
   const step = message.steps.findLast((s) => s.tool === 'proponer_ticket' && !s.error && s.data?.borrador)
   return (step?.data?.borrador as TicketDraft | undefined) ?? null
+}
+
+// Igual para proponer_incidente (etapa 4).
+function incidentDraftOf(message: ChatMessage): IncidentDraft | null {
+  const step = message.steps.findLast((s) => s.tool === 'proponer_incidente' && !s.error && s.data?.borrador)
+  return (step?.data?.borrador as IncidentDraft | undefined) ?? null
 }
 
 async function scrollToEnd() {
@@ -174,6 +181,7 @@ function onKeydown(event: KeyboardEvent) {
               <AnswerText :text="message.text" />
             </div>
             <TicketDraftCard v-if="draftOf(message)" :draft="draftOf(message)!" />
+            <IncidentDraftCard v-if="incidentDraftOf(message)" :draft="incidentDraftOf(message)!" />
             <StepEvidence :steps="message.steps" />
           </div>
         </article>

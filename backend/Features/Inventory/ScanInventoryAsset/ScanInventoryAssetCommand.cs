@@ -1,5 +1,6 @@
 using FluentValidation;
 using Mediator;
+using TecnmInventario.Api.Common.Behaviors;
 using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Domain;
@@ -16,4 +17,4 @@ public sealed record ScanInventoryAssetCommand(
     long InventorySessionId,
     string InventoryCode,
     long? LocationFoundId,
-    string? Notes) : ICommand<ScanInventoryAssetResponse>;
+    string? Notes) : ICommand<ScanInventoryAssetResponse>, ITransactionalCommand;

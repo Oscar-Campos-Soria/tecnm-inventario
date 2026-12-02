@@ -9,6 +9,7 @@ import { incidentsApi } from '../api'
 import StatusChip from '../components/StatusChip.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import type { IncidentCatalogs, IncidentFilters, IncidentSummary, PagedResult, UserItem } from '../types'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 const { session } = useAuth()
 const viewGranted = computed(() => can(session.value, 'view'))
@@ -202,9 +203,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
               <p class="text-xs text-muted-foreground">{{ incident.typeName }}</p>
             </td>
             <td class="px-4 py-3">
-              <RouterLink :to="`/assets/${incident.assetId}`" class="text-primary underline-offset-2 hover:underline">
-                {{ incident.assetInventoryCode }}
-              </RouterLink>
+              <AssetTag :code="incident.assetInventoryCode" :to="`/assets/${incident.assetId}`" />
             </td>
             <td class="px-4 py-3 text-secondary">{{ incident.priorityName }}</td>
             <td class="px-4 py-3"><StatusChip :status-code="incident.statusCode" :status-name="incident.statusName" /></td>

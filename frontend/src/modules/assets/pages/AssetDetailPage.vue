@@ -8,6 +8,7 @@ import AssetComponentsSection from '../components/AssetComponentsSection.vue'
 import AssetDisposalSection from '../components/AssetDisposalSection.vue'
 import AssetDocumentsSection from '../components/AssetDocumentsSection.vue'
 import AssetMaintenanceSection from '../components/AssetMaintenanceSection.vue'
+import AssetOsSection from '../components/AssetOsSection.vue'
 import AssetSoftwareSection from '../components/AssetSoftwareSection.vue'
 import AssetTimelineSection from '../components/AssetTimelineSection.vue'
 import AssetWarrantySection from '../components/AssetWarrantySection.vue'
@@ -16,6 +17,7 @@ import { useAuth } from '../../../shared/hooks/useAuth'
 import { formatDate, formatDateTime } from '../../../shared/utils/format'
 import { assetsApi, catalogName } from '../api'
 import { assetStatusView } from '../status'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 import type {
   AssetAssignment,
   AssetDetail,
@@ -236,7 +238,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
     <header class="space-y-1">
       <RouterLink to="/assets" class="text-sm text-secondary underline-offset-2 hover:underline">Activos</RouterLink>
       <div class="flex flex-wrap items-center gap-3">
-        <h1 class="font-display text-2xl font-semibold text-foreground">{{ detail.inventoryCode }}</h1>
+        <h1><AssetTag :code="detail.inventoryCode" size="lg" /></h1>
         <span class="chip chip-plain">{{ assetTypeName }}</span>
         <span :class="['chip', statusView.chip]">{{ assetStatusName }}</span>
         <!-- Ticket de soporte con este equipo ya elegido (módulo tickets). -->
@@ -432,6 +434,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
 
     <AssetComponentsSection :asset-id="detail.assetId" :disposed="isDisposed" :component-types="catalogs?.componentTypes ?? []" />
 
+    <AssetOsSection :asset-id="detail.assetId" :disposed="isDisposed" />
     <AssetSoftwareSection :asset-id="detail.assetId" :disposed="isDisposed" />
 
     <AssetWarrantySection :asset-id="detail.assetId" />

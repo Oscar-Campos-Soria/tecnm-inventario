@@ -50,8 +50,8 @@ asignan **solo por máquina** (activo); el usuario se deduce por el resguardante
 - [x] Control de conteo de licencias (incluye concurrencia, probado con PostgreSQL real)
 - [x] Software instalado por equipo con historial de versiones
 - [x] Pantallas `/software` y sección en la ficha del activo
-- [ ] `asset_os_history` (cambios de sistema operativo) — backlog
-- [ ] Asignación por usuario (requiere `user_id` en `software_license_assignments`) — backlog
+- [x] Sistema operativo e historial: `GET/POST /api/assets/{assetId}/os` (`software.manage`, `includeHistory`). Registrar uno nuevo deja el anterior como historial; mismo SO vigente o fecha anterior → 400. Sección "Sistema operativo" en la ficha. El scaffold mapeaba la tabla uno a uno por el índice único parcial; se corrigió a muchos a uno en `TecnmInventarioDbContext.Custom.cs`.
+- [x] Asignación a una persona (licencias por cuenta): `scripts/add-license-user-assignments.sql` (`user_id`, `asset_id` opcional, CHECK `num_nonnulls(asset_id, user_id) = 1`). `POST /api/software/licenses/{id}/assignments` con `assetId` O `userId`; el cupo "en uso" cuenta ambas. En el detalle de la licencia: "Un equipo" / "Una persona".
 - [ ] Alertas de licencias por vencer en el Dashboard (el filtro `expiringInDays` ya existe)
 
 ## Implementación

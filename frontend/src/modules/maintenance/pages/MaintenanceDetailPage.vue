@@ -17,6 +17,7 @@ import MaintenanceStatusChip from '../components/MaintenanceStatusChip.vue'
 import StartModal from '../components/StartModal.vue'
 import { maintenanceActions, permissionsFrom } from '../logic'
 import type { MaintenanceDetail } from '../types'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 // Detalle de un mantenimiento (maintenance.view) con sus acciones según estado y
 // permisos (maintenanceActions). Cada acción envía la versión vista; tras ella se
@@ -141,11 +142,11 @@ const cost = computed(() => (detail.value?.cost == null ? null : money.format(de
         <RouterLink
           v-if="!detail.assetIsDeleted"
           :to="`/assets/${detail.assetId}`"
-          class="font-medium text-primary underline-offset-2 hover:underline"
+          class="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          {{ detail.assetInventoryCode }}
+          <AssetTag :code="detail.assetInventoryCode" />
         </RouterLink>
-        <span v-else class="font-medium text-foreground">{{ detail.assetInventoryCode }}</span>
+        <AssetTag v-else :code="detail.assetInventoryCode" />
         <span v-if="detail.assetHostname" class="text-sm text-muted-foreground">{{ detail.assetHostname }}</span>
         <span v-if="detail.assetIsDeleted" class="chip chip-danger">Activo eliminado</span>
       </div>

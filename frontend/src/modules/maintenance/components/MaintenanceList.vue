@@ -17,6 +17,7 @@ import {
 } from '../logic'
 import type { MaintenanceFilters, MaintenanceListItem, MaintenanceStatus, MaintenanceTechnician, PagedResult } from '../types'
 import MaintenanceStatusChip from './MaintenanceStatusChip.vue'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 // Lista paginada (GET /api/maintenance). Los filtros vienen de la URL (prop) y
 // cada cambio se emite para que la página haga router.push: así "atrás" y
@@ -218,7 +219,7 @@ const field = 'min-h-[44px] rounded-md border border-border bg-background px-2.5
             <td class="whitespace-nowrap px-4 py-3 text-secondary">{{ formatDate(referenceDate(item)) }}</td>
             <td class="px-4 py-3"><MaintenanceStatusChip :status="item.status" /></td>
             <td class="px-4 py-3">
-              <span class="font-medium text-foreground">{{ item.assetInventoryCode }}</span>
+              <AssetTag :code="item.assetInventoryCode" />
               <span v-if="item.assetHostname" class="block text-xs text-muted-foreground">{{ item.assetHostname }}</span>
               <span v-if="item.assetIsDeleted" class="chip chip-danger mt-1">Activo eliminado</span>
             </td>

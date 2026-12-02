@@ -92,6 +92,26 @@ public partial class TecnmInventarioDbContext
         // del archivo generado (TecnmInventarioDbContext.cs).
         ConfigureSoftDeleteFilters(modelBuilder);
 
+        // asset_os_history es historial (varias filas por activo). El scaffold la mapeó uno a uno por el
+        // índice único parcial ux_current_asset_os_v2 (solo el vigente); con uno a uno, EF cortaría el
+        // anterior al agregar otro. Se quita la navegación inversa y queda muchos a uno.
+        modelBuilder.Entity<Asset>().Ignore(a => a.AssetOsHistory);
+        modelBuilder.Entity<AssetOsHistory>()
+            .HasOne(d => d.Asset).WithMany()
+            .HasForeignKey(d => d.AssetId)
+            .OnDelete(DeleteBehavior.ClientSetNull)
+            .HasConstraintName("asset_os_history_asset_id_fkey");
+
+        // Licencia asignada a una persona (scripts/add-license-user-assignments.sql).
+        modelBuilder.Entity<SoftwareLicenseAssignment>(entity =>
+        {
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.HasOne(e => e.User).WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("software_license_assignments_user_id_fkey");
+        });
+
         // Columnas agregadas por scripts/add-inventory-counts.sql (fuera del scaffold).
         modelBuilder.Entity<InventorySession>(entity =>
         {

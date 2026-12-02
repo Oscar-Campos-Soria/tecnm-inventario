@@ -1,5 +1,6 @@
 using FluentValidation;
 using Mediator;
+using TecnmInventario.Api.Common.Behaviors;
 using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Domain;
@@ -14,4 +15,4 @@ public sealed record AdjustInventoryRecordCommand(
     long InventoryRecordId,
     int ExpectedVersion,
     string Adjustment,
-    long? IncidentId) : ICommand<AdjustInventoryRecordResponse>;
+    long? IncidentId) : ICommand<AdjustInventoryRecordResponse>, ITransactionalCommand;

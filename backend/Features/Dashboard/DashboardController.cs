@@ -1,6 +1,7 @@
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TecnmInventario.Api.Features.Dashboard.GetHistory;
 using TecnmInventario.Api.Features.Dashboard.GetSummary;
 
 namespace TecnmInventario.Api.Features.Dashboard;
@@ -20,4 +21,10 @@ public class DashboardController : ControllerBase
     [HttpGet("summary")]
     public async Task<ActionResult<GetDashboardSummaryResponse>> GetSummary(CancellationToken cancellationToken)
         => Ok(await _mediator.Send(new GetDashboardSummaryQuery(), cancellationToken));
+
+    // Gráficas del panel: serie mensual (1 a 24 meses, por omisión 12).
+    [HttpGet("history")]
+    public async Task<ActionResult<GetDashboardHistoryResponse>> GetHistory(
+        [FromQuery] int months = 12, CancellationToken cancellationToken = default)
+        => Ok(await _mediator.Send(new GetDashboardHistoryQuery(months), cancellationToken));
 }

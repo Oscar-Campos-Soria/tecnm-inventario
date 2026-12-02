@@ -56,8 +56,6 @@ public sealed class UpdateTicketStatusHandler : ICommandHandler<UpdateTicketStat
 
         var reason = string.IsNullOrWhiteSpace(command.Reason) ? null : command.Reason.Trim();
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-
         // El motivo queda visible en el hilo (p. ej. "no se resolvió, sigue fallando").
         TicketComment? comment = null;
         if (reason is not null)
@@ -94,8 +92,6 @@ public sealed class UpdateTicketStatusHandler : ICommandHandler<UpdateTicketStat
                 newData: new { comment.TicketCommentId, comment.TicketId, comment.AuthorId, comment.IsInternal },
                 cancellationToken);
         }
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new UpdateTicketStatusResponse(ticket.TicketId, previousStatus, ticket.Status, ticket.Version);
     }

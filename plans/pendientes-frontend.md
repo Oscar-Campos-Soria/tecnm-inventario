@@ -3,27 +3,21 @@
 El frontend se quedó en **Vue 3** (versión de Ero-2). Del lado de profe/main llegaron cambios hechos
 para el frontend **React** anterior que no se integraron; lo que falta en Vue se lista aquí.
 
-## 1. Cliente HTTP (`frontend/src/shared/api/http.ts`): commit `8d94938` de profe/main
+## 1. Cliente HTTP (`frontend/src/shared/api/http.ts`): **HECHO** (rama `fix/pendientes-backend`)
 
-**Pendiente.** El `http.ts` de Vue no ha cambiado desde el merge (último commit `617dc4f`). Detalle de cada caso,
-con códigos y mensajes exactos: `docs/FRONTEND-PENDIENTES-SEGURIDAD.md`.
+Equivalente en Vue de `8d94938` (contrato en `docs/FRONTEND-PENDIENTES-SEGURIDAD.md`):
 
-| Comportamiento (React, `8d94938`) | Vue hoy | Pendiente |
-|---|---|---|
-| Un solo refresh en vuelo por pestaña | Sí (`refreshInFlight`, `http.ts:98-111`) | — |
-| Refresh único **entre pestañas** con `navigator.locks.request('tecnm-refresh', …)`; sin `navigator.locks`, solo la promesa por pestaña | No | Implementar |
-| 401: un refresh y **un** reintento; si el reintento da 401, sesión terminada | Parcial: `send()` reintenta una vez aunque el refresh falle (`http.ts:136-138`) | Distinguir "refresh 401" de "refresh 429 / error de red" |
-| Un **429** o un error de red al renovar **no cierran la sesión**: la petición falla con su mensaje | No: un 401 tras el reintento cierra sesión sin importar por qué falló el refresh | Implementar |
-| 429 en login: mensaje con los segundos de `Retry-After`, sin reintento | No | Implementar (+ deshabilitar el botón de login ese tiempo) |
-| Sesión perdida: avisar y navegar a `/login` **una sola vez** (`sessionLostNotified`) | No: cada 401 llama a `sessionLost()` | Implementar, conservando el `?redirect=` de Vue |
-| `download()` con la misma lógica de 401 | Parcial: ya usa `send()` (un refresh y un reintento), pero tiene su propia rama de 401 | Unificar con `handleResponse` |
-| Mensajes en español por estado (`STATUS_MESSAGES`); nunca el `title` ni los `errors` automáticos de ASP.NET; sí el primer error de FluentValidation | Usa `errors[0] ?? detail ?? title ?? "Error N"` | Implementar |
-| 403 sin cuerpo | **HECHO (bloque G, backend):** el 403 de política ya trae `detail` y `http.ts` lo muestra | — |
-| 413 y errores de red en la petición inicial con mensaje fijo en español | No | Implementar |
-
-**Tests:** `8d94938` traía `http.test.ts` con 16 casos sobre Vitest (A1-A12). Vitest **no** se integró.
-Hoy existe `node --test` (`npm test`) para lógica pura; `http.ts` depende de `fetch`, `document.cookie` y
-`window.location`, así que probarlo con `node --test` exige simularlos a mano o aprobar un runner con DOM.
+- [x] Refresh único por pestaña y entre pestañas (`navigator.locks.request('tecnm-refresh', …)`; sin él, la promesa por pestaña).
+- [x] 401: un refresh y UN reintento; tras refresh 200 o 401 se reintenta; si el reintento da 401, sesión terminada.
+- [x] 429, error de red o del servidor al renovar: la petición falla con su mensaje, la sesión sigue.
+- [x] Sesión perdida: aviso y navegación a `/login?redirect=` una sola vez (se rearma con el siguiente login).
+- [x] `download()` y `postForm()` con la misma lógica (`ensureOk`).
+- [x] Mensajes por estado sin `title` ni `errors` automáticos de ASP.NET; primer error de campo del backend
+      (`shared/api/problem.ts`, probado con `node --test` en `problem.test.ts`).
+- [x] 413 y fallo de red en la petición inicial con mensaje fijo en español.
+- [x] 429 en login: "Espera N segundos" (`ApiError.retryAfterSeconds`) y el botón queda bloqueado ese tiempo.
+- [x] Tras un refresh correcto se recarga `GET /api/auth/me` (el rol pudo cambiar).
+- Sin tests de `http.ts` en sí (depende de `fetch`, cookies y `window`); solo de su lógica pura.
 
 ## 2. Mantenimiento (M.1-M.5 + registro retroactivo): **HECHO**
 
@@ -37,15 +31,13 @@ Commits `5f6f931` (A), `bb5687d` (B), `2ac0236` (C), `57ace8b` (D) y `ab0f023` (
       ficha robusta si falla `/api/catalogs`; fuera el código viejo (`legacy.ts`, `ScheduledMaintenance.vue`) (D).
 - [x] Aviso en el modal de baja: EN_CURSO bloquea; PROGRAMADOS se cancelarán (E).
 - [x] Permisos separados `maintenance.view` / `manage` / `delete` en menú, rutas, dashboard y botones.
-- [ ] Correctivo que resuelve su incidente en un paso: depende del backend (`plans/pendientes-backend.md`).
+- [x] Correctivo que resuelve su incidente en un paso: casilla "Resolver también el incidente #N" en Completar
+      (solo CORRECTIVO con incidente abierto; `canResolveIncident`, `validateComplete`).
 
-## 3. Confirmaciones con `window.confirm` (secciones de Ero-2 en la ficha del activo)
+## 3. Confirmaciones con `window.confirm`: **HECHO**
 
-Sustituir por `UiModal`, como ya se hizo en mantenimiento:
-
-- `modules/assets/components/AssetComponentsSection.vue:82` (retirar / eliminar componente).
-- `modules/assets/components/AssetSoftwareSection.vue:74` (desinstalar software).
-- `modules/assets/components/AssetWarrantySection.vue:81` (eliminar garantía).
+Los 16 `window.confirm` de la SPA usan `confirmDialog()` (`shared/hooks/useConfirm.ts`), un `UiModal` compartido
+montado una vez en `App.vue` (`shared/components/UiConfirmHost.vue`).
 
 ## 4. Tests de componentes
 

@@ -398,17 +398,40 @@ internal sealed partial class Deployment(string root)
     public bool CreateAdmin(string username, string email, string first, string last, string password)
     {
         Ui.Title("Crear o reactivar administrador");
+        // Regla 21: usuario y correo se guardan y comparan en minúsculas, como RegisterValidator.Normalize.
+        username = username.Trim().ToLowerInvariant();
+        email = email.Trim().ToLowerInvariant();
         ValidateAdmin(username, email, first, last, password);
         Ready();
 
         // Valores por variables de psql (:'x'): sin concatenar SQL con lo que escribió el usuario.
+        // Una sola sentencia (atómica): alta o reactivación, revocar las sesiones previas (cambió la
+        // contraseña) y su fila en audit_log, sin secretos en el snapshot (regla 16).
         const string sql = """
             SET search_path TO inventario, public;
-            INSERT INTO app_users (username, email, password_hash, first_name, last_name, role_id, status, version)
-            SELECT :'u', :'e', :'h', :'fn', :'ln', role_id, 'activo', 1 FROM roles WHERE code = 'ADMIN'
-            ON CONFLICT (username) DO UPDATE
-              SET password_hash = EXCLUDED.password_hash, role_id = EXCLUDED.role_id,
-                  status = 'activo', is_deleted = false, updated_at = now();
+            WITH prev AS (
+              SELECT status, is_deleted, role_id FROM app_users WHERE username = :'u'
+            ), up AS (
+              INSERT INTO app_users (username, email, password_hash, first_name, last_name, role_id, status, version)
+              SELECT :'u', :'e', :'h', :'fn', :'ln', role_id, 'activo', 1 FROM roles WHERE code = 'ADMIN'
+              ON CONFLICT (username) DO UPDATE
+                SET password_hash = EXCLUDED.password_hash, role_id = EXCLUDED.role_id,
+                    status = 'activo', is_deleted = false, updated_at = now()
+              RETURNING user_id, (xmax = 0) AS inserted
+            ), rev AS (
+              UPDATE refresh_tokens SET revoked_at = now()
+              WHERE revoked_at IS NULL AND user_id IN (SELECT user_id FROM up WHERE NOT inserted)
+              RETURNING 1
+            )
+            INSERT INTO audit_log (table_name, record_id, action, old_data, new_data)
+            SELECT 'app_users', up.user_id,
+                   CASE WHEN up.inserted THEN 'INSERT' ELSE 'UPDATE' END,
+                   CASE WHEN up.inserted THEN NULL
+                        ELSE jsonb_build_object('Status', prev.status, 'IsDeleted', prev.is_deleted, 'RoleId', prev.role_id) END,
+                   jsonb_build_object('Username', :'u', 'Email', :'e', 'Role', 'ADMIN', 'Status', 'activo',
+                                      'PasswordChanged', true, 'SessionsRevoked', (SELECT count(*) FROM rev),
+                                      'Source', 'tecnm admin')
+            FROM up LEFT JOIN prev ON true;
             """;
         var hash = BCrypt.Net.BCrypt.HashPassword(password);
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(sql));

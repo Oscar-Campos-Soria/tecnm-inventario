@@ -28,6 +28,11 @@ public class CompleteMaintenanceValidator : AbstractValidator<CompleteMaintenanc
                 .WithMessage("El costo admite como máximo 2 decimales.")
             .When(x => x.Cost is not null);
 
+        RuleFor(x => x.IncidentSolution)
+            .NotEmpty().WithMessage("Escribe la solución del incidente para resolverlo junto con el mantenimiento.")
+            .MaximumLength(4000)
+            .When(x => x.ResolveIncident);
+
         RuleFor(x => x.NextMaintenanceAt)
             .Must(d => MaintenanceDates.ToUtc(d!.Value) > DateTime.UtcNow)
             .WithMessage("La fecha del próximo mantenimiento debe ser posterior a la actual.")

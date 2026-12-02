@@ -8,4 +8,5 @@ public sealed record CompleteMaintenanceResponse(
     bool Released,
     int OpenIncidents,
     DateTime PerformedAt,
-    int Version);
+    int Version,
+    long? ResolvedIncidentId = null);

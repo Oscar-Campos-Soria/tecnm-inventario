@@ -141,6 +141,9 @@ export interface CompleteMaintenanceBody {
   partsUsed: string | null
   cost: number | null
   nextMaintenanceAt: string | null
+  // Correctivo ligado a un incidente abierto: lo resuelve en la misma operación.
+  resolveIncident?: true
+  incidentSolution?: string
 }
 
 export interface CancelMaintenanceBody {
@@ -192,6 +195,7 @@ export interface ReleaseResult {
 
 export interface CompleteMaintenanceResponse extends ReleaseResult {
   performedAt: string
+  resolvedIncidentId: number | null
 }
 
 export interface CancelMaintenanceResponse extends ReleaseResult {

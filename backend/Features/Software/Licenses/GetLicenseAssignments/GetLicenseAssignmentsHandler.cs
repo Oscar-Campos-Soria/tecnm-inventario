@@ -40,9 +40,12 @@ public sealed class GetLicenseAssignmentsHandler
             .Select(a => new GetLicenseAssignmentsResponse(
                 a.LicenseAssignmentId,
                 a.AssetId,
-                a.Asset.InventoryCode,
-                a.Asset.Hostname,
-                a.Asset.CurrentLocation != null ? a.Asset.CurrentLocation.Name : null,
+                a.Asset != null ? a.Asset.InventoryCode : null,
+                a.Asset != null ? a.Asset.Hostname : null,
+                a.Asset != null && a.Asset.CurrentLocation != null ? a.Asset.CurrentLocation.Name : null,
+                a.UserId,
+                a.User != null ? a.User.FirstName + " " + a.User.LastName : null,
+                a.User != null ? a.User.Username : null,
                 a.AssignedAt,
                 a.EndedAt,
                 a.Version))

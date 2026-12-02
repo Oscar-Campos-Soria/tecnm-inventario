@@ -57,7 +57,6 @@ public sealed class CloseInventorySessionHandler : ICommandHandler<CloseInventor
         session.EndedAt = now;
         session.UpdatedBy = userId;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
         await _context.Entry(session).ReloadAsync(cancellationToken);
 
@@ -68,8 +67,6 @@ public sealed class CloseInventorySessionHandler : ICommandHandler<CloseInventor
             oldData: new { Status = InventorySessionStatusCodes.Abierta },
             newData: new { session.Status, session.EndedAt, PendingMarkedNotFound = pending.Count },
             cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new CloseInventorySessionResponse(session.InventorySessionId, session.Status, pending.Count, session.Version);
     }

@@ -7,6 +7,7 @@ import { useAuth } from '../../../shared/hooks/useAuth'
 import { can } from '../../../shared/utils/permissions'
 import { incidentsApi } from '../api'
 import type { IncidentDetail, UserItem } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 // Acciones del técnico sobre un incidente (incidents.resolve; eliminar:
 // incidents.delete). Las reglas las aplica el backend; aquí solo se ofrecen
@@ -104,7 +105,7 @@ function resolve() {
 }
 
 async function remove() {
-  if (!window.confirm('¿Eliminar este incidente? Queda registrado en la auditoría.')) return
+  if (!await confirmDialog('¿Eliminar este incidente? Queda registrado en la auditoría.')) return
   error.value = ''
   busy.value = true
   try {

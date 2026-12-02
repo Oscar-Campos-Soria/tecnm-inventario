@@ -25,9 +25,8 @@ export function formatDate(iso: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? '—' : dateFormat.format(date)
 }
 
-/** Hoy en formato YYYY-MM-DD (hora local), para inputs type="date". */
-export function todayIso(): string {
-  const now = new Date()
+/** Hoy (u otra fecha) en formato YYYY-MM-DD (hora local), para inputs type="date". */
+export function todayIso(now = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 

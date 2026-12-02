@@ -100,7 +100,7 @@ async function handleLogout() {
     >
       <div class="flex items-center gap-3 px-5 pb-3 pt-5">
         <BrandMark inverted />
-        <span class="font-display text-base font-bold">TecNM Inventario</span>
+        <span class="font-display text-base font-semibold">TecNM Inventario</span>
       </div>
 
       <!-- Sin barra de desplazamiento visible: cortaría la pestaña activa (se desplaza igual). -->
@@ -135,7 +135,7 @@ async function handleLogout() {
                 {{ item.label }}
                 <span
                   v-if="badges[item.to]"
-                  class="ml-auto mr-2 rounded-md bg-state-maintenance px-1.5 py-0.5 text-xs font-bold text-foreground tabular-nums"
+                  class="ml-auto mr-2 rounded-md bg-state-maintenance px-1.5 py-0.5 text-xs font-semibold text-foreground tabular-nums"
                 >
                   {{ badges[item.to] }}<span class="sr-only"> {{ item.badgeLabel ?? 'pendientes' }}</span>
                 </span>
@@ -151,7 +151,7 @@ async function handleLogout() {
           class="flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 transition-colors duration-150 hover:bg-sidebar-hover focus-visible:outline-white"
           @click="menuOpen = false"
         >
-          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white font-display text-sm font-bold text-primary" aria-hidden="true">
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white font-display text-sm font-semibold text-primary" aria-hidden="true">
             {{ initial }}
           </span>
           <span class="min-w-0 flex-1">

@@ -17,4 +17,4 @@ Ruta `/users` (permiso `users.manage`, solo ADMIN). Spec: `specs/users.spec.md`.
 API: `GET /api/users/manage`, `PUT /api/users/{id}`, `PATCH /api/users/{id}/status`,
 `PUT /api/users/{id}/password` (todos con `expectedVersion`), `GET/POST /api/users/{id}/permission-grants`,
 `DELETE /api/users/{id}/permission-grants/{grantId}?expectedVersion=`. El selector `GET /api/users`
-(solo activos, máx. 50) acepta `roles=ADMIN,TECNICO`.
+(solo activos, máx. 50) acepta `roles=ADMIN,TECNICO` y `permission=tickets.manage` (rol o delegación vigente; es lo que usan los selectores de técnicos).

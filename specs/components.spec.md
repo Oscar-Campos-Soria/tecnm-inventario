@@ -36,8 +36,8 @@ GPU, OTRO, RAM, TARJETA_MADRE).
 
 - [x] Alta, reemplazo, retiro y borrado lógico con historial de cambios
 - [x] Sección "Componentes" en la ficha del activo
-- [ ] Editar un componente (hoy: borrar y capturar de nuevo) — backlog
-- [ ] Buscar un componente por número de serie en todo el inventario — backlog
+- [x] Editar un componente instalado: `PUT /api/assets/{assetId}/components/{id}?expectedVersion=` (descripción, serie, fecha de instalación; sin cambios no audita; retirado o activo dado de baja → 400). Botón "Editar" en la ficha.
+- [x] Buscar por número de serie de componente: el buscador de Activos (`GET /api/assets?search=`) también encuentra el equipo cuyo componente instalado tiene esa serie.
 
 ## Implementación
 

@@ -6,6 +6,7 @@ import UiModal from '../../../shared/components/UiModal.vue'
 import { formatDate, todayIso } from '../../../shared/utils/format'
 import { usersApi } from '../api'
 import type { ManagedUser, PermissionGrants } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 // Delegar permisos a una persona además de los de su rol (users.manage). Los de administración no aparecen:
 // el servidor no los ofrece ni los acepta.
@@ -63,7 +64,7 @@ async function grant() {
 }
 
 async function revoke(grantId: number, version: number, name: string) {
-  if (!props.user || !window.confirm(`¿Retirar «${name}» a ${props.user.firstName}?`)) return
+  if (!props.user || !await confirmDialog(`¿Retirar «${name}» a ${props.user.firstName}?`)) return
   busy.value = true
   error.value = ''
   try {

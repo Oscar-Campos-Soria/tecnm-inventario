@@ -4,7 +4,7 @@ import UiButton from '../../../shared/components/UiButton.vue'
 import UiModal from '../../../shared/components/UiModal.vue'
 import { todayIso } from '../../../shared/utils/format'
 import { maintenanceApi } from '../api'
-import { LIMITS, completeFormFrom, releaseMessage, validateComplete } from '../logic'
+import { LIMITS, canResolveIncident, completeFormFrom, releaseMessage, validateComplete } from '../logic'
 import type { CompleteForm } from '../logic'
 import type { MaintenanceDetail } from '../types'
 import { useMaintenanceAction } from '../useMaintenanceAction'
@@ -15,7 +15,7 @@ import ConflictBanner from './ConflictBanner.vue'
 const props = defineProps<{ open: boolean; detail: MaintenanceDetail }>()
 const emit = defineEmits<{ close: []; done: [notice: string]; reload: [] }>()
 
-const ids = { description: useId(), parts: useId(), cost: useId(), next: useId() }
+const ids = { description: useId(), parts: useId(), cost: useId(), next: useId(), resolve: useId(), solution: useId() }
 const form = ref<CompleteForm>({ description: '', partsUsed: '', cost: '', nextDate: '' })
 const { saving, error, run, fail, reset } = useMaintenanceAction()
 const today = todayIso()
@@ -33,7 +33,9 @@ async function submit() {
   const result = validateComplete(props.detail.version, form.value, todayIso())
   if (!result.ok) return fail(result.error)
   const sent = await run(() => maintenanceApi.complete(props.detail.maintenanceRecordId, result.value))
-  if (sent.ok) emit('done', `Mantenimiento completado. ${releaseMessage(sent.value)}`)
+  if (!sent.ok) return
+  const incident = sent.value.resolvedIncidentId ? ` Incidente #${sent.value.resolvedIncidentId} resuelto.` : ''
+  emit('done', `Mantenimiento completado.${incident} ${releaseMessage(sent.value)}`)
 }
 
 function close() {
@@ -62,6 +64,16 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
         <div>
           <label :for="ids.next" class="mb-1 block text-sm font-medium text-foreground">Próximo mantenimiento (opcional)</label>
           <input :id="ids.next" v-model="form.nextDate" type="date" :min="today" :class="field" />
+        </div>
+      </div>
+      <div v-if="canResolveIncident(detail) && detail.incident" class="rounded-md border border-border p-3">
+        <label :for="ids.resolve" class="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm font-medium text-foreground">
+          <input :id="ids.resolve" v-model="form.resolveIncident" type="checkbox" class="h-4 w-4" />
+          Resolver también el incidente #{{ detail.incident.id }} ({{ detail.incident.title }})
+        </label>
+        <div v-if="form.resolveIncident" class="mt-2">
+          <label :for="ids.solution" class="mb-1 block text-sm font-medium text-foreground">Solución del incidente</label>
+          <textarea :id="ids.solution" v-model="form.incidentSolution" rows="2" :maxlength="LIMITS.textLength" class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground" />
         </div>
       </div>
       <ConflictBanner :error="error" @reload="emit('reload')" />

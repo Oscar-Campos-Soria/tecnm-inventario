@@ -64,8 +64,6 @@ public sealed class AssignTicketHandler : ICommandHandler<AssignTicketCommand, A
         if (ticket.Status == TicketStatusCodes.Abierto)
             ticket.Status = TicketStatusCodes.EnAtencion;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-
         await _context.SaveChangesAsync(cancellationToken);
         await _context.Entry(ticket).ReloadAsync(cancellationToken);
 
@@ -76,8 +74,6 @@ public sealed class AssignTicketHandler : ICommandHandler<AssignTicketCommand, A
             oldData: previous,
             newData: new { ticket.AssignedTo, AssignedToUsername = technician.Username, ticket.Status },
             cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new AssignTicketResponse(
             ticket.TicketId, technician.UserId, technician.Username, ticket.Status, ticket.Version);

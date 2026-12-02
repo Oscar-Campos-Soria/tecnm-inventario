@@ -61,8 +61,6 @@ public sealed class ScanInventoryAssetHandler : ICommandHandler<ScanInventoryAss
         var notes = string.IsNullOrWhiteSpace(command.Notes) ? null : command.Notes.Trim();
         var isNew = record is null;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-
         if (record is null)
         {
             // Sobrante: apareció en el área pero no estaba en la lista esperada.
@@ -96,8 +94,6 @@ public sealed class ScanInventoryAssetHandler : ICommandHandler<ScanInventoryAss
             oldData: null,
             newData: new { record.InventorySessionId, record.AssetId, record.Found, record.LocationFoundId, Status = status },
             cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new ScanInventoryAssetResponse(
             record.InventoryRecordId, asset.AssetId, asset.InventoryCode, status, AlreadyChecked: false, asset.StatusCode);

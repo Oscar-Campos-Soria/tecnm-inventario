@@ -11,6 +11,7 @@ import type { CatalogItem, LicenseDetail, LicenseSummary, PagedResult, SoftwareI
 import LicenseDetailModal from './LicenseDetailModal.vue'
 import UsageBar from './UsageBar.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 const { hasPermission } = useAuth()
 const canPickSupplier = computed(() => hasPermission('procurement.manage'))
@@ -133,7 +134,7 @@ async function submit() {
 }
 
 async function remove(l: LicenseSummary) {
-  if (!window.confirm(`¿Eliminar la licencia de ${l.softwareName}?`)) return
+  if (!await confirmDialog(`¿Eliminar la licencia de ${l.softwareName}?`)) return
   try {
     await softwareApi.deleteLicense(l)
     load()

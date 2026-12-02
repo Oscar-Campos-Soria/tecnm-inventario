@@ -23,14 +23,14 @@ const HISTORY = [
     <aside class="relative hidden overflow-hidden bg-sidebar text-on-primary md:flex md:flex-col md:justify-between md:gap-10 md:p-10 lg:p-14">
       <div class="flex items-center gap-3">
         <BrandMark inverted />
-        <span class="font-display text-lg font-bold">TecNM Inventario</span>
+        <span class="font-display text-lg font-semibold">TecNM Inventario</span>
       </div>
 
       <!-- Etiqueta de inventario: el objeto que lleva cada activo, imprimiendo su historia. -->
       <figure aria-hidden="true" class="asset-tag relative mx-auto w-full max-w-[27rem] rounded-lg bg-card p-6 text-foreground lg:p-7">
         <span class="absolute right-6 top-6 size-4 rounded-full bg-sidebar" />
         <p class="text-sm text-muted-foreground">Computadora, Laboratorio de redes</p>
-        <p class="mt-1 font-display text-4xl font-bold tracking-tight text-primary">TEC-LAB-0142</p>
+        <p class="mt-1 font-mono text-4xl font-medium tabular-nums text-primary">TEC-LAB-0142</p>
         <ol class="mt-5 border-t-2 border-foreground">
           <li
             v-for="(event, i) in HISTORY"
@@ -46,7 +46,7 @@ const HISTORY = [
       </figure>
 
       <div class="max-w-xl">
-        <p class="font-display text-3xl font-bold leading-tight text-balance lg:text-4xl">Cada equipo del campus, con su historia completa.</p>
+        <p class="font-display text-3xl font-medium leading-tight text-balance lg:text-4xl">Cada equipo del campus, con su historia completa</p>
         <p class="mt-3 max-w-md leading-relaxed text-sidebar-muted">
           Dónde está, quién lo tiene, qué le pasó y quién lo arregló, en un solo registro auditado.
         </p>

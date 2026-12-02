@@ -537,15 +537,20 @@ CREATE TABLE IF NOT EXISTS software_licenses (
 CREATE TABLE IF NOT EXISTS software_license_assignments (
   license_assignment_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   license_id             bigint NOT NULL REFERENCES software_licenses(license_id),
-  asset_id               bigint NOT NULL REFERENCES assets(asset_id),
+  -- Exactamente uno: un equipo o una persona (scripts/add-license-user-assignments.sql).
+  asset_id               bigint REFERENCES assets(asset_id),
+  user_id                bigint REFERENCES app_users(user_id),
   assigned_at             timestamptz NOT NULL DEFAULT now(),
   ended_at                timestamptz,
   created_by              bigint REFERENCES app_users(user_id),
   updated_at              timestamptz NOT NULL DEFAULT now(),
   updated_by              bigint REFERENCES app_users(user_id),
   version                 integer NOT NULL DEFAULT 1,
-  CHECK(ended_at IS NULL OR ended_at >= assigned_at)
+  CHECK(ended_at IS NULL OR ended_at >= assigned_at),
+  CONSTRAINT ck_license_assignment_target CHECK (num_nonnulls(asset_id, user_id) = 1)
 );
+CREATE INDEX IF NOT EXISTS ix_license_assignments_user
+  ON software_license_assignments(user_id) WHERE user_id IS NOT NULL;
 
 -- ============================================================
 -- 8. INCIDENTES Y MANTENIMIENTO

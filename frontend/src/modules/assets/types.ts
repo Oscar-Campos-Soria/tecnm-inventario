@@ -190,6 +190,16 @@ export interface AssetComponentItem {
 }
 
 // Software instalado en el activo (software.manage).
+// Sistema operativo del equipo (GET /api/assets/{id}/os).
+export interface AssetOsItem {
+  assetOsHistoryId: number
+  osName: string
+  osVersion: string | null
+  installedAt: string
+  isCurrent: boolean
+  version: number
+}
+
 export interface AssetSoftwareItem {
   assetSoftwareId: number
   softwareId: number

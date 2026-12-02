@@ -4,6 +4,7 @@ using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Authorization;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
+using TecnmInventario.Api.Common.Persistence;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
@@ -50,6 +51,9 @@ public sealed class CreateTicketHandler : ICommandHandler<CreateTicketCommand, C
 
         if (command.AssetId.HasValue)
         {
+            // Regla 19: lock del activo antes de comprobar su estado, para que una baja concurrente no se cuele.
+            await AssetRowLock.LockForCheckAsync(_context, command.AssetId.Value, cancellationToken);
+
             var assetStatus = await _context.Assets
                 .Where(a => a.AssetId == command.AssetId.Value && !a.IsDeleted)
                 .Select(a => a.AssetStatus.Code)
@@ -76,9 +80,7 @@ public sealed class CreateTicketHandler : ICommandHandler<CreateTicketCommand, C
                 throw new BusinessRuleViolationException("La ubicación especificada no existe.");
         }
 
-        // Transacción explícita: ticket + audit_log se confirman juntos.
-        // El ticket no toca el estado del activo (eso es trabajo de Incidents).
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        // TransactionBehavior confirma ticket + audit_log juntos. El ticket no toca el estado del activo.
 
         var ticket = new Ticket
         {
@@ -116,8 +118,6 @@ public sealed class CreateTicketHandler : ICommandHandler<CreateTicketCommand, C
                 ticket.Title
             },
             cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new CreateTicketResponse(
             ticket.TicketId, ticket.Status, priority.Code, ticket.CreatedAt, ticket.Version);

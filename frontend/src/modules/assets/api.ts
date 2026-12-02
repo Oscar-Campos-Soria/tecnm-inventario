@@ -1,5 +1,6 @@
 import { http } from '../../shared/api/http'
 import type {
+  AssetOsItem,
   AssetAssignment,
   AssetComponentItem,
   AssetSoftwareItem,
@@ -117,11 +118,22 @@ export const assetsApi = {
   replaceComponent(assetId: number, c: AssetComponentItem, input: { description: string | null; serialNumber: string | null; replacedAt: string | null }) {
     return http.post(`/api/assets/${assetId}/components/${c.assetComponentId}/replace?expectedVersion=${c.version}`, input)
   },
+  // Corrige datos capturados; cambiar la pieza física es replaceComponent.
+  updateComponent(assetId: number, c: AssetComponentItem, input: { description: string | null; serialNumber: string | null; installedAt: string }) {
+    return http.put(`/api/assets/${assetId}/components/${c.assetComponentId}?expectedVersion=${c.version}`, input)
+  },
   removeComponent(assetId: number, c: AssetComponentItem) {
     return http.post(`/api/assets/${assetId}/components/${c.assetComponentId}/remove?expectedVersion=${c.version}`, {})
   },
   deleteComponent(assetId: number, c: AssetComponentItem) {
     return http.delete(`/api/assets/${assetId}/components/${c.assetComponentId}?expectedVersion=${c.version}`)
+  },
+  // Sistema operativo e historial (software.manage).
+  operatingSystems(assetId: number, includeHistory: boolean) {
+    return http.get<AssetOsItem[]>(`/api/assets/${assetId}/os${buildQuery({ includeHistory })}`)
+  },
+  registerOperatingSystem(assetId: number, input: { osName: string; osVersion: string | null; installedAt: string | null }) {
+    return http.post<{ assetOsHistoryId: number }>(`/api/assets/${assetId}/os`, input)
   },
   // Software instalado (software.manage: ADMIN y TECNICO).
   software(assetId: number, includeHistory: boolean) {

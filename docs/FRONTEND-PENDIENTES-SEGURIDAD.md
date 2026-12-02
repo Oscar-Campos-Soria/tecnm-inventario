@@ -2,7 +2,10 @@
 
 > **Aviso (merge con Ero-2):** el frontend es ahora Vue 3. Los "Resuelto" de este documento se
 > refieren al `http.ts` de React (commit `8d94938`), que no se integró; `http.test.ts` y Vitest
-> tampoco. Lo que falta en Vue está en `plans/pendientes-frontend.md`. Los códigos y mensajes del
+> tampoco. Lo que falta en Vue está en `plans/pendientes-frontend.md`.
+> **Actualización:** el `http.ts` de Vue ya cumple este contrato (ver `plans/pendientes-frontend.md` §1).
+> La subida de documentos existe en `shared/components/DocumentList.vue` (por registro) y el alta de
+> usuarios en `modules/users`; la §8 quedó desactualizada. Los códigos y mensajes del
 > backend descritos aquí siguen vigentes.
 
 Tareas del frontend que se desprenden de los cambios del backend. Los códigos y

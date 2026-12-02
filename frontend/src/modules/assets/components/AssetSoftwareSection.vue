@@ -8,6 +8,7 @@ import { useAuth } from '../../../shared/hooks/useAuth'
 import { formatDate, todayIso } from '../../../shared/utils/format'
 import { assetsApi } from '../api'
 import type { AssetSoftwareItem, SoftwareOption } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
 // Programas instalados en el equipo (software.manage: ADMIN y TECNICO).
 const props = defineProps<{ assetId: number; disposed: boolean }>()
@@ -71,7 +72,7 @@ async function submit() {
 }
 
 async function uninstall(item: AssetSoftwareItem) {
-  if (!window.confirm(`¿Registrar que ${item.softwareName} se desinstaló de este equipo?`)) return
+  if (!await confirmDialog(`¿Registrar que ${item.softwareName} se desinstaló de este equipo?`)) return
   try {
     const r = await assetsApi.uninstallSoftware(props.assetId, item)
     notice.value = r.hasActiveLicense

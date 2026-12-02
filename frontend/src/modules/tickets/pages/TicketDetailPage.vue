@@ -18,6 +18,8 @@ import TicketThread from '../components/TicketThread.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import { OPEN_STATUSES, TERMINAL_STATUSES, categoryIcon, statusClass, statusLabel, ticketNumber } from '../labels'
 import type { TicketCatalogs, TicketDetail, TicketStatus } from '../types'
+import { confirmDialog } from '../../../shared/hooks/useConfirm'
+import AssetTag from '../../../shared/components/AssetTag.vue'
 
 type LoadState = 'loading' | 'not-found' | 'error' | 'ready'
 
@@ -123,8 +125,8 @@ function submitReopen() {
   changeStatus('EN_ATENCION', reopenReason.value.trim())
 }
 
-function cancelTicket() {
-  if (window.confirm('¿Cancelar este ticket? Ya no recibirá atención.')) changeStatus('CANCELADO')
+async function cancelTicket() {
+  if (await confirmDialog('¿Cancelar este ticket? Ya no recibirá atención.')) changeStatus('CANCELADO')
 }
 </script>
 
@@ -223,11 +225,12 @@ function cancelTicket() {
               <RouterLink
                 v-if="ticket.assetId !== null && hasPermission('assets.view')"
                 :to="`/assets/${ticket.assetId}`"
-                class="text-primary underline-offset-2 hover:underline"
+                class="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                {{ ticket.assetInventoryCode }}
+                <AssetTag :code="ticket.assetInventoryCode ?? ''" />
               </RouterLink>
-              <template v-else>{{ ticket.assetInventoryCode ?? '—' }}</template>
+              <AssetTag v-else-if="ticket.assetInventoryCode" :code="ticket.assetInventoryCode" />
+              <template v-else>—</template>
             </UiField>
             <UiField v-if="ticket.locationName" label="Ubicación" :value="ticket.locationName" />
             <UiField v-if="ticket.closedAt" label="Cerrado" :value="formatDate(ticket.closedAt)" />

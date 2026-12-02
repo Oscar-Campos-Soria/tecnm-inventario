@@ -48,8 +48,6 @@ public sealed class ResolveTicketHandler : ICommandHandler<ResolveTicketCommand,
         // Resuelto sin asignar (solución rápida): queda a nombre de quien lo resolvió.
         ticket.AssignedTo ??= userId;
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-
         await _context.SaveChangesAsync(cancellationToken);
         await _context.Entry(ticket).ReloadAsync(cancellationToken);
 
@@ -60,8 +58,6 @@ public sealed class ResolveTicketHandler : ICommandHandler<ResolveTicketCommand,
             oldData: previous,
             newData: new { ticket.Status, ticket.AssignedTo, ticket.Resolution, ticket.ResolvedAt },
             cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new ResolveTicketResponse(
             ticket.TicketId, ticket.Status, now, now.AddDays(_options.AutoCloseDays), ticket.Version);

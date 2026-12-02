@@ -45,6 +45,9 @@
     <EmbeddedResource Remove="tools/**" />
     <None Remove="tests/**" />
     <None Remove="tools/**" />
+    <!-- Web SDK incluye los .json como Content: sin esto, tests/**/bin entra al publish (MSB3030). -->
+    <Content Remove="tests/**" />
+    <Content Remove="tools/**" />
   </ItemGroup>
 
 </Project>

@@ -52,8 +52,6 @@ public sealed class CreateInventorySessionHandler
             .Select(a => new { a.AssetId, a.CurrentLocationId })
             .ToListAsync(cancellationToken);
 
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-
         var session = new InventorySession
         {
             Name = command.Name.Trim(),
@@ -89,8 +87,6 @@ public sealed class CreateInventorySessionHandler
             oldData: null,
             newData: new { session.InventorySessionId, session.Name, session.LocationId, ExpectedAssets = expected.Count },
             cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
 
         return new CreateInventorySessionResponse(session.InventorySessionId, session.Name, expected.Count, session.Version);
     }
