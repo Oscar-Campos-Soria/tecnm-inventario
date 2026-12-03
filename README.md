@@ -85,18 +85,19 @@ Al terminar entra a **https://localhost:6010**. En un servidor, cambia `localhos
 
 ```mermaid
 flowchart LR
-    U([Navegador]) -->|https :6010| W
-    U -->|https :6011| W
+    U([Navegador]) -->|":6010 pantallas"| W
+    U -->|":6011 API"| W
     subgraph docker [Docker Compose]
-        W[web<br/>nginx + Vue 3] -->|proxy| A[api<br/>ASP.NET Core · .NET 10]
-        A --> D[(db<br/>PostgreSQL 18)]
-        A -.->|opcional| O[omniroute<br/>pasarela de IA]
+        W["web<br/>nginx + Vue 3<br/><i>los dos únicos puertos</i>"] -->|"proxy interno"| A["api<br/>ASP.NET Core · .NET 10<br/><i>sin puerto publicado</i>"]
+        A --> D[("db<br/>PostgreSQL 18<br/><i>sin puerto publicado</i>")]
+        A -.->|opcional| O["omniroute<br/>pasarela de IA"]
     end
-    O -.->|HTTPS| P([NVIDIA · Gemini · OpenAI…])
+    O -.->|HTTPS| P(["NVIDIA · Gemini · OpenAI…"])
 ```
 
-- **Dos puertos**: `6010` sirve las pantallas y `6011` hace de proxy hacia la API. La API y la base de datos **no
-  publican puertos**; la base vive en una red interna de Docker. Los puertos se cambian con `tecnm ports`.
+- **Dos puertos, los dos en `web`**: `6010` sirve las pantallas y `6011` es la API (nginx la reenvía por dentro). La API
+  y la base de datos **no publican puertos**; viven en redes internas de Docker. Solo si lo pides, la base se publica en
+  `127.0.0.1` con `tecnm ports set --db <puerto>`. Los puertos se cambian con `tecnm ports`.
 - **Backend** en *vertical slices*: `Features/<Modulo>/<CasoDeUso>` con Command/Query, Validator, Handler y Response
   (Mediator + FluentValidation). Los controllers solo despachan.
 - **Base de datos primero**: `database.sql` es el esquema autoritativo y EF Core se genera a partir de él.
