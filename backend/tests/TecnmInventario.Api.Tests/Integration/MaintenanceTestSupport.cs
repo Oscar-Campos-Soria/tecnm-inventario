@@ -71,7 +71,10 @@ public sealed class MaintenanceEnv : IAsyncDisposable
 
     // ── Datos ──────────────────────────────────────────────────────────────
 
-    public async Task<(string Token, long UserId)> CreateUserAsync(string username, string roleCode)
+    /// <param name="delegatedPermissions">Permisos delegados (user_permission_grants) que se
+    /// insertan ANTES del login: la sesión carga las delegaciones al iniciar.</param>
+    public async Task<(string Token, long UserId)> CreateUserAsync(
+        string username, string roleCode, params string[] delegatedPermissions)
     {
         var hash = BCrypt.Net.BCrypt.HashPassword(Password, 4);
         var userId = await Db.ScalarAsync<long>($"""
@@ -81,6 +84,15 @@ public sealed class MaintenanceEnv : IAsyncDisposable
             FROM inventario.roles WHERE code = '{roleCode}'
             RETURNING user_id
             """);
+
+        foreach (var permission in delegatedPermissions)
+        {
+            await Db.ExecuteAsync($"""
+                INSERT INTO inventario.user_permission_grants (user_id, permission_id, notes)
+                SELECT {userId}, permission_id, 'Delegación de prueba'
+                FROM inventario.permissions WHERE code = '{permission}'
+                """);
+        }
 
         var login = await Client.PostAsJsonAsync("/api/auth/login",
             new { usernameOrEmail = username, password = Password });

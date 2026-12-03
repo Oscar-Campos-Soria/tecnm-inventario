@@ -1,6 +1,7 @@
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Audit;
+using TecnmInventario.Api.Common.Authorization;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Common.Persistence;
@@ -18,23 +19,40 @@ public sealed class CompleteMaintenanceHandler
     private readonly ICurrentUserService _currentUser;
     private readonly IAuditLogService _auditLog;
     private readonly IAssetStatusChanger _assetStatusChanger;
+    private readonly IRolePermissionService _permissions;
+
+    // Resolver el incidente es una acción de incidentes: maintenance.manage (que se
+    // puede delegar por separado) no basta.
+    private const string ResolveIncidentPermission = "incidents.resolve";
 
     public CompleteMaintenanceHandler(
         TecnmInventarioDbContext context,
         ICurrentUserService currentUser,
         IAuditLogService auditLog,
-        IAssetStatusChanger assetStatusChanger)
+        IAssetStatusChanger assetStatusChanger,
+        IRolePermissionService permissions)
     {
         _context = context;
         _currentUser = currentUser;
         _auditLog = auditLog;
         _assetStatusChanger = assetStatusChanger;
+        _permissions = permissions;
     }
 
     public async ValueTask<CompleteMaintenanceResponse> Handle(
         CompleteMaintenanceCommand command, CancellationToken cancellationToken)
     {
         var userId = _currentUser.UserId ?? throw new UnauthorizedAccessException();
+
+        // Antes de leer o mutar nada: con resolveIncident hace falta incidents.resolve
+        // efectivo (rol o delegación vigente). 403 genérico (regla 21).
+        if (command.ResolveIncident
+            && !await _permissions.UserHasPermissionAsync(
+                userId, _currentUser.RoleCode ?? string.Empty, ResolveIncidentPermission, cancellationToken))
+        {
+            throw new ForbiddenAccessException(
+                $"Usuario {userId} sin {ResolveIncidentPermission} intentó resolver el incidente al completar el mantenimiento {command.MaintenanceRecordId}.");
+        }
 
         // Solo se lee el id del activo, SIN lock (AsNoTracking).
         var assetId = await MaintenanceGuards.ReadAssetIdAsync(

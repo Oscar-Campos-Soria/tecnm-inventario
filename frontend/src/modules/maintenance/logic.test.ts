@@ -6,6 +6,7 @@ import {
   MESSAGES,
   buildUpdateBody,
   actionError,
+  canResolveIncident,
   disposalMaintenanceNotice,
   allIncidentOptions,
   performedAtToIso,
@@ -716,5 +717,25 @@ describe('disposalMaintenanceNotice: mantenimientos abiertos al dar de baja', ()
     assert.equal(n.blocked, true)
     assert.equal(n.inProgressId, 6)
     assert.equal(n.scheduledCount, 1)
+  })
+})
+
+// ---------- C1: resolver el incidente al completar exige incidents.resolve ----------
+
+describe('canResolveIncident: correctivo, incidente abierto y permiso incidents.resolve', () => {
+  const open = { maintenanceTypeCode: 'CORRECTIVO', incident: { id: 9, status: 'EN_REPARACION', title: 'Falla' } }
+  const withResolve = (code: string) => code === 'incidents.resolve'
+  const without = () => false
+
+  test('con el permiso: se ofrece', () => {
+    assert.equal(canResolveIncident(open, withResolve), true)
+  })
+  test('sin incidents.resolve (p. ej. maintenance.manage delegado): no se ofrece', () => {
+    assert.equal(canResolveIncident(open, without), false)
+  })
+  test('preventivo o incidente cerrado: no se ofrece aunque tenga el permiso', () => {
+    assert.equal(canResolveIncident({ ...open, maintenanceTypeCode: 'PREVENTIVO' }, withResolve), false)
+    assert.equal(canResolveIncident({ ...open, incident: { id: 9, status: 'RESUELTO', title: 'Falla' } }, withResolve), false)
+    assert.equal(canResolveIncident({ ...open, incident: null }, withResolve), false)
   })
 })

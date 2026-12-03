@@ -524,11 +524,18 @@ export function completeFormFrom(detail: Pick<MaintenanceDetail, 'description' |
   return { description: detail.description ?? '', partsUsed: detail.partsUsed ?? '', cost: '', nextDate: '' }
 }
 
-/** Solo un correctivo cuyo incidente sigue abierto ofrece resolverlo al completar. */
-export function canResolveIncident(detail: Pick<MaintenanceDetail, 'maintenanceTypeCode' | 'incident'>): boolean {
+/**
+ * Solo un correctivo cuyo incidente sigue abierto ofrece resolverlo al completar, y solo a
+ * quien tiene incidents.resolve (rol o delegación): maintenance.manage no basta.
+ */
+export function canResolveIncident(
+  detail: Pick<MaintenanceDetail, 'maintenanceTypeCode' | 'incident'>,
+  hasPermission: (code: string) => boolean,
+): boolean {
   return detail.maintenanceTypeCode === 'CORRECTIVO'
     && detail.incident !== null
     && OPEN_INCIDENT_STATUSES.includes(detail.incident.status)
+    && hasPermission('incidents.resolve')
 }
 
 /** Aviso en Editar cuando el PUT va a borrar el técnico o la descripción (null explícito). */

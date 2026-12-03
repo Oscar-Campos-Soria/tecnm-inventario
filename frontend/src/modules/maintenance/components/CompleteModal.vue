@@ -2,6 +2,7 @@
 import { ref, useId, watch } from 'vue'
 import UiButton from '../../../shared/components/UiButton.vue'
 import UiModal from '../../../shared/components/UiModal.vue'
+import { useAuth } from '../../../shared/hooks/useAuth'
 import { todayIso } from '../../../shared/utils/format'
 import { maintenanceApi } from '../api'
 import { LIMITS, canResolveIncident, completeFormFrom, releaseMessage, validateComplete } from '../logic'
@@ -13,6 +14,8 @@ import ConflictBanner from './ConflictBanner.vue'
 // Completar un EN_CURSO (POST /{id}/complete). La fecha de cierre la pone el servidor.
 // Descripción y piezas vienen precargadas: vacías conservan lo guardado.
 const props = defineProps<{ open: boolean; detail: MaintenanceDetail }>()
+// Resolver el incidente exige incidents.resolve (rol o delegación), no solo maintenance.manage.
+const { hasPermission } = useAuth()
 const emit = defineEmits<{ close: []; done: [notice: string]; reload: [] }>()
 
 const ids = { description: useId(), parts: useId(), cost: useId(), next: useId(), resolve: useId(), solution: useId() }
@@ -66,7 +69,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
           <input :id="ids.next" v-model="form.nextDate" type="date" :min="today" :class="field" />
         </div>
       </div>
-      <div v-if="canResolveIncident(detail) && detail.incident" class="rounded-md border border-border p-3">
+      <div v-if="canResolveIncident(detail, hasPermission) && detail.incident" class="rounded-md border border-border p-3">
         <label :for="ids.resolve" class="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm font-medium text-foreground">
           <input :id="ids.resolve" v-model="form.resolveIncident" type="checkbox" class="h-4 w-4" />
           Resolver también el incidente #{{ detail.incident.id }} ({{ detail.incident.title }})
