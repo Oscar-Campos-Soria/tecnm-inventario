@@ -17,6 +17,34 @@ public class CliDeployLogicTests
     }
 
     [Fact]
+    public void Puertos_por_omision_y_validacion()
+    {
+        var env = ProdEnv.Parse(ProdEnv.Generate("192.168.1.50"));
+        Assert.Equal(new PortSet(6010, 6011, null), PortRules.Read(env));
+        // Un .env.prod anterior, sin WEB_PORT/API_PORT, sigue valiendo con los puertos de siempre.
+        Assert.Equal(new PortSet(6010, 6011, null), PortRules.Read(new Dictionary<string, string>()));
+
+        Assert.Empty(PortRules.Problems(new PortSet(7000, 7001, 5435)));
+        Assert.NotEmpty(PortRules.Problems(new PortSet(6010, 6010, null)));   // repetidos
+        Assert.NotEmpty(PortRules.Problems(new PortSet(80, 6011, null)));     // reservado
+        Assert.NotEmpty(PortRules.Problems(new PortSet(6010, 70000, null)));  // fuera de rango
+        Assert.NotEmpty(PortRules.Problems(new PortSet(6010, 6011, 20128)));  // panel de IA
+    }
+
+    [Fact]
+    public void Compose_y_nginx_usan_las_variables_de_puerto_y_no_numeros_fijos()
+    {
+        var compose = File.ReadAllText(RepoFile("database", "docker-compose.prod.yml"));
+        var nginx = File.ReadAllText(RepoFile("frontend", "nginx", "default.conf.template"));
+        Assert.Contains("${WEB_PORT:-6010}:${WEB_PORT:-6010}", compose);
+        Assert.Contains("listen ${API_PORT} ssl;", nginx);
+        Assert.DoesNotContain("listen 6010", nginx);
+        Assert.DoesNotContain("listen 6011", nginx);
+        // La API se niega a arrancar sin esto fuera de Development.
+        Assert.Contains("AllowedHosts:", compose);
+    }
+
+    [Fact]
     public void Orden_de_scripts_sale_del_README_sin_los_de_desarrollo()
     {
         var order = SqlScripts.ProductionOrder(File.ReadAllText(RepoFile("scripts", "README.md")));

@@ -76,6 +76,9 @@ internal static class ProdEnv
     public static string Generate(string publicHost) => string.Join('\n',
         "# Generado por tecnm. No se versiona ni se comparte.",
         $"PUBLIC_HOST={publicHost}",
+        $"WEB_PORT={PortRules.DefaultWeb}",
+        $"API_PORT={PortRules.DefaultApi}",
+        "DB_PORT=",
         "POSTGRES_USER=tecnm_prod",
         "POSTGRES_DB=tecnm_inventario",
         $"POSTGRES_PASSWORD={Secret(32)}",
@@ -118,6 +121,7 @@ internal static class ProdEnv
                 problems.Add($"Falta {key}.");
         if (env.TryGetValue("POSTGRES_PASSWORD", out var pw) && pw.Length is > 0 and < MinDbPassword)
             problems.Add($"POSTGRES_PASSWORD es débil: mínimo {MinDbPassword} caracteres.");
+        problems.AddRange(PortRules.Problems(PortRules.Read(env)));
         if (env.TryGetValue("JWT_SECRET", out var jwt) && jwt.Length is > 0 and < MinJwtSecret)
             problems.Add($"JWT_SECRET es débil: mínimo {MinJwtSecret} caracteres.");
         return problems;
@@ -223,6 +227,10 @@ internal static class AiGateway
     /// <summary>Combo recomendado por F0 (odd/tasks/ia-omniroute.md): mejor calidad primero, el resto de respaldo.</summary>
     public static readonly string[] DefaultComboModels =
         ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "gemini/gemini-3.1-flash-lite", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"];
+
+    /// <summary>Modelos recomendados de un proveedor (vacío si no es uno de los que probó F0).</summary>
+    public static string[] DefaultModelsFor(string provider) =>
+        DefaultComboModels.Where(m => m.StartsWith(provider + "/", StringComparison.Ordinal)).ToArray();
 
     private static readonly (string Key, int Bytes)[] Secrets =
         [("OMNIROUTE_PASSWORD", 32), ("OMNIROUTE_JWT_SECRET", 64), ("OMNIROUTE_API_KEY_SECRET", 64)];

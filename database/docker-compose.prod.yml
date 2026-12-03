@@ -1,9 +1,11 @@
 # Producción (sistema interno). Lo administra el CLI tecnm; a mano:
 #   docker compose -f database/docker-compose.prod.yml --env-file database/.env.prod up -d --build
 #
-#   https://<PUBLIC_HOST>:6010  -> web: pantallas (nginx)
-#   https://<PUBLIC_HOST>:6011  -> web: proxy a la API
-#   api y db                    -> sin puertos publicados; db solo en la red interna "back"
+#   https://<PUBLIC_HOST>:WEB_PORT (6010) -> web: pantallas (nginx)
+#   https://<PUBLIC_HOST>:API_PORT (6011) -> web: proxy a la API
+#   Los puertos se eligen con `tecnm ports` (WEB_PORT y API_PORT en .env.prod).
+#   api                         -> sin puertos publicados
+#   db                          -> sin puertos; con DB_PORT, `tecnm ports` suma docker-compose.dbport.yml (127.0.0.1)
 #   127.0.0.1:20128             -> panel de OmniRoute (IA), solo en el servidor: entrar con túnel SSH
 name: tecnm-prod
 
@@ -38,13 +40,15 @@ services:
       Jwt__Secret: ${JWT_SECRET:?falta JWT_SECRET}
       Jwt__Issuer: tecnm-inventario
       Jwt__Audience: tecnm-inventario
-      Auth__SpaBaseUrl: https://${PUBLIC_HOST:?falta PUBLIC_HOST}:6010
+      Auth__SpaBaseUrl: https://${PUBLIC_HOST:?falta PUBLIC_HOST}:${WEB_PORT:-6010}
       Auth__CookieSecure: "true"
-      # Login central TecNM (LoginControl). Vacíos = deshabilitado; la URL a registrar es https://<host>:6011/api/auth/central.
+      # La API se niega a arrancar con AllowedHosts '*' o vacío: solo acepta el nombre con el que entra la gente.
+      AllowedHosts: "${PUBLIC_HOST};localhost"
+      # Login central TecNM (LoginControl). Vacíos = deshabilitado; la URL a registrar es https://<host>:<API_PORT>/api/auth/central.
       Auth__LoginControl__BaseUrl: ${LOGINCONTROL_BASE_URL:-}
       Auth__LoginControl__ModuleId: ${LOGINCONTROL_MODULE_ID:-}
       Auth__LoginControl__ApiKey: ${LOGINCONTROL_API_KEY:-}
-      Cors__AllowedOrigins__0: https://${PUBLIC_HOST}:6010
+      Cors__AllowedOrigins__0: https://${PUBLIC_HOST}:${WEB_PORT:-6010}
       # Solo se cree el X-Forwarded-For que llega desde nginx (red "front").
       ForwardedHeaders__KnownNetworks__0: 172.30.10.0/24
       # Asistente IA (servicio "omniroute", perfil opcional "ia"). Si no está encendido o no hay clave, la API lo
@@ -64,16 +68,18 @@ services:
     build:
       context: ../frontend
       args:
-        VITE_API_BASE_URL: https://${PUBLIC_HOST}:6011
+        VITE_API_BASE_URL: https://${PUBLIC_HOST}:${API_PORT:-6011}
     image: tecnm-web:latest
     restart: unless-stopped
     depends_on: [api]
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST}
-      NGINX_ENVSUBST_FILTER: PUBLIC_HOST
+      WEB_PORT: ${WEB_PORT:-6010}
+      API_PORT: ${API_PORT:-6011}
+      NGINX_ENVSUBST_FILTER: PUBLIC_HOST|WEB_PORT|API_PORT
     ports:
-      - "6010:6010"
-      - "6011:6011"
+      - "${WEB_PORT:-6010}:${WEB_PORT:-6010}"
+      - "${API_PORT:-6011}:${API_PORT:-6011}"
     volumes:
       - ./certs:/etc/nginx/certs:ro
     security_opt: [no-new-privileges:true]

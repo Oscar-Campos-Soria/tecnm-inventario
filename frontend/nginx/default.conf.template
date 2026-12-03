@@ -1,6 +1,6 @@
 # Dos puertos separados, el mismo certificado:
-#   6010 -> pantallas (archivos estáticos de la SPA)
-#   6011 -> API (.NET en la red interna de Docker, sin puerto propio)
+#   ${WEB_PORT} (6010) -> pantallas (archivos estáticos de la SPA)
+#   ${API_PORT} (6011) -> API (.NET en la red interna de Docker, sin puerto propio)
 # Certificado en /etc/nginx/certs (lo genera o instala el CLI tecnm).
 
 ssl_certificate     /etc/nginx/certs/server.crt;
@@ -13,7 +13,7 @@ server_tokens       off;
 # instalado no podría ni aceptar la advertencia. Activarlo con certificado de confianza.
 
 server {
-    listen 6010 ssl;
+    listen ${WEB_PORT} ssl;
     http2 on;
     # http:// en un puerto HTTPS (nginx: 497 "plain HTTP request"): se manda a https:// en vez del 400.
     error_page 497 =301 https://$host:$server_port$request_uri;
@@ -22,7 +22,7 @@ server {
     add_header X-Content-Type-Options nosniff always;
     add_header X-Frame-Options DENY always;
     add_header Referrer-Policy same-origin always;
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; connect-src 'self' https://${PUBLIC_HOST}:6011; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://${PUBLIC_HOST}:6011" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; connect-src 'self' https://${PUBLIC_HOST}:${API_PORT}; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://${PUBLIC_HOST}:${API_PORT}" always;
 
     # index.html (y cualquier documento) nunca se cachea: así una actualización se ve al recargar.
     add_header Cache-Control "no-cache" always;
@@ -45,7 +45,7 @@ server {
 }
 
 server {
-    listen 6011 ssl;
+    listen ${API_PORT} ssl;
     http2 on;
     # http:// en un puerto HTTPS (nginx: 497 "plain HTTP request"): se manda a https:// en vez del 400.
     error_page 497 =301 https://$host:$server_port$request_uri;
@@ -58,7 +58,7 @@ server {
     location / {
         proxy_pass http://api:8080;
         proxy_http_version 1.1;
-        proxy_set_header Host $host:6011;
+        proxy_set_header Host $host:${API_PORT};
         # Se reemplaza (no se agrega) para que el cliente no pueda falsear su IP.
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto https;

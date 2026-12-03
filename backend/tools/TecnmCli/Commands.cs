@@ -25,8 +25,11 @@ internal static class Commands
         ("admin --user U --email E [--first N --last A] --password-stdin", "Crear o reactivar un administrador"),
         ("cert [status] | cert renew --yes | cert help", "Certificado HTTPS"),
         ("schedule-backup", "Programar el respaldo diario a las 02:00"),
+        ("ports | ports set --web N --api N [--db N|off] --yes", "Ver o elegir los puertos de pantallas, API y base de datos"),
         ("sandbox", "Modo desarrollo en este equipo (Ctrl+C para detener)"),
+        ("sandbox seed [--count N] | sandbox clear --yes", "Cargar (100,000 por omisión) o borrar activos de prueba SBX-… en la BD de desarrollo"),
         ("ai status | ai install | ai test | ai disable", "Asistente IA por OmniRoute (proveedores externos)"),
+        ("ai keys list|add P|remove P --admin U --password-stdin", "API keys de proveedores (solo administradores; stdin: contraseña y, en add, la key; --model M si no es nvidia/gemini)"),
         ("help", "Esta ayuda"),
     ];
 
@@ -136,8 +139,30 @@ internal static class Commands
                         return new CommandResult(true);
                 }
                 throw CliException.Usage($"cert {args.Sub}: usa cert status, cert renew --yes o cert help.");
+            case "ports":
+                NoMoreWords(args, 2);
+                if (args.Sub is null) { var shown = d.ShowPorts(); return new CommandResult(true, shown); }
+                if (args.Sub != "set") throw CliException.Usage("ports: usa ports o ports set --web N --api N [--db N|off] --yes.");
+                RequireYes(args, "Cambiar puertos reconstruye las pantallas y reinicia web y api.");
+                var now = d.Ports;
+                return new CommandResult(d.SetPorts(new PortSet(
+                    PortArg(args, "web") ?? now.Web, PortArg(args, "api") ?? now.Api,
+                    args.Get("db") is "off" ? null : PortArg(args, "db") ?? now.Db)));
             case "schedule-backup": NoMoreWords(args, 1); return new CommandResult(d.ScheduleBackup());
-            case "sandbox": NoMoreWords(args, 1); return new CommandResult(Sandbox.Run(d.Root));
+            case "sandbox":
+                NoMoreWords(args, 2);
+                switch (args.Sub)
+                {
+                    case null: return new CommandResult(Sandbox.Run(d.Root));
+                    case "seed":
+                        var count = args.Get("count") is { } c ? (int.TryParse(c, out var seedN) ? seedN : throw CliException.Usage("--count: un número.")) : SandboxData.DefaultCount;
+                        return new CommandResult(SandboxData.Seed(count), new { total = SandboxData.Count() });
+                    case "clear":
+                        RequireYes(args, "Borra todos los activos de prueba (SBX-…) de la BD de desarrollo.");
+                        return new CommandResult(SandboxData.Clear(), new { total = SandboxData.Count() });
+                }
+                throw CliException.Usage("sandbox: usa sandbox, sandbox seed [--count N] o sandbox clear --yes.");
+            case "ai" when args.Sub == "keys": return AiKeys(args, d);
             case "ai":
                 NoMoreWords(args, 2);
                 switch (args.Sub)
@@ -151,6 +176,29 @@ internal static class Commands
         }
         throw CliException.Usage($"Comando desconocido: {args.Command}.");
     }
+
+    private static CommandResult AiKeys(CliArgs args, Deployment d)
+    {
+        var action = args.Words.Count > 2 ? args.Words[2] : throw CliException.Usage("ai keys: usa list, add <proveedor> o remove <proveedor>.");
+        NoMoreWords(args, action == "list" ? 3 : 4);
+        var admin = args.Require("admin", "usuario administrador del sistema");
+        if (!args.Has("password-stdin")) throw CliException.Usage("Falta --password-stdin: la contraseña del administrador se lee de la entrada.");
+        string Line(string prompt) => Console.IsInputRedirected ? (Console.In.ReadLine() ?? "").TrimEnd('\r') : Ui.Secret(prompt);
+        if (!d.VerifyAdmin(admin, Line("Contraseña del administrador")))
+            throw new CliException(ExitCodes.Failed, "ADMIN_REQUIRED", "Usuario o contraseña de administrador incorrectos.", null);
+
+        string Provider() => args.Words.Count > 3 ? args.Words[3] : throw CliException.Usage($"ai keys {action}: falta el proveedor.");
+        switch (action)
+        {
+            case "list": var keys = d.AiKeysList(); return new CommandResult(keys is not null, keys?.Select(k => new { k.Provider, k.Name, k.Active, key = k.MaskedKey }));
+            case "add": return new CommandResult(d.AiKeyAdd(Provider(), Line($"API key de {Provider()}"), args.Get("model")));
+            case "remove": return new CommandResult(d.AiKeyRemove(Provider()));
+        }
+        throw CliException.Usage("ai keys: usa list, add <proveedor> o remove <proveedor>.");
+    }
+
+    private static int? PortArg(CliArgs args, string name) => args.Get(name) is not { } v ? null
+        : int.TryParse(v, out var n) ? n : throw CliException.Usage($"--{name}: un número de puerto.");
 
     private static void NoMoreWords(CliArgs args, int allowed)
     {

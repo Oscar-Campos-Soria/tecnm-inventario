@@ -81,26 +81,26 @@ El instalador de Linux aún no se ha probado en un servidor Linux real.
 
 Al terminar:
 
-- **Pantallas:** `https://<servidor>:6010` · **API:** `https://<servidor>:6011`.
+- **Pantallas:** `https://<servidor>:6010` · **API:** `https://<servidor>:6011`. Son los puertos por omisión: se eligen con `tecnm ports` (menú **O**), incluido el de la base de datos (solo en 127.0.0.1).
 - Instala el certificado raíz (`database/certs/ca.crt`) en cada equipo para quitar la advertencia: `tecnm cert help`.
-- Programa el respaldo diario: `tecnm schedule-backup` (Programador de tareas en Windows, crontab en Linux).
+- El respaldo diario (02:00) queda programado por el instalador (Programador de tareas en Windows, crontab en Linux). `tecnm status` avisa si falta; se reprograma con `tecnm schedule-backup`.
 
 ### Encender el asistente IA (opcional)
 
-1. Pon tus API keys gratuitas en `database/.env.prod` (ese archivo no se versiona; nunca las pongas en el
-   repositorio):
+Desde una terminal nueva (para que `tecnm` ya esté en el PATH): `tecnm ai install`, y después agrega al menos una API
+key de proveedor. Sirve cualquiera que OmniRoute soporte (NVIDIA, Gemini, OpenAI, Mistral…); ninguno es obligatorio.
 
-   ```text
-   NVIDIA_API_KEY=<tu clave de build.nvidia.com>
-   GEMINI_API_KEY=<tu clave de aistudio.google.com/apikey>
-   ```
+- **Menú:** `tecnm` → **I** (Asistente IA) → **Claves API**. Pide usuario y contraseña de un administrador del sistema,
+  y ahí se ven (enmascaradas), agregan, cambian y quitan las claves. Al escribir una clave, **Tab** la muestra u oculta.
+- **Sin menú:** `printf '%s
+%s
+' '<contraseña-admin>' '<api-key>' | tecnm ai keys add openai --model gpt-4o-mini --admin <usuario> --password-stdin`.
+  `ai keys list` y `ai keys remove <proveedor>` funcionan igual. `--model` solo hace falta con proveedores distintos de
+  NVIDIA y Gemini.
 
-2. Desde una terminal nueva (para que `tecnm` ya esté en el PATH), igual en Windows y Linux: `tecnm ai install`
-
-`tecnm ai install` enciende OmniRoute, crea el combo `tecnm-asistente`, conecta los proveedores con esas claves, crea la
-clave que usa la API, reinicia la API y hace una pregunta de prueba. Gemini es opcional (respaldo). Si falta una clave
-en `.env.prod`, el menú (`tecnm` → IA) la pide sin mostrarla. Se puede repetir: lo que ya existe se conserva. Al cambiar
-una clave de proveedor, cámbiala también en el panel de OmniRoute (`http://127.0.0.1:20128` en el servidor).
+Las claves quedan en OmniRoute (su volumen), no en el repositorio. `tecnm ai install` crea el combo `tecnm-asistente`
+con los modelos de los proveedores conectados, crea la clave que usa la API, la reinicia y hace una pregunta de
+prueba. Se puede repetir: lo que ya existe se conserva.
 
 Antes de usar datos institucionales reales, revisa la política de privacidad y retención de cada proveedor.
 
@@ -118,7 +118,9 @@ Antes de usar datos institucionales reales, revisa la política de privacidad y 
 | Crear administrador | `'<contraseña>' \| tecnm admin --user admin --email <correo> --password-stdin` (Bash: `echo '<contraseña>' \| tecnm admin ...`) |
 | Certificado | `tecnm cert` · `tecnm cert renew --yes` · `tecnm cert help` |
 | Asistente IA | `tecnm ai install` · `tecnm ai status` · `tecnm ai test` · `tecnm ai disable` |
-| Todo lo demás | `tecnm help` |
+| API keys de la IA (solo administradores) | `tecnm ai keys list` · `add <proveedor>` · `remove <proveedor>` |
+| Puertos (pantallas, API, base de datos) | `tecnm ports` · `tecnm ports set --web 6010 --api 6011 --db 5435 --yes` |
+| Todo lo demás | `tecnm help` (en el menú, la tecla **?**) |
 
 Puertos, seguridad, respaldos y la IA en detalle: [`specs/deployment.spec.md`](specs/deployment.spec.md).
 
@@ -126,169 +128,30 @@ Puertos, seguridad, respaldos y la IA en detalle: [`specs/deployment.spec.md`](s
 
 ## Instalación para desarrollo
 
-Desde la raíz del repositorio clonado. Los pasos 1 a 4 se hacen una sola vez por equipo.
+Es el mismo instalador de arriba: clonar y ejecutar un solo comando. Pide únicamente los datos del primer administrador
+(usuario, correo y contraseña; al escribirla, **Tab** la muestra u oculta).
 
 **Windows (PowerShell)**
 
 ```powershell
-# 1. Base de datos (PostgreSQL en el puerto 5433). Escribe una contraseña en POSTGRES_PASSWORD y guarda.
-if (-not (Test-Path database/.env)) { Copy-Item database/.env.example database/.env }
-notepad database/.env | Out-Null
-docker compose -f database/docker-compose.yml --env-file database/.env up -d --wait
-
-# 2. Esquema y scripts, en el orden de scripts/README.md.
-docker exec tecnm_inventario_db mkdir -p /tmp/tecnm
-docker cp scripts tecnm_inventario_db:/tmp/tecnm/
-docker cp database.sql tecnm_inventario_db:/tmp/tecnm/
-$db = 'psql -q -U $POSTGRES_USER -d $POSTGRES_DB -v ON_ERROR_STOP=1'
-foreach ($m in Select-String -Path scripts/README.md -Pattern '^psql "\$DATABASE_URL" -f (\S+)') {
-  $file = $m.Matches[0].Groups[1].Value
-  Write-Host "== $file"
-  docker exec -w /tmp/tecnm/scripts tecnm_inventario_db sh -c ($db + " -f $file")
-  if ($LASTEXITCODE -ne 0) { break }
-}
-
-# 3. Secretos de la API (se guardan en tu usuario con user-secrets, no en el repo).
-$api = 'backend/TecnmInventario.Api.csproj'
-$pass = (Select-String -Path database/.env -Pattern '^POSTGRES_PASSWORD=(.*)$').Matches[0].Groups[1].Value.Trim()
-$key = New-Object byte[] 64
-[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($key)
-dotnet user-secrets set 'ConnectionStrings:Default' "Host=localhost;Port=5433;Database=tecnm_inventario;Username=tecnm_dev;Password=$pass" --project $api
-dotnet user-secrets set 'Jwt:Secret' ([Convert]::ToBase64String($key)) --project $api
-dotnet user-secrets set 'Jwt:Issuer' 'tecnm-inventario' --project $api
-dotnet user-secrets set 'Jwt:Audience' 'tecnm-inventario' --project $api
-dotnet user-secrets set 'Storage:LocalPath' "$PWD/backend/storage/documents" --project $api
-
-# 4. Primer administrador (usuario admin_local) con la contraseña que elijas.
-$hash = dotnet run --project backend/tools/PasswordHasher -- '<tu-contraseña>' | Select-Object -Last 1
-docker exec -w /tmp/tecnm/scripts tecnm_inventario_db sh -c ($db + " -v hash='$hash' -f seed-dev-admin.sql")
-
-# 5. Arranque (cada vez), en dos terminales.
-npm install --prefix frontend                              # solo la primera vez
-dotnet run --project backend/TecnmInventario.Api.csproj    # API: http://localhost:5112
-npm run dev --prefix frontend                              # Pantallas: http://localhost:5173
-```
-
-Si `npm` dice "la ejecución de scripts está deshabilitada", usa `npm.cmd`.
-
-**Linux o macOS (Bash)**
-
-```bash
-# 1. Base de datos (PostgreSQL en el puerto 5433). Escribe una contraseña en POSTGRES_PASSWORD y guarda.
-[ -f database/.env ] || cp database/.env.example database/.env
-${EDITOR:-nano} database/.env
-docker compose -f database/docker-compose.yml --env-file database/.env up -d --wait
-
-# 2. Esquema y scripts, en el orden de scripts/README.md.
-cd scripts
-grep -oE '^psql "\$DATABASE_URL" -f [^ ]+' README.md | awk '{print $4}' | while read -r f; do
-  echo "== $f"
-  docker exec -i tecnm_inventario_db sh -c 'psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < "$f" || break
-done
-cd ..
-
-# 3. Secretos de la API (se guardan en tu usuario con user-secrets, no en el repo).
-API=backend/TecnmInventario.Api.csproj
-PASS=$(grep '^POSTGRES_PASSWORD=' database/.env | cut -d= -f2-)
-dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5433;Database=tecnm_inventario;Username=tecnm_dev;Password=$PASS" --project $API
-dotnet user-secrets set "Jwt:Secret" "$(openssl rand -base64 64 | tr -d '\n')" --project $API
-dotnet user-secrets set "Jwt:Issuer" "tecnm-inventario" --project $API
-dotnet user-secrets set "Jwt:Audience" "tecnm-inventario" --project $API
-dotnet user-secrets set "Storage:LocalPath" "$PWD/backend/storage/documents" --project $API
-
-# 4. Primer administrador (usuario admin_local) con la contraseña que elijas.
-HASH=$(dotnet run --project backend/tools/PasswordHasher -- '<tu-contraseña>' | tail -1)
-docker exec -i tecnm_inventario_db sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1 -v hash='$HASH'" < scripts/seed-dev-admin.sql
-
-# 5. Arranque (cada vez), en dos terminales.
-npm install --prefix frontend                              # solo la primera vez
-dotnet run --project backend/TecnmInventario.Api.csproj    # API: http://localhost:5112
-npm run dev --prefix frontend                              # Pantallas: http://localhost:5173
-```
-
-Entra a **http://localhost:5173** con `admin_local`. Si ya configuraste los user-secrets antes, salta el paso 3 (los
-reemplazaría).
-
-### Asistente IA en desarrollo (opcional)
-
-Pon tus API keys en `database/.env` (`NVIDIA_API_KEY`, `GEMINI_API_KEY`; ese archivo no se versiona). El bloque genera
-los secretos de OmniRoute, lo enciende, crea el combo, conecta los proveedores con esas claves y le da la clave a la
-API. Se puede repetir: salta lo que ya existe.
-
-**Windows (PowerShell)**
-
-```powershell
-$envFile = 'database/.env'
-function Get-EnvValue($name) { $m = Select-String $envFile -Pattern "^$name=(.*)$"; if ($m) { $m.Matches[0].Groups[1].Value.Trim() } else { '' } }
-
-# Secretos de OmniRoute (solo los que falten).
-$text = Get-Content $envFile -Raw
-foreach ($k in 'OMNIROUTE_PASSWORD', 'OMNIROUTE_JWT_SECRET', 'OMNIROUTE_API_KEY_SECRET') {
-  if ($text -notmatch "(?m)^$k=\S") {
-    $b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
-    $v = [Convert]::ToBase64String($b).TrimEnd('=').Replace('+', '-').Replace('/', '_')
-    if ($text -match "(?m)^$k=") { $text = $text -replace "(?m)^$k=.*$", "$k=$v" } else { $text = $text.TrimEnd() + "`n$k=$v`n" }
-  }
-}
-Set-Content $envFile $text -NoNewline -Encoding ascii
-docker compose -f database/docker-compose.yml --env-file database/.env --profile ia up -d --wait omniroute
-
-# Combo, proveedores y clave de la API.
-$or = 'http://localhost:20128'
-Invoke-RestMethod "$or/api/auth/login" -Method Post -ContentType 'application/json' -Body (@{ password = (Get-EnvValue 'OMNIROUTE_PASSWORD') } | ConvertTo-Json) -SessionVariable s | Out-Null
-if (-not ((Invoke-RestMethod "$or/api/combos" -WebSession $s).combos | Where-Object name -eq 'tecnm-asistente')) {
-  $combo = @{ name = 'tecnm-asistente'; strategy = 'priority'; models = @('nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b', 'gemini/gemini-3.1-flash-lite', 'nvidia/nvidia/nemotron-3.5-lightning-30b-a3b') }
-  Invoke-RestMethod "$or/api/combos" -Method Post -ContentType 'application/json' -Body ($combo | ConvertTo-Json) -WebSession $s | Out-Null
-}
-$connected = (Invoke-RestMethod "$or/api/providers" -WebSession $s).connections.provider
-foreach ($p in 'nvidia', 'gemini') {
-  $key = Get-EnvValue "$($p.ToUpper())_API_KEY"
-  if ($key -and $connected -notcontains $p) {
-    Invoke-RestMethod "$or/api/providers" -Method Post -ContentType 'application/json' -Body (@{ provider = $p; name = "tecnm-$p"; apiKey = $key } | ConvertTo-Json) -WebSession $s | Out-Null
-  }
-}
-$api = 'backend/TecnmInventario.Api.csproj'
-if (-not (dotnet user-secrets list --project $api | Select-String '^Ia:ApiKey')) {
-  $apiKey = (Invoke-RestMethod "$or/api/keys" -Method Post -ContentType 'application/json' -Body (@{ name = 'tecnm-api-dev'; cacheDefaultMode = 'bypass' } | ConvertTo-Json) -WebSession $s).key
-  dotnet user-secrets set 'Ia:ApiKey' $apiKey --project $api
-}
+git clone <url-del-repo> tecnm-inventario
+cd tecnm-inventario
+powershell -ExecutionPolicy Bypass -File database\instalar.ps1 -HostName localhost
 ```
 
 **Linux o macOS (Bash)**
 
 ```bash
-envv() { grep "^$1=" database/.env | cut -d= -f2-; }
-
-# Secretos de OmniRoute (solo los que falten).
-for k in OMNIROUTE_PASSWORD OMNIROUTE_JWT_SECRET OMNIROUTE_API_KEY_SECRET; do
-  if [ -z "$(envv $k)" ]; then
-    grep -v "^$k=" database/.env > database/.env.tmp && mv database/.env.tmp database/.env
-    echo "$k=$(openssl rand -base64 48 | tr -d '\n=+/')" >> database/.env
-  fi
-done
-docker compose -f database/docker-compose.yml --env-file database/.env --profile ia up -d --wait omniroute
-
-# Combo, proveedores y clave de la API.
-OR=http://localhost:20128; JAR=$(mktemp)
-curl -s -c "$JAR" -H 'Content-Type: application/json' -d "{\"password\":\"$(envv OMNIROUTE_PASSWORD)\"}" $OR/api/auth/login > /dev/null
-curl -s -b "$JAR" $OR/api/combos | grep -q '"name":"tecnm-asistente"' || curl -s -b "$JAR" -H 'Content-Type: application/json' $OR/api/combos \
-  -d '{"name":"tecnm-asistente","strategy":"priority","models":["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b","gemini/gemini-3.1-flash-lite","nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]}' > /dev/null
-for p in nvidia gemini; do
-  KEY=$(envv "$(echo $p | tr a-z A-Z)_API_KEY")
-  if [ -n "$KEY" ] && ! curl -s -b "$JAR" $OR/api/providers | grep -q "\"provider\":\"$p\""; then
-    curl -s -b "$JAR" -H 'Content-Type: application/json' $OR/api/providers -d "{\"provider\":\"$p\",\"name\":\"tecnm-$p\",\"apiKey\":\"$KEY\"}" > /dev/null
-  fi
-done
-API=backend/TecnmInventario.Api.csproj
-dotnet user-secrets list --project $API | grep -q '^Ia:ApiKey' || dotnet user-secrets set "Ia:ApiKey" \
-  "$(curl -s -b "$JAR" -H 'Content-Type: application/json' $OR/api/keys -d '{"name":"tecnm-api-dev","cacheDefaultMode":"bypass"}' | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')" --project $API
-rm -f "$JAR"
+git clone <url-del-repo> tecnm-inventario
+cd tecnm-inventario
+bash database/instalar.sh --host localhost
 ```
 
-Reinicia la API y aparece el botón **Pregúntale**. Para encender OmniRoute las siguientes veces:
-`docker compose -f database/docker-compose.yml --env-file database/.env --profile ia up -d omniroute`. Su panel queda
-en http://localhost:20128 (contraseña `OMNIROUTE_PASSWORD` de `database/.env`). Usa solo datos de prueba.
-
+Con eso quedan la base de datos, la API y las pantallas en `https://localhost:6010`. Para trabajar con recarga en
+caliente usa `tecnm sandbox` (BD de desarrollo, `dotnet run` en 5112 y vite en 5173; requiere .NET SDK y Node).
+Para probar con volumen: `tecnm sandbox seed` carga 100,000 activos falsos (`SBX-…`) en la BD de desarrollo y
+`tecnm sandbox clear --yes` los borra sin tocar los reales.
+El asistente IA y los puertos se configuran desde el mismo menú `tecnm`, como en producción.
 
 ---
 

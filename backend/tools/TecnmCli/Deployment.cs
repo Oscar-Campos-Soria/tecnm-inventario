@@ -34,15 +34,16 @@ internal sealed partial class Deployment(string root)
         return null;
     }
 
-    private string[] Compose(params string[] args) => ["compose", "-f", ComposeFile, "--env-file", EnvFile, .. args];
+    private string[] Compose(params string[] args) =>
+        ["compose", "-f", ComposeFile, .. (Ports.Db is not null ? new[] { "-f", DbPortFile } : []), "--env-file", EnvFile, .. args];
 
     private Dictionary<string, string> Env => File.Exists(EnvFile)
         ? ProdEnv.Parse(File.ReadAllText(EnvFile))
         : new Dictionary<string, string>();
 
     private string Host => Env.GetValueOrDefault("PUBLIC_HOST", "localhost");
-    public string WebUrl => $"https://{Host}:6010";
-    private string HealthUrl => $"https://{Host}:6011/api/health";
+    public string WebUrl => $"https://{Host}:{Ports.Web}";
+    private string HealthUrl => $"https://{Host}:{Ports.Api}/api/health";
     public bool IsInstalled => File.Exists(EnvFile);
 
     private string[] Psql(params string[] extra)
@@ -66,17 +67,38 @@ internal sealed partial class Deployment(string root)
         var installed = IsInstalled;
         var cert = Certificates.ReadServer(CertDir);
         var aiEnabled = installed && AiGateway.Enabled(Env);
+        var containers = withContainers && installed && docker ? Containers() : [];
+        var aiHealthy = aiEnabled && docker && AiHealthy();
         return new StatusInfo(
             Installed: installed,
             DockerAvailable: docker,
             Healthy: installed && IsHealthy(),
             WebUrl: WebUrl,
             HealthUrl: HealthUrl,
-            Containers: withContainers && installed && docker ? Containers() : [],
+            Containers: containers,
             CertificateDaysLeft: cert is null ? null : (cert.NotAfter - DateTime.Now).Days,
             LastBackup: BackupStamps().FirstOrDefault(),
             AiEnabled: aiEnabled,
-            AiHealthy: aiEnabled && docker && AiHealthy());
+            AiHealthy: aiHealthy,
+            BackupScheduled: installed && BackupScheduled(),
+            Services: BuildServices(installed, containers, aiHealthy));
+    }
+
+    private List<ServiceInfo> BuildServices(bool installed, IReadOnlyList<ContainerInfo> containers, bool aiHealthy)
+    {
+        bool Up(string service) => containers.Any(c => c.Service == service && c.State == "running");
+        var p = Ports;
+        List<ServiceInfo> list =
+        [
+            new("Pantallas", $"https://{Host}:{p.Web}", installed && Up("web")),
+            new("API", $"https://{Host}:{p.Api}", installed && Up("api")),
+            new("Base de datos", p.Db is { } db ? $"127.0.0.1:{db}" : "red interna de Docker", installed && Up("db")),
+            new("Asistente IA", AiGateway.LocalUrl, aiHealthy),
+            // El sandbox no corre en Docker: se mira si algo escucha en sus puertos.
+            new("Sandbox (pantallas)", "http://localhost:5173", PortRules.IsListening(5173)),
+            new("Sandbox (API)", "http://localhost:5112", PortRules.IsListening(5112)),
+        ];
+        return list;
     }
 
     /// <summary>docker compose ps en JSON: una línea por contenedor o un arreglo, según la versión de compose.</summary>
@@ -110,12 +132,17 @@ internal sealed partial class Deployment(string root)
         if (status.Containers.Count == 0) Ui.Warn(status.Installed ? "Sin contenedores (o Docker no responde)." : "No instalado: tecnm install.");
         foreach (var c in status.Containers)
             Ui.Info($"  {(c.State == "running" ? "●" : "○")} {c.Service,-6} {c.Status}");
+        Ui.Title("Servicios");
+        foreach (var s in status.Services)
+            Ui.Info(s.Running ? $"  ● {s.Name,-20} {s.Where}" : $"  ○ {s.Name,-20} apagado");
         Ui.Title("Salud");
         if (!status.DockerAvailable) Ui.Error("Docker no responde.");
         if (status.Healthy) Ui.Ok($"API y base de datos responden ({HealthUrl})");
         else Ui.Error($"Sin respuesta en {HealthUrl}");
         Ui.Info($"Pantallas: {WebUrl}");
         Ui.Info($"Certificado: {(status.CertificateDaysLeft is { } d ? $"{d} días" : "no hay")}   Último respaldo: {status.LastBackup ?? "ninguno"}");
+        if (status.Installed && !status.BackupScheduled) Ui.Warn("Respaldo diario NO programado: opción P o tecnm schedule-backup.");
+        else if (status.Installed) Ui.Info("Respaldo diario: programado (02:00)");
         Ui.Info($"Asistente IA: {(status.AiEnabled ? (status.AiHealthy ? "listo" : "sin responder") : "apagado")}");
     }
 
@@ -244,7 +271,9 @@ internal sealed partial class Deployment(string root)
         Ui.Title("Listo");
         Ui.Info($"Pantallas: {WebUrl}");
         Ui.Info("Instala el certificado raíz en cada equipo para quitar la advertencia (opción C o tecnm cert help).");
-        Ui.Info("Programa el respaldo diario con la opción P o tecnm schedule-backup.");
+        // Un sistema sin respaldo automático se olvida: se programa solo. Con "dotnet run" no se puede (necesita el exe).
+        try { ScheduleBackup(); }
+        catch (CliException ex) { Ui.Warn($"{ex.Message} Programa el respaldo diario con la opción P o tecnm schedule-backup."); }
         return true;
     }
 
@@ -356,6 +385,15 @@ internal sealed partial class Deployment(string root)
         return true;
     }
 
+    private const string BackupTaskName = "TecNM Inventario respaldo";
+
+    /// <summary>¿Hay un respaldo diario programado (Programador de tareas en Windows, crontab en Linux)?</summary>
+    public bool BackupScheduled()
+    {
+        if (OperatingSystem.IsWindows()) return Shell.Capture("schtasks", ["/Query", "/TN", BackupTaskName]).Code == 0;
+        return Shell.Capture("crontab", ["-l"]).Output.Contains(" respaldar", StringComparison.Ordinal);
+    }
+
     public bool ScheduleBackup()
     {
         Ui.Title("Programar respaldo diario (02:00)");
@@ -365,9 +403,9 @@ internal sealed partial class Deployment(string root)
                 "Con 'dotnet run' no se puede programar: usa el tecnm publicado.", "database/instalar.ps1 o database/instalar.sh");
         if (OperatingSystem.IsWindows())
         {
-            var code = Shell.Stream("schtasks", ["/Create", "/F", "/SC", "DAILY", "/ST", "02:00", "/TN", "TecNM Inventario respaldo", "/TR", $"\"{exe}\" respaldar"]);
+            var code = Shell.Stream("schtasks", ["/Create", "/F", "/SC", "DAILY", "/ST", "02:00", "/TN", BackupTaskName, "/TR", $"\"{exe}\" respaldar"]);
             if (code != 0) { Ui.Error("schtasks no pudo crear la tarea."); return false; }
-            Ui.Ok("Tarea 'TecNM Inventario respaldo' creada en el Programador de tareas.");
+            Ui.Ok($"Tarea '{BackupTaskName}' creada en el Programador de tareas.");
             return true;
         }
 
@@ -490,4 +528,5 @@ internal sealed record ContainerInfo(string Service, string State, string Health
 internal sealed record CertificateInfo(string Subject, string NotAfter, int DaysLeft);
 
 internal sealed record StatusInfo(bool Installed, bool DockerAvailable, bool Healthy, string WebUrl, string HealthUrl,
-    IReadOnlyList<ContainerInfo> Containers, int? CertificateDaysLeft, string? LastBackup, bool AiEnabled, bool AiHealthy);
+    IReadOnlyList<ContainerInfo> Containers, int? CertificateDaysLeft, string? LastBackup, bool AiEnabled, bool AiHealthy, bool BackupScheduled,
+    IReadOnlyList<ServiceInfo> Services);

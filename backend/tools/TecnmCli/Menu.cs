@@ -19,9 +19,11 @@ internal static class Menu
         new("9", "Instalar por primera vez", "Instalación", "install --host <ip>"),
         new("5", "Actualizar a la versión actual", "Instalación", "update --yes"),
         new("8", "Crear / reactivar administrador", "Instalación", "admin --user <u> --email <correo> --password-stdin"),
+        new("O", "Puertos (web, API, base de datos)", "Instalación", "ports | ports set --web N --api N --db N --yes"),
         new("C", "Certificado HTTPS", "Instalación", "cert status | cert renew --yes | cert help"),
         new("I", "Asistente IA", "Instalación", "ai status | ai install | ai test | ai disable"),
         new("S", "Sandbox (desarrollo en este equipo)", "Desarrollo", "sandbox"),
+        new("?", "Ver todos los comandos", "Ayuda", "help"),
         new("0", "Salir", " ", null),
     ];
 
@@ -30,7 +32,7 @@ internal static class Menu
         while (true)
         {
             // Una consulta por vuelta: el panel se redibuja con cada flecha y no debe volver a llamar a docker.
-            var status = d.GetStatus(withContainers: false);
+            var status = d.GetStatus();
             var key = Ui.Choose("¿Qué quieres hacer?", Main, () => Header(status));
             if (key is "0" or "") return ExitCodes.Ok;
             try
@@ -62,6 +64,9 @@ internal static class Menu
             (state, color),
             ($"{cert}   ·   Último respaldo: {s.LastBackup ?? "ninguno"}   ·   {ai}",
                 s.CertificateDaysLeft is < 30 || s.LastBackup is null ? ConsoleColor.Yellow : ConsoleColor.Gray),
+            .. s.Services.Select(v => v.Running ? ($"● {v.Name,-20} {v.Where}", ConsoleColor.Green) : ($"○ {v.Name,-20} apagado", ConsoleColor.DarkGray)),
+            s.BackupScheduled ? ("Respaldo diario: ● programado (02:00)", ConsoleColor.Gray)
+                : ("Respaldo diario: ○ NO programado: elige P", ConsoleColor.Yellow),
         ]);
     }
 
@@ -90,8 +95,10 @@ internal static class Menu
                 if (d.Install(host) && Ui.Confirm("¿Crear ahora el primer administrador?")) CreateAdmin(d);
                 break;
             case "C": Certificate(d); break;
+            case "O": Ports(d); break;
+            case "?": ShowCommands(); break;
             case "P": d.ScheduleBackup(); break;
-            case "S": Sandbox.Run(d.Root); break;
+            case "S": SandboxMenu(d); break;
             case "I": Ai(d); break;
             default: Ui.Warn("Opción no válida."); break;
         }
@@ -125,6 +132,40 @@ internal static class Menu
         d.CreateAdmin(username, email, first, last, password);
     }
 
+    private static void SandboxMenu(Deployment d)
+    {
+        MenuItem[] items =
+        [
+            new("1", "Iniciar el sandbox (BD, API y pantallas)", "Sandbox", "sandbox"),
+            new("2", "Cargar datos de prueba (100,000 activos)", "Sandbox", "sandbox seed [--count N]"),
+            new("3", "Borrar los datos de prueba", "Sandbox", "sandbox clear --yes"),
+            new("0", "Volver", " "),
+        ];
+        switch (Ui.Choose("Sandbox (desarrollo en este equipo)", items, () => Ui.Info($"\n  Activos de prueba cargados: {SandboxData.Count()}")))
+        {
+            case "1": Sandbox.Run(d.Root); break;
+            case "2":
+                if (int.TryParse(Ui.Ask("¿Cuántos?", SandboxData.DefaultCount.ToString()), out var n)) SandboxData.Seed(n);
+                else Ui.Error("Escribe un número.");
+                break;
+            case "3":
+                if (Ui.Confirm("Se borran todos los activos SBX-… de la BD de desarrollo. ¿Continuar?")) SandboxData.Clear();
+                break;
+        }
+    }
+
+    private static void Ports(Deployment d)
+    {
+        var now = d.ShowPorts();
+        if (!Ui.Confirm("¿Cambiarlos?")) return;
+        int Ask(string label, int current) => int.TryParse(Ui.Ask(label, current.ToString()), out var n) ? n : -1;
+        var web = Ask("Puerto de las pantallas", now.Web);
+        var api = Ask("Puerto de la API", now.Api);
+        var dbText = Ui.Ask("Puerto de la base de datos en 127.0.0.1 (off = no publicar)", now.Db?.ToString() ?? "off");
+        int? db = dbText == "off" ? null : int.TryParse(dbText, out var n) ? n : -1;
+        if (Ui.Confirm("Se reconstruyen las pantallas y se reinician web y api. ¿Continuar?")) d.SetPorts(new PortSet(web, api, db));
+    }
+
     private static void Certificate(Deployment d)
     {
         MenuItem[] items =
@@ -153,6 +194,7 @@ internal static class Menu
             new("2", "Estado y memoria", "Asistente IA", "ai status"),
             new("3", "Probar", "Asistente IA", "ai test"),
             new("4", "Apagar (conserva claves y combos)", "Asistente IA", "ai disable"),
+            new("5", "Claves API de proveedores (pide administrador)", "Asistente IA", "ai keys list | add <proveedor> | remove <proveedor>"),
             new("0", "Volver", " "),
         ];
         switch (Ui.Choose("Asistente IA (carga masiva y Pregúntale)", items, () => Ui.Info($"\n  {line}")))
@@ -161,6 +203,67 @@ internal static class Menu
             case "2": d.AiStatus(); break;
             case "3": d.AiTest(); break;
             case "4": d.AiDisable(); break;
+            case "5": AiKeys(d); break;
         }
+    }
+
+    /// <summary>Candado: usuario y contraseña de un administrador del sistema (3 intentos).</summary>
+    private static bool AdminGate(Deployment d)
+    {
+        Ui.Title("Solo administradores");
+        Ui.Info("Para ver o cambiar las API keys entra con un usuario ADMIN del sistema.");
+        for (var attempt = 1; attempt <= Deployment.AdminAttempts; attempt++)
+        {
+            var user = Ui.Ask("Usuario administrador");
+            var password = Ui.Secret("Contraseña");
+            if (d.VerifyAdmin(user, password)) { Ui.Ok("Acceso concedido."); return true; }
+            Ui.Error($"Usuario o contraseña de administrador incorrectos ({attempt}/{Deployment.AdminAttempts}).");
+        }
+        return false;
+    }
+
+    private static void AiKeys(Deployment d)
+    {
+        if (!AdminGate(d)) { Ui.Error("Demasiados intentos."); return; }
+        while (true)
+        {
+            MenuItem[] items =
+            [
+                new("1", "Ver claves conectadas", "Claves API", "ai keys list"),
+                new("2", "Agregar o cambiar una clave", "Claves API", "ai keys add <proveedor> [--model M]"),
+                new("3", "Quitar una clave", "Claves API", "ai keys remove <proveedor>"),
+                new("4", "Mostrar la clave de la API de IA (lupa)", "Claves API", null),
+                new("0", "Volver", " "),
+            ];
+            var key = Ui.Choose("Claves API de proveedores de IA", items);
+            if (key is "0" or "") return;
+            switch (key)
+            {
+                case "1": d.AiKeysList(); break;
+                case "2":
+                    var provider = Ui.Ask("Proveedor (nvidia, gemini, openai, mistral…)").Trim().ToLowerInvariant();
+                    if (provider.Length == 0) break;
+                    var apiKey = Ui.Secret($"API key de {provider}");
+                    var model = Deployment.HasDefaultModel(provider) ? null : Ui.Ask($"Modelo de {provider} (p. ej. gpt-4o-mini)");
+                    d.AiKeyAdd(provider, apiKey, model);
+                    break;
+                case "3":
+                    var rm = Ui.Ask("Proveedor a quitar").Trim().ToLowerInvariant();
+                    if (rm.Length > 0 && Ui.Confirm($"¿Quitar la clave de {rm}?")) d.AiKeyRemove(rm);
+                    break;
+                case "4":
+                    Ui.Info(d.AiGatewayKey() is { } shown ? $"IA_API_KEY: {shown}" : "No hay IA_API_KEY: corre ai install.");
+                    Ui.Info("Las claves de los proveedores no se pueden mostrar: OmniRoute solo las guarda cifradas (solo prefijo).");
+                    break;
+            }
+            Ui.Pause();
+        }
+    }
+
+    private static void ShowCommands()
+    {
+        Ui.Title("Comandos de tecnm (sin menú)");
+        foreach (var (usage, description) in Commands.Help) Ui.Info($"  tecnm {usage}\n      {description}");
+        Ui.Info("\nOpciones: --json (salida JSON) · --yes (confirma) · sin argumentos abre este menú.");
     }
 }

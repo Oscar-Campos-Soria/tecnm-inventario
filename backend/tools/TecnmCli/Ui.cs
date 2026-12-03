@@ -68,25 +68,38 @@ internal static class Ui
     public static bool Confirm(string question) =>
         Ask($"{question} (s/n)", "n").StartsWith("s", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Lee una contraseña sin mostrarla.</summary>
+    /// <summary>Lee una contraseña sin mostrarla; Tab la muestra u oculta (la "lupa") mientras se escribe.</summary>
     public static string Secret(string question)
     {
         Console.Write($"{question}: ");
         if (Console.IsInputRedirected)
             return Console.ReadLine() ?? string.Empty;
 
+        Write("(Tab = mostrar/ocultar) ", ConsoleColor.DarkGray, newLine: false);
         var buffer = new StringBuilder();
+        var shown = false;
         while (true)
         {
             var key = Console.ReadKey(intercept: true);
             if (key.Key == ConsoleKey.Enter) break;
-            if (key.Key == ConsoleKey.Backspace)
+            if (key.Key == ConsoleKey.Tab)
             {
-                if (buffer.Length > 0) buffer.Length--;
+                shown = !shown;
+                // Redibuja lo escrito: en claro o borrado, sin salto de línea.
+                Console.Write(shown ? buffer.ToString() : new string('\b', buffer.Length) + new string(' ', buffer.Length) + new string('\b', buffer.Length));
+            }
+            else if (key.Key == ConsoleKey.Backspace)
+            {
+                if (buffer.Length > 0)
+                {
+                    buffer.Length--;
+                    if (shown) Console.Write("\b \b");
+                }
             }
             else if (!char.IsControl(key.KeyChar))
             {
                 buffer.Append(key.KeyChar);
+                if (shown) Console.Write(key.KeyChar);
             }
         }
         Console.WriteLine();

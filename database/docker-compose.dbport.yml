@@ -1,0 +1,10 @@
+# Lo suma `tecnm` solo cuando DB_PORT está en .env.prod: publica PostgreSQL en 127.0.0.1 (nunca en la red) para
+# herramientas locales (pgAdmin, DBeaver). Requiere una red no interna: la base sigue en "back" y no ve a web.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${DB_PORT}:5432"
+    networks: [dbexpose]
+
+networks:
+  dbexpose: {}

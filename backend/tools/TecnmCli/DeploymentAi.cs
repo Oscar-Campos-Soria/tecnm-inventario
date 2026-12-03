@@ -14,8 +14,8 @@ internal sealed partial class Deployment
 {
     public string AiStatusLine() => AiGateway.Enabled(Env) ? (AiHealthy() ? "IA: ● lista" : "IA: ○ sin responder") : "IA: apagada";
 
-    /// <param name="askKeys">API keys de los proveedores: TECNM_NVIDIA_API_KEY / TECNM_GEMINI_API_KEY, si no
-    /// NVIDIA_API_KEY / GEMINI_API_KEY de .env.prod; si faltan, el menú las pide sin mostrarlas (el comando directo nunca pregunta).</param>
+    /// <param name="askKeys">El menú pide las API keys (de cualquier proveedor) sin mostrarlas; el comando directo nunca
+    /// pregunta y solo toma TECNM_NVIDIA_API_KEY / TECNM_GEMINI_API_KEY (o NVIDIA_API_KEY / GEMINI_API_KEY de .env.prod).</param>
     public bool AiInstall(bool askKeys = false)
     {
         Ui.Title("Instalar asistente IA (OmniRoute)");
@@ -65,33 +65,27 @@ internal sealed partial class Deployment
             var login = http.PostAsJsonAsync("api/auth/login", new { password = Env["OMNIROUTE_PASSWORD"] }).GetAwaiter().GetResult();
             if (!login.IsSuccessStatusCode) { Ui.Error($"El panel de OmniRoute rechazó la contraseña ({(int)login.StatusCode})."); return null; }
 
-            var model = Env.GetValueOrDefault("IA_MODEL", AiGateway.DefaultModel);
-            var combos = http.GetFromJsonAsync<JsonNode>("api/combos").GetAwaiter().GetResult();
-            if (combos?["combos"]?.AsArray().All(c => c?["name"]?.GetValue<string>() != model) ?? true)
-            {
-                var combo = http.PostAsJsonAsync("api/combos", new { name = model, strategy = "priority", models = AiGateway.DefaultComboModels })
-                    .GetAwaiter().GetResult();
-                if (combo.IsSuccessStatusCode) Ui.Ok($"Combo {model} creado: {string.Join(" → ", AiGateway.DefaultComboModels)}.");
-                else Ui.Warn($"No se pudo crear el combo {model} ({(int)combo.StatusCode}); créalo en el panel.");
-            }
-
-            var connected = (http.GetFromJsonAsync<JsonNode>("api/providers").GetAwaiter().GetResult()?["connections"]?.AsArray() ?? [])
-                .Select(c => c?["provider"]?.GetValue<string>()).ToHashSet();
-            foreach (var (provider, name, site) in new[] { ("nvidia", "NVIDIA", "build.nvidia.com"), ("gemini", "GEMINI", "aistudio.google.com") })
+            var connected = ListProviders(http).Select(k => k.Provider).ToHashSet();
+            // NVIDIA y Gemini son solo atajos: si sus claves están en el entorno o en .env.prod se conectan solas.
+            foreach (var (provider, name) in new[] { ("nvidia", "NVIDIA"), ("gemini", "GEMINI") })
             {
                 if (connected.Contains(provider)) { Ui.Ok($"{name}: ya conectado."); continue; }
-                // Orden: variable de entorno, luego .env.prod (NVIDIA_API_KEY / GEMINI_API_KEY, no se versiona),
-                // y solo desde el menú se pregunta.
                 var apiKey = Environment.GetEnvironmentVariable($"TECNM_{name}_API_KEY") is { Length: > 0 } fromProcess ? fromProcess
-                    : Env.GetValueOrDefault($"{name}_API_KEY") is { Length: > 0 } fromEnvFile ? fromEnvFile
-                    : askKeys ? Ui.Secret($"API key de {name} ({site}; Enter para omitir)") : "";
-                if (apiKey.Trim().Length == 0) { Ui.Info($"{name}: sin clave, se omite."); continue; }
-                var added = http.PostAsJsonAsync("api/providers", new { provider, name = $"tecnm-{provider}", apiKey = apiKey.Trim() })
-                    .GetAwaiter().GetResult();
-                if (added.IsSuccessStatusCode) { connected.Add(provider); Ui.Ok($"{name}: conectado."); }
-                else Ui.Warn($"{name}: OmniRoute rechazó la clave ({(int)added.StatusCode}).");
+                    : Env.GetValueOrDefault($"{name}_API_KEY") ?? "";
+                if (apiKey.Trim().Length > 0 && ConnectProvider(http, provider, apiKey, null)) connected.Add(provider);
             }
-            providers = connected.Count(p => p is "nvidia" or "gemini");
+            // Desde el menú: las keys de cualquier proveedor que OmniRoute soporte, las que quieras.
+            while (askKeys)
+            {
+                var provider = Ui.Ask(connected.Count == 0 ? "Proveedor de IA (nvidia, gemini, openai, mistral…; Enter para omitir)"
+                    : "Otro proveedor (Enter para terminar)").Trim().ToLowerInvariant();
+                if (provider.Length == 0) break;
+                if (!ProviderPattern().IsMatch(provider)) { Ui.Warn("Nombre no válido: minúsculas, números y guiones."); continue; }
+                var apiKey = Ui.Secret($"API key de {provider}");
+                var model = AiGateway.DefaultModelsFor(provider).Length > 0 ? null : Ui.Ask($"Modelo de {provider} (p. ej. gpt-4o-mini)");
+                if (apiKey.Trim().Length >= 8 && ConnectProvider(http, provider, apiKey, model)) connected.Add(provider);
+            }
+            providers = connected.Count;
 
             // Una IA_API_KEY que OmniRoute ya no reconoce (volumen nuevo o borrado) se reemplaza.
             if (Env.GetValueOrDefault("IA_API_KEY") is { Length: > 0 } current && KeyWorks(current)) return "";
@@ -114,9 +108,9 @@ internal sealed partial class Deployment
     {
         Ui.Info("""
 
-            Falta al menos una API key de proveedor. Ponla en database/.env.prod (NVIDIA_API_KEY de build.nvidia.com,
-            GEMINI_API_KEY de aistudio.google.com) y vuelve a correr tecnm ai install, o córrelo desde el menú (las pide). También se pueden capturar en el panel (http://127.0.0.1:20128 en el servidor,
-            contraseña OMNIROUTE_PASSWORD de database/.env.prod).
+            Falta al menos una API key de proveedor (la que prefieras: NVIDIA, Gemini, OpenAI, Mistral…).
+            Agrégala desde el menú: I → Claves API (pide contraseña de administrador), o con tecnm ai keys add <proveedor>.
+            También se pueden capturar en el panel (http://127.0.0.1:20128 en el servidor, contraseña OMNIROUTE_PASSWORD de database/.env.prod).
             Antes de usar datos institucionales reales, revisa la política de datos de cada proveedor.
             """);
     }
