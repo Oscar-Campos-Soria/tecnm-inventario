@@ -20,7 +20,7 @@ internal static class Menu
         new("5", "Actualizar a la versión actual", "Instalación", "update --yes"),
         new("8", "Crear / reactivar administrador", "Instalación", "admin --user <u> --email <correo> --password-stdin"),
         new("O", "Puertos (web, API, base de datos)", "Instalación", "ports | ports set --web N --api N --db N --yes"),
-        new("C", "Certificado HTTPS", "Instalación", "cert status | cert renew --yes | cert help"),
+        new("C", "Certificado HTTPS", "Instalación", "cert status | cert trust | cert renew --yes | cert help"),
         new("I", "Asistente IA", "Instalación", "ai status | ai install | ai test | ai disable"),
         new("S", "Sandbox (desarrollo en este equipo)", "Desarrollo", "sandbox"),
         new("?", "Ver todos los comandos", "Ayuda", "help"),
@@ -143,7 +143,7 @@ internal static class Menu
         ];
         switch (Ui.Choose("Sandbox (desarrollo en este equipo)", items, () => Ui.Info($"\n  Activos de prueba cargados: {SandboxData.Count()}")))
         {
-            case "1": Sandbox.Run(d.Root); break;
+            case "1": Sandbox.Run(d); break;
             case "2":
                 if (int.TryParse(Ui.Ask("¿Cuántos?", SandboxData.DefaultCount.ToString()), out var n)) SandboxData.Seed(n);
                 else Ui.Error("Escribe un número.");
@@ -173,6 +173,7 @@ internal static class Menu
             new("1", "Regenerar el del servidor (misma CA)", "Certificado HTTPS", "cert renew --yes"),
             new("2", "Cómo instalar el certificado raíz", "Certificado HTTPS", "cert help"),
             new("3", "Usar uno entregado por sistemas", "Certificado HTTPS", "cert help"),
+            new("4", "Confiar en la CA en este equipo", "Certificado HTTPS", "cert trust"),
             new("0", "Volver", " "),
         ];
         switch (Ui.Choose("Certificado HTTPS", items, () => d.CertificateStatus()))
@@ -182,6 +183,7 @@ internal static class Menu
                 break;
             case "2": d.CertificateHelp(); break;
             case "3": d.CustomCertificateHelp(); break;
+            case "4": d.TrustCertificate(); break;
         }
     }
 

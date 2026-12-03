@@ -433,14 +433,15 @@ internal sealed partial class Deployment(string root)
         if (password.Length < 12) throw CliException.Usage("La contraseña debe tener al menos 12 caracteres.", null);
     }
 
-    public bool CreateAdmin(string username, string email, string first, string last, string password)
+    /// <param name="devPsql">Otra BD (la del sandbox): recibe los -v y devuelve los argumentos de docker. Sin él, producción.</param>
+    public bool CreateAdmin(string username, string email, string first, string last, string password, Func<string[], string[]>? devPsql = null, string role = "ADMIN")
     {
-        Ui.Title("Crear o reactivar administrador");
+        Ui.Title(role == "ADMIN" ? "Crear o reactivar administrador" : $"Crear o reactivar cuenta {role}");
         // Regla 21: usuario y correo se guardan y comparan en minúsculas, como RegisterValidator.Normalize.
         username = username.Trim().ToLowerInvariant();
         email = email.Trim().ToLowerInvariant();
         ValidateAdmin(username, email, first, last, password);
-        Ready();
+        if (devPsql is null) Ready();
 
         // Valores por variables de psql (:'x'): sin concatenar SQL con lo que escribió el usuario.
         // Una sola sentencia (atómica): alta o reactivación, revocar las sesiones previas (cambió la
@@ -451,7 +452,7 @@ internal sealed partial class Deployment(string root)
               SELECT status, is_deleted, role_id FROM app_users WHERE username = :'u'
             ), up AS (
               INSERT INTO app_users (username, email, password_hash, first_name, last_name, role_id, status, version)
-              SELECT :'u', :'e', :'h', :'fn', :'ln', role_id, 'activo', 1 FROM roles WHERE code = 'ADMIN'
+              SELECT :'u', :'e', :'h', :'fn', :'ln', role_id, 'activo', 1 FROM roles WHERE code = :'r'
               ON CONFLICT (username) DO UPDATE
                 SET password_hash = EXCLUDED.password_hash, role_id = EXCLUDED.role_id,
                     status = 'activo', is_deleted = false, updated_at = now()
@@ -466,16 +467,16 @@ internal sealed partial class Deployment(string root)
                    CASE WHEN up.inserted THEN 'INSERT' ELSE 'UPDATE' END,
                    CASE WHEN up.inserted THEN NULL
                         ELSE jsonb_build_object('Status', prev.status, 'IsDeleted', prev.is_deleted, 'RoleId', prev.role_id) END,
-                   jsonb_build_object('Username', :'u', 'Email', :'e', 'Role', 'ADMIN', 'Status', 'activo',
+                   jsonb_build_object('Username', :'u', 'Email', :'e', 'Role', :'r', 'Status', 'activo',
                                       'PasswordChanged', true, 'SessionsRevoked', (SELECT count(*) FROM rev),
                                       'Source', 'tecnm admin')
             FROM up LEFT JOIN prev ON true;
             """;
         var hash = BCrypt.Net.BCrypt.HashPassword(password);
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(sql));
-        var (code, output) = Shell.Capture("docker",
-            Psql("-v", $"u={username}", "-v", $"e={email}", "-v", $"h={hash}", "-v", $"fn={first}", "-v", $"ln={last}"), input);
-        if (code == 0) Ui.Ok($"Administrador '{username}' listo. Entra en {WebUrl}.");
+        string[] vars = ["-v", $"u={username}", "-v", $"e={email}", "-v", $"h={hash}", "-v", $"fn={first}", "-v", $"ln={last}", "-v", $"r={role}"];
+        var (code, output) = Shell.Capture("docker", devPsql is null ? Psql(vars) : devPsql(vars), input);
+        if (code == 0) Ui.Ok($"{(role == "ADMIN" ? "Administrador" : $"Cuenta {role}")} '{username}' listo. Entra en {(devPsql is null ? WebUrl : "http://localhost:5173")}.");
         else Ui.Error(output.Contains("app_users_email_key") ? "Ese correo ya lo usa otro usuario." : output.Trim());
         return code == 0;
     }
@@ -503,6 +504,30 @@ internal sealed partial class Deployment(string root)
         Certificates.Issue(CertDir, Host, DateTimeOffset.Now);
         Ui.Ok($"Certificado emitido para {Host}.");
         return Shell.Stream("docker", Compose("restart", "web")) == 0;
+    }
+
+    /// <summary>Agrega la CA propia a las autoridades de confianza del usuario (Windows). En otros sistemas, las instrucciones.</summary>
+    public bool TrustCertificate()
+    {
+        Ui.Title("Confiar en la CA en este equipo");
+        var ca = Path.Combine(CertDir, Certificates.CaCert);
+        if (!File.Exists(ca))
+            throw new CliException(ExitCodes.NotReady, "NO_CERTIFICATE", "No hay CA todavía.", "tecnm install");
+        if (!OperatingSystem.IsWindows()) { CertificateHelp(); return true; }
+
+        using var cert = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificateFromFile(ca);
+        using var store = new System.Security.Cryptography.X509Certificates.X509Store(
+            System.Security.Cryptography.X509Certificates.StoreName.Root, System.Security.Cryptography.X509Certificates.StoreLocation.CurrentUser);
+        store.Open(System.Security.Cryptography.X509Certificates.OpenFlags.ReadWrite);
+        if (store.Certificates.Find(System.Security.Cryptography.X509Certificates.X509FindType.FindByThumbprint, cert.Thumbprint, false).Count > 0)
+        {
+            Ui.Ok("Este equipo ya confiaba en la CA.");
+            return true;
+        }
+        Ui.Info("Windows va a pedir confirmación: acepta para que el navegador deje de avisar.");
+        store.Add(cert);
+        Ui.Ok($"CA «{cert.GetNameInfo(System.Security.Cryptography.X509Certificates.X509NameType.SimpleName, false)}» agregada. Cierra y abre el navegador.");
+        return true;
     }
 
     public void CertificateHelp()

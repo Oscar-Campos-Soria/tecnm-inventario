@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AssistantWidget from '../../modules/assistant/components/AssistantWidget.vue'
+import WelcomeGate from '../../modules/auth/components/WelcomeGate.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '../../shared/components/BrandMark.vue'
@@ -180,6 +181,9 @@ async function handleLogout() {
 
     <!-- Asistente IA: solo si el rol lo permite; el componente se oculta solo si el modelo no responde. -->
     <AssistantWidget v-if="hasPermission('assistant.use')" />
+
+    <!-- Bienvenida de primer ingreso (SSO de profesor/personal); se muestra una vez. -->
+    <WelcomeGate />
   </div>
 </template>
 

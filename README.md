@@ -49,7 +49,8 @@ la ves u ocultas mientras la escribes):
 3. Levanta la base de datos, la API y las pantallas, y aplica el esquema.
 4. **Programa el respaldo diario** de las 02:00.
 
-Al terminar entra a **https://localhost:6010**. En un servidor, cambia `localhost` por su IP o nombre
+Al terminar entra a **https://localhost:6010**. *(Este camino es para usar o desplegar el sistema. Si vas a
+programar, ve a [Desarrollo](#desarrollo): ahí no necesitas esta instalación.)* En un servidor, cambia `localhost` por su IP o nombre
 (`-HostName 10.0.0.5`). Volver a ejecutar el instalador es seguro.
 
 > El instalador de Linux todavía no se ha probado en un servidor Linux real.
@@ -139,12 +140,12 @@ levantado:
 | Respaldar · listar · restaurar | `tecnm backup` · `tecnm backup list` · `tecnm restore --backup <fecha> --yes` |
 | Elegir los puertos | `tecnm ports` · `tecnm ports set --web 6010 --api 6011 --db 5435 --yes` |
 | Crear un administrador | `tecnm admin --user admin --email <correo> --password-stdin` |
-| Certificado HTTPS | `tecnm cert` · `tecnm cert renew --yes` · `tecnm cert help` |
+| Certificado HTTPS | `tecnm cert` · `tecnm cert trust` · `tecnm cert renew --yes` · `tecnm cert help` |
 | Programar el respaldo diario | `tecnm schedule-backup` (el instalador ya lo hace) |
 | Asistente IA | `tecnm ai install` · `status` · `test` · `disable` |
 | API keys de la IA | `tecnm ai keys list` · `add <proveedor>` · `remove <proveedor>` |
 | Desarrollar con recarga en caliente | `tecnm sandbox` |
-| Datos de prueba | `tecnm sandbox seed` · `tecnm sandbox clear --yes` |
+| Datos de prueba | `tecnm sandbox seed` · `tecnm sandbox clear --yes` · `tecnm sandbox credentials` · `tecnm sandbox admin --user U --email E --password-stdin` |
 | Todo lo demás | `tecnm help` |
 
 Todos los comandos aceptan `--json` (un objeto JSON en stdout) y devuelven códigos de salida estables:
@@ -218,17 +219,49 @@ Un ADMIN puede delegar permisos extra a una persona, con fecha de vencimiento op
 
 ## Desarrollo
 
-La instalación de arriba ya deja todo funcionando en `https://localhost:6010`. Para programar con recarga en caliente:
+Programar y desplegar son **dos caminos distintos**. Para programar no necesitas el instalador completo (ese construye
+las imágenes de producción, el certificado HTTPS, los puertos y el respaldo diario): usas el sandbox, que corre la API
+y las pantallas directo en tu máquina con recarga en caliente. Docker solo levanta la base de datos.
+
+| | **Programar** (sandbox) | **Desplegar / usar** (producción) |
+| --- | --- | --- |
+| Para qué | Editar código y ver el cambio al guardar | Que otras personas usen el sistema |
+| Qué corre | API (`dotnet`, :5112) y pantallas (Vite, :5173) en tu equipo; solo la BD en Docker | Todo en Docker: web, API y BD |
+| Necesitas | Docker, Git, **.NET 10 SDK**, **Node 22** | Docker y Git |
+| Se arranca con | `tecnm sandbox` | `instalar.ps1` / `instalar.sh` |
+| Datos | De prueba, aparte de los reales | Los reales |
+
+**Primera vez** (clon nuevo, desde la raíz del repo):
 
 ```bash
-tecnm sandbox           # BD de desarrollo + API en :5112 + pantallas en :5173 (Enter detiene)
-tecnm sandbox seed      # 100,000 activos falsos SBX-###### para probar con volumen
+git clone https://github.com/Oscar-Campos-Soria/tecnm-inventario tecnm-inventario
+cd tecnm-inventario
+dotnet run --project backend/tools/TecnmCli -- sandbox
+```
+
+Con el SDK instalado no hace falta compilar el comando `tecnm` en Docker; `dotnet run` lo ejecuta directo. Si prefieres
+tenerlo en el PATH: `database/instalar.ps1 -SoloCli` (Windows) o `bash database/instalar.sh --solo-cli`, y desde
+entonces basta `tecnm sandbox`.
+
+La **primera vez** el sandbox lo prepara todo solo: crea `database/.env` con contraseñas aleatorias, levanta la BD de
+desarrollo (puerto 5433), le aplica el esquema y los scripts, crea **una cuenta de prueba por rol** y le pasa a la API
+sus secretos por variables de entorno. No hay user-secrets que configurar. Después abre http://localhost:5173.
+
+Las cuentas (`sbx_admin`, `sbx_tecnico`, `sbx_responsable`, `sbx_usuario`) usan contraseñas aleatorias que **persisten**:
+se guardan en `database/sandbox-credenciales.txt` (no se versiona), se muestran cada vez que arranca el sandbox y con
+`tecnm sandbox credentials`. Son solo para la BD de desarrollo; producción no crea usuarios con contraseñas conocidas.
+
+```bash
+tecnm sandbox            # BD de desarrollo + API :5112 + pantallas :5173 (Enter detiene)
+tecnm sandbox seed       # 100,000 activos falsos SBX-###### para probar con volumen
 tecnm sandbox clear --yes
 ```
 
-El sandbox requiere [.NET 10 SDK](https://dotnet.microsoft.com/download) (probado con 10.0.400) y
-[Node.js 22](https://nodejs.org) (probado con 22.23). Los datos de prueba se generan dentro de Postgres, solo en la
-**base de desarrollo** (nunca en producción), y el borrado no toca los activos reales.
+Los datos de prueba se generan dentro de Postgres, solo en la **base de desarrollo** (nunca en producción), y el
+borrado no toca los activos reales. Probado con .NET 10.0.400 y Node 22.23.
+
+**Del cambio a producción:** cuando algo funciona en el sandbox, en el servidor haces `git pull` y
+`tecnm update --yes` (respalda, reconstruye las imágenes y reinicia).
 
 <details>
 <summary><b>Pruebas</b></summary>
@@ -239,7 +272,7 @@ El sandbox requiere [.NET 10 SDK](https://dotnet.microsoft.com/download) (probad
 REQUIRE_DOCKER_TESTS=1 dotnet test backend/TecnmInventario.slnx --filter "Category!=Eval&Category!=EvalEngine"
 ```
 
-- Unos **660 casos**. Los de integración levantan un PostgreSQL real con Testcontainers, así que **necesitan Docker**.
+- Unos **720 casos** (327 rápidos y 393 de integración). Los de integración levantan un PostgreSQL real con Testcontainers, así que **necesitan Docker**.
 - Con `REQUIRE_DOCKER_TESTS=1` fallan en lugar de omitirse si no hay Docker (lo usa el CI).
 - Solo la suite rápida en memoria:
   `dotnet test backend/TecnmInventario.slnx --filter "Category!=Integration&Category!=Eval&Category!=EvalEngine"`.
@@ -249,7 +282,7 @@ REQUIRE_DOCKER_TESTS=1 dotnet test backend/TecnmInventario.slnx --filter "Catego
 **Frontend** (desde `frontend/`):
 
 ```bash
-npm test           # lógica pura del módulo de mantenimiento (80 casos)
+npm test           # lógica pura de varios módulos (94 casos)
 npm run build      # vue-tsc + vite
 npm run lint       # eslint
 ```
@@ -322,7 +355,7 @@ Variables obligatorias, proxy inverso y HTTPS: [`docs/DESPLIEGUE.md`](docs/DESPL
 | `La ejecución de scripts está deshabilitada` (npm) | Usa `npm.cmd` en lugar de `npm` |
 | `El puerto N ya está ocupado` | Elige otro: `tecnm ports set --web … --api … --yes` |
 | La API no arranca tras reconstruir | `tecnm logs`. Fuera de Development exige `AllowedHosts`, `Jwt:Secret` largo y `CookieSecure=true`; el compose ya los trae |
-| El navegador avisa que el sitio no es seguro | Instala la CA propia (`database/certs/ca.crt`) en cada equipo: `tecnm cert help` |
+| El navegador avisa que el sitio no es seguro (`ERR_CERT_AUTHORITY_INVALID`) | En este equipo: `tecnm cert trust` (el instalador lo ofrece con `localhost`). En otros: instala `database/certs/ca.crt` (`tecnm cert help`) |
 | No sé si todo está bien | `tecnm status`: muestra cada servicio, el certificado, el último respaldo y si el diario está programado |
 
 ---

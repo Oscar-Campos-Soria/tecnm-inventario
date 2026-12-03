@@ -20,7 +20,9 @@ namespace TecnmInventario.Api.Features.Auth.CentralLogin;
 /// Contrato del receptor (LoginControl specs/module-access.spec.md): state propio en cookie HttpOnly/Secure/Lax,
 /// comparación en tiempo constante, cookie borrada antes de canjear, canje con API key solo desde el backend.
 /// Vincula por user_external_logins (provider "logincontrol", subject = UUID) o, la primera vez, por correo con
-/// exactamente un usuario activo. Nunca crea usuarios.
+/// exactamente un usuario activo. Si no coincide con ninguno y el alta automática está activa, crea la cuenta como
+/// USUARIO_GENERAL (specs/alta-automatica-logincontrol.design.md): el portero es el 403 del canje, así que solo llega
+/// aquí quien el superadmin de LoginControl ya autorizó. El rol alto nunca sale de aquí.
 /// </summary>
 public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCommand, CentralLoginResponse>
 {
@@ -110,30 +112,40 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
                 .Where(u => !u.IsDeleted && u.Status == "activo" && emails.Contains(u.Email.ToLower()))
                 .Take(2)
                 .ToListAsync(cancellationToken);
-            // Ninguno o ambiguo (Google y Microsoft apuntan a cuentas distintas): no se adivina.
-            if (candidates.Count != 1)
+            // Ambiguo (Google y Microsoft apuntan a cuentas distintas): no se adivina ni se crea.
+            if (candidates.Count > 1)
             {
-                _logger.LogInformation("LoginControl sin cuenta vinculable ({Count} coincidencias)", candidates.Count);
+                _logger.LogInformation("LoginControl con correo ambiguo ({Count} coincidencias)", candidates.Count);
                 return Fail(ErrorNoAccess);
             }
-            user = candidates[0];
-            // La cuenta ya está ligada a otra identidad de LoginControl: no se reemplaza en silencio.
-            if (await _context.UserExternalLogins.AnyAsync(l => l.UserId == user.UserId && l.Provider == Provider, cancellationToken))
-                return Fail(ErrorNoAccess);
 
-            var newLink = new UserExternalLogin
+            if (candidates.Count == 0)
             {
-                UserId = user.UserId,
-                Provider = Provider,
-                Subject = subject,
-                Email = user.Email,
-                LinkedAt = DateTime.UtcNow,
-            };
-            _context.UserExternalLogins.Add(newLink);
-            await _context.SaveChangesAsync(cancellationToken);
-            await _auditLog.LogAsync(
-                "user_external_logins", newLink.UserExternalLoginId, "INSERT", null,
-                new { newLink.UserId, newLink.Provider, newLink.Subject, newLink.Email }, cancellationToken);
+                // Nuevo: alta automática como USUARIO_GENERAL, si está activa y el dominio es institucional.
+                user = await AutoProvisionAsync(central, identity, emails, subject, cancellationToken);
+                if (user is null) return Fail(ErrorNoAccess);
+            }
+            else
+            {
+                user = candidates[0];
+                // La cuenta ya está ligada a otra identidad de LoginControl: no se reemplaza en silencio.
+                if (await _context.UserExternalLogins.AnyAsync(l => l.UserId == user.UserId && l.Provider == Provider, cancellationToken))
+                    return Fail(ErrorNoAccess);
+
+                var newLink = new UserExternalLogin
+                {
+                    UserId = user.UserId,
+                    Provider = Provider,
+                    Subject = subject,
+                    Email = user.Email,
+                    LinkedAt = DateTime.UtcNow,
+                };
+                _context.UserExternalLogins.Add(newLink);
+                await _context.SaveChangesAsync(cancellationToken);
+                await _auditLog.LogAsync(
+                    "user_external_logins", newLink.UserExternalLoginId, "INSERT", null,
+                    new { newLink.UserId, newLink.Provider, newLink.Subject, newLink.Email }, cancellationToken);
+            }
         }
 
         if (user.IsDeleted || user.Status != "activo") return Fail(ErrorNoAccess);
@@ -146,6 +158,106 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
             return Task.CompletedTask;
         });
         return new CentralLoginResponse(SpaUrl("/"));
+    }
+
+    // Crea la cuenta del primer ingreso como USUARIO_GENERAL (nunca un rol mayor). Devuelve null si el alta
+    // automática está apagada, no hay correo usable o el dominio no es institucional.
+    private async Task<AppUser?> AutoProvisionAsync(
+        AuthOptions.LoginControlOptions central, CentralIdentity identity, List<string> emails, string subject, CancellationToken cancellationToken)
+    {
+        if (!central.AutoProvision) return null;
+        // Prefiere el correo de Microsoft; ambos ya vienen normalizados en 'emails'.
+        var email = (identity.MicrosoftEmail ?? identity.GoogleEmail)?.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(email) || !emails.Contains(email)) email = emails.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(email) || !IsAllowedEmailDomain(email)) return null;
+
+        var role = await _context.Roles.FirstOrDefaultAsync(r => r.Code == "USUARIO_GENERAL" && !r.IsDeleted, cancellationToken);
+        if (role is null)
+        {
+            _logger.LogError("Alta automática: no existe el rol USUARIO_GENERAL");
+            return null;
+        }
+
+        var user = new AppUser
+        {
+            Username = await UniqueUsernameAsync(email, cancellationToken),
+            Email = email,
+            PasswordHash = null,
+            AuthSource = "sso",
+            FirstName = Trim(identity.FirstNames, 100) ?? email,
+            LastName = Trim(identity.PaternalLastName, 100) ?? string.Empty,
+            RoleId = role.RoleId,
+            Status = "activo",
+            // El alumno entra directo; el profesor/personal ve una vez la pantalla informativa.
+            WelcomeSeen = IsStudentEmail(central, email),
+        };
+        _context.AppUsers.Add(user);
+
+        var newLink = new UserExternalLogin
+        {
+            User = user,
+            Provider = Provider,
+            Subject = subject,
+            Email = email,
+            LinkedAt = DateTime.UtcNow,
+        };
+        _context.UserExternalLogins.Add(newLink);
+
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex)
+        {
+            // shortcut: dos altas simultáneas del mismo correo chocan en el índice único; el segundo
+            // vuelve a intentar desde LoginControl y ya encuentra la cuenta. Upgrade: reintento en línea si molesta.
+            _logger.LogWarning("Alta automática en conflicto (probable carrera): {Error}", ex.GetType().Name);
+            return null;
+        }
+
+        await _auditLog.LogAsync("app_users", user.UserId, "INSERT", null,
+            new { user.Username, user.Email, user.RoleId, user.AuthSource }, cancellationToken);
+        await _auditLog.LogAsync("user_external_logins", newLink.UserExternalLoginId, "INSERT", null,
+            new { newLink.UserId, newLink.Provider, newLink.Subject, newLink.Email }, cancellationToken);
+
+        user.Role = role;
+        _logger.LogInformation("Alta automática por LoginControl: user_id {UserId} como USUARIO_GENERAL", user.UserId);
+        return user;
+    }
+
+    private async Task<string> UniqueUsernameAsync(string email, CancellationToken cancellationToken)
+    {
+        var at = email.IndexOf('@');
+        var baseName = (at > 0 ? email[..at] : email).ToLowerInvariant();
+        if (baseName.Length > 54) baseName = baseName[..54]; // deja hueco para el sufijo; columna de 60
+        var candidate = baseName;
+        for (var i = 1; await _context.AppUsers.AnyAsync(u => u.Username.ToLower() == candidate, cancellationToken); i++)
+            candidate = $"{baseName}{i}";
+        return candidate;
+    }
+
+    private bool IsAllowedEmailDomain(string email)
+    {
+        var at = email.LastIndexOf('@');
+        if (at < 0) return false;
+        var domain = email[(at + 1)..].Trim().ToLowerInvariant();
+        return _options.AllowedEmailDomains.Any(d =>
+            string.Equals(d?.Trim().TrimStart('@').ToLowerInvariant(), domain, StringComparison.Ordinal));
+    }
+
+    // Decide SOLO si se salta la pantalla informativa, nunca el rol. Patrón vacío = nadie es alumno (todos la ven).
+    private static bool IsStudentEmail(AuthOptions.LoginControlOptions central, string email)
+    {
+        if (string.IsNullOrWhiteSpace(central.StudentEmailPattern)) return false;
+        try { return Regex.IsMatch(email, central.StudentEmailPattern, RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100)); }
+        catch (RegexMatchTimeoutException) { return false; }
+    }
+
+    private static string? Trim(string? value, int max)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        value = value.Trim();
+        return value.Length > max ? value[..max] : value;
     }
 
     private async Task<(CentralIdentity? Identity, bool Forbidden)> ExchangeAsync(AuthOptions.LoginControlOptions central, string code, CancellationToken cancellationToken)

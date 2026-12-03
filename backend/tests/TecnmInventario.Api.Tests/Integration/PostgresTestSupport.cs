@@ -154,7 +154,8 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
         "add-users-manage-permission.sql",
         "add-app-users-lower-indexes.sql",
         "add-maintenance-workflow.sql",
-        "add-maintenance-permissions.sql"
+        "add-maintenance-permissions.sql",
+        "add-sso-auth-source.sql"
     };
 
     private readonly SemaphoreSlim _gate = new(1, 1);

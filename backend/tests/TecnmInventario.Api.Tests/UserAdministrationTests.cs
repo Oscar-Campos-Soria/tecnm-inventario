@@ -115,7 +115,7 @@ public class UserAdministrationTests
         await new ResetUserPasswordHandler(ctx, new FakeCurrentUser(), audit)
             .Handle(new ResetUserPasswordCommand(Tecnico, 1, "NuevaClave2026"), default);
 
-        var hash = ctx.AppUsers.AsNoTracking().Single(u => u.UserId == Tecnico).PasswordHash;
+        var hash = ctx.AppUsers.AsNoTracking().Single(u => u.UserId == Tecnico).PasswordHash!;
         Assert.True(BCrypt.Net.BCrypt.Verify("NuevaClave2026", hash));
         var json = JsonSerializer.Serialize(audit.Entries.Single().NewData);
         Assert.DoesNotContain("NuevaClave2026", json);

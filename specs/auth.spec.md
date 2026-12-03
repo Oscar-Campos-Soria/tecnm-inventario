@@ -61,11 +61,21 @@ LoginControl). El login propio (contraseña y Google/Microsoft directo) se conse
 - Vínculo: `user_external_logins` con `provider = 'logincontrol'` y `subject` = UUID de LoginControl
   (`scripts/add-logincontrol-provider.sql`). Sin vínculo, se liga **una vez** por correo (googleEmail o
   microsoftEmail, sin distinguir mayúsculas) si coincide con **exactamente un** usuario activo; el vínculo se
-  audita (INSERT). Ninguno, varios, usuario inactivo o cuenta ya ligada a otra identidad →
-  `/login?error=central_sin_acceso`. **Nunca crea usuarios.**
+  audita (INSERT). Correo **ambiguo** (dos cuentas), usuario inactivo o cuenta ya ligada a otra identidad →
+  `/login?error=central_sin_acceso`.
+- **Alta automática** (`scripts/add-sso-auth-source.sql`, `specs/alta-automatica-logincontrol.design.md`): si el
+  correo no coincide con ninguna cuenta y `Auth:LoginControl:AutoProvision` (por omisión `true`), se **crea** como
+  `USUARIO_GENERAL` (`auth_source='sso'`, sin contraseña), solo si el dominio está en `Auth:AllowedEmailDomains`;
+  se auditan los dos INSERT (cuenta y vínculo). El rol alto **nunca** sale de aquí; lo asigna un ADMIN. Es seguro
+  porque el canje ya devolvió `403` a quien no está asignado al módulo. `welcome_seen` se pone en `false` salvo que
+  el correo cumpla `Auth:LoginControl:StudentEmailPattern` (alumno): el patrón decide **solo** la pantalla
+  informativa de primer ingreso, nunca el rol. La SPA la muestra una vez y la cierra con `POST /api/auth/welcome-seen`.
+  Las cuentas `sso` no inician por contraseña (LoginHandler ya las rechaza) y no se les puede fijar una
+  (ChangePassword/ResetUserPassword las rechazan).
 - Éxito: sesión propia con `IAuthSessionIssuer` (mismas cookies) y redirección a la raíz de la SPA.
-- Pruebas: `CentralLoginTests` (state distinto, ligado existente, correo único con auditoría, sin cuenta, correo
-  ambiguo, canje rechazado). Pendiente: probar contra un LoginControl real con el módulo registrado.
+- Pruebas: `CentralLoginTests` (state distinto, ligado existente, correo único con auditoría, correo ambiguo,
+  canje rechazado, alta de alumno sin pantalla, alta de profesor con pantalla, alta apagada, dominio no
+  institucional). Pendiente: probar contra un LoginControl real con el módulo registrado.
 
 ## Reglas de negocio
 

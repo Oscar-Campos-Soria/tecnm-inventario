@@ -70,7 +70,7 @@ public class ProfileTests : IDisposable
         Assert.NotNull(_h.Context.RefreshTokens.Single(t => t.FamilyId == _otherFamily).RevokedAt);
 
         var serialized = JsonSerializer.Serialize(Assert.Single(_audit.Entries).NewData);
-        Assert.DoesNotContain(user.PasswordHash, serialized);
+        Assert.DoesNotContain(user.PasswordHash!, serialized);
         Assert.Contains("PasswordChanged", serialized);
     }
 

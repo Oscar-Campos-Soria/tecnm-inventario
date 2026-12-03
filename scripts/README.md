@@ -31,6 +31,7 @@ psql "$DATABASE_URL" -f add-app-users-lower-indexes.sql   # unicidad de username
 psql "$DATABASE_URL" -f add-license-user-assignments.sql   # licencias asignadas a un equipo O a una persona (user_id, CHECK)
 psql "$DATABASE_URL" -f add-maintenance-workflow.sql   # mantenimiento: estado, inicio, incidente, costo, cancelación, CHECK e índices
 psql "$DATABASE_URL" -f add-maintenance-permissions.sql   # permisos maintenance.view y maintenance.delete (y asignaciones de maintenance.manage)
+psql "$DATABASE_URL" -f add-sso-auth-source.sql   # alta automática por LoginControl: auth_source, welcome_seen, password_hash NULL en SSO
 psql "$DATABASE_URL" -f seed-locations-demo.sql  # OPCIONAL, solo desarrollo: árbol de ejemplo (Edificio B)
 psql "$DATABASE_URL" -v hash="$HASH" -f seed-test-users.sql   # OPCIONAL, solo desarrollo: usuarios de prueba RBAC (el hash se pasa por variable, no vive en el repo)
 psql "$DATABASE_URL" -v hash="$HASH" -f seed-dev-admin.sql   # OPCIONAL, solo desarrollo: primer ADMIN (admin_local); en producción se usa el CLI tecnm

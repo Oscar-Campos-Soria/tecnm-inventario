@@ -55,6 +55,31 @@ public class UploadDocumentAuditTests
     }
 
     [Fact]
+    public async Task UploadDocument_acepta_adjuntos_en_un_ticket_existente()
+    {
+        // Sin caso TICKET en EnsureOwnerExistsAsync, ningún ticket podía recibir foto.
+        var (root, storage) = CreateStorage();
+        try
+        {
+            using var context = TestDb.Create();
+            context.Tickets.Add(new TecnmInventario.Api.Core.Entities.Ticket
+            {
+                TicketId = 7, Status = "ABIERTO", Title = "t", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow, Version = 1
+            });
+            context.SaveChanges();
+            var handler = CreateHandler(context, storage,
+                new TransactionHooks(NullLogger<TransactionHooks>.Instance), new RecordingAuditLogService());
+
+            var response = await handler.Handle(new UploadDocumentCommand("TICKET", 7, null, CreateFile()), CancellationToken.None);
+            Assert.True(response.DocumentId > 0);
+
+            await Assert.ThrowsAnyAsync<Exception>(async () =>
+                await handler.Handle(new UploadDocumentCommand("TICKET", 999, null, CreateFile()), CancellationToken.None));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task UploadDocument_guarda_archivo_y_audita_INSERT_con_storage_key_relativa()
     {
         var (root, storage) = CreateStorage();

@@ -23,11 +23,13 @@ internal static class Commands
         ("backup list", "Respaldos disponibles"),
         ("restore --backup FECHA --yes", "Reemplazar todos los datos por un respaldo (saca uno de seguridad antes)"),
         ("admin --user U --email E [--first N --last A] --password-stdin", "Crear o reactivar un administrador"),
-        ("cert [status] | cert renew --yes | cert help", "Certificado HTTPS"),
+        ("cert [status] | cert trust | cert renew --yes | cert help", "Certificado HTTPS; trust = confiar en la CA en este equipo (Windows)"),
         ("schedule-backup", "Programar el respaldo diario a las 02:00"),
         ("ports | ports set --web N --api N [--db N|off] --yes", "Ver o elegir los puertos de pantallas, API y base de datos"),
         ("sandbox", "Modo desarrollo en este equipo (Ctrl+C para detener)"),
         ("sandbox seed [--count N] | sandbox clear --yes", "Cargar (100,000 por omisión) o borrar activos de prueba SBX-… en la BD de desarrollo"),
+        ("sandbox credentials", "Cuentas de prueba por rol (ADMIN, TECNICO, RESPONSABLE_AREA, USUARIO_GENERAL) y sus contraseñas; persisten"),
+        ("sandbox admin --user U --email E --password-stdin", "Crear el administrador de la BD de desarrollo (la primera vez, sandbox lo pide solo)"),
         ("ai status | ai install | ai test | ai disable", "Asistente IA por OmniRoute (proveedores externos)"),
         ("ai keys list|add P|remove P --admin U --password-stdin", "API keys de proveedores (solo administradores; stdin: contraseña y, en add, la key; --model M si no es nvidia/gemini)"),
         ("help", "Esta ayuda"),
@@ -133,12 +135,13 @@ internal static class Commands
                     case "renew":
                         RequireYes(args, "Regenerar el certificado reinicia la pantalla web unos segundos.");
                         return new CommandResult(d.RenewCertificate());
+                    case "trust": return new CommandResult(d.TrustCertificate());
                     case "help":
                         d.CertificateHelp();
                         d.CustomCertificateHelp();
                         return new CommandResult(true);
                 }
-                throw CliException.Usage($"cert {args.Sub}: usa cert status, cert renew --yes o cert help.");
+                throw CliException.Usage($"cert {args.Sub}: usa cert status, cert trust, cert renew --yes o cert help.");
             case "ports":
                 NoMoreWords(args, 2);
                 if (args.Sub is null) { var shown = d.ShowPorts(); return new CommandResult(true, shown); }
@@ -153,15 +156,27 @@ internal static class Commands
                 NoMoreWords(args, 2);
                 switch (args.Sub)
                 {
-                    case null: return new CommandResult(Sandbox.Run(d.Root));
+                    case null: return new CommandResult(Sandbox.Run(d));
                     case "seed":
                         var count = args.Get("count") is { } c ? (int.TryParse(c, out var seedN) ? seedN : throw CliException.Usage("--count: un número.")) : SandboxData.DefaultCount;
                         return new CommandResult(SandboxData.Seed(count), new { total = SandboxData.Count() });
+                    case "credentials":
+                        if (SandboxSetup.Prepare(d) is null) return new CommandResult(false);
+                        SandboxSetup.PrintCredentials(d.Root);
+                        return new CommandResult(true);
+                    case "admin":
+                        var devUser = args.Require("user", "usuario del administrador del sandbox");
+                        var devEmail = args.Require("email", "correo del administrador del sandbox");
+                        if (!args.Has("password-stdin")) throw CliException.Usage("Falta --password-stdin: la contraseña se lee de la entrada, nunca como argumento.");
+                        var devPassword = ReadPassword();
+                        if (SandboxSetup.Prepare(d) is not { } devEnv) return new CommandResult(false);
+                        return new CommandResult(d.CreateAdmin(devUser, devEmail, "Administrador", "del sistema", devPassword, extra => SandboxSetup.Psql(devEnv, extra)),
+                            new { username = devUser });
                     case "clear":
                         RequireYes(args, "Borra todos los activos de prueba (SBX-…) de la BD de desarrollo.");
                         return new CommandResult(SandboxData.Clear(), new { total = SandboxData.Count() });
                 }
-                throw CliException.Usage("sandbox: usa sandbox, sandbox seed [--count N] o sandbox clear --yes.");
+                throw CliException.Usage("sandbox: usa sandbox, sandbox seed [--count N], sandbox clear --yes sandbox credentials o sandbox admin --user U --email E --password-stdin.");
             case "ai" when args.Sub == "keys": return AiKeys(args, d);
             case "ai":
                 NoMoreWords(args, 2);

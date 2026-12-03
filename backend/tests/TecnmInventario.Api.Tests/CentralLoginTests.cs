@@ -80,13 +80,16 @@ public class CentralLoginTests
             };
         }
 
-        public Task<CentralLoginResponse> Run(string? ticket, string? code, string? state, string? cookie = State)
+        public Task<CentralLoginResponse> Run(string? ticket, string? code, string? state, string? cookie = State,
+            string[]? allowedDomains = null, bool autoProvision = true, string studentPattern = "")
         {
             if (cookie is not null) Http.Request.Headers.Cookie = $"{CentralLoginHandler.StateCookie}={cookie}";
             var options = Options.Create(new AuthOptions
             {
                 SpaBaseUrl = "https://inv.test",
-                LoginControl = new() { BaseUrl = "https://login.test", ModuleId = Guid.NewGuid().ToString(), ApiKey = new string('k', 64) },
+                AllowedEmailDomains = allowedDomains ?? [],
+                LoginControl = new() { BaseUrl = "https://login.test", ModuleId = Guid.NewGuid().ToString(), ApiKey = new string('k', 64),
+                    AutoProvision = autoProvision, StudentEmailPattern = studentPattern },
             });
             return new CentralLoginHandler(Context, new HttpContextAccessor { HttpContext = Http }, Central, Sessions, Audit, options,
                     NullLogger<CentralLoginHandler>.Instance, Hooks)
@@ -159,6 +162,64 @@ public class CentralLoginTests
         Assert.Equal(3, h.Context.AppUsers.Count());
         Assert.Empty(h.Context.UserExternalLogins);
         Assert.Empty(h.Sessions.Issued);
+    }
+
+    private const string MonclovaDomain = "monclova.tecnm.mx";
+    private const string StudentPattern = @"^i\d{8}@monclova\.tecnm\.mx$";
+
+    [Fact]
+    public async Task Alumno_nuevo_se_crea_como_usuario_general_sin_pantalla()
+    {
+        var h = new Harness("i22050341@monclova.tecnm.mx");
+        var result = await h.Run(null, Code, State, allowedDomains: [MonclovaDomain], studentPattern: StudentPattern);
+
+        Assert.Equal("https://inv.test/", result.RedirectUrl);
+        var nuevo = Assert.Single(h.Context.AppUsers.Where(u => u.Email == "i22050341@monclova.tecnm.mx"));
+        Assert.Equal("sso", nuevo.AuthSource);
+        Assert.Null(nuevo.PasswordHash);
+        Assert.Equal(4, nuevo.RoleId);              // USUARIO_GENERAL, nunca mayor
+        Assert.True(nuevo.WelcomeSeen);             // alumno: entra directo, sin pantalla
+        Assert.Equal("i22050341", nuevo.Username);
+        Assert.Equal([nuevo.UserId], h.Sessions.Issued);
+        var link = Assert.Single(h.Context.UserExternalLogins);
+        Assert.Equal((CentralLoginHandler.Provider, CentralId.ToString(), nuevo.UserId), (link.Provider, link.Subject, link.UserId));
+        // Dos auditorías INSERT: la cuenta y el vínculo.
+        Assert.Equal(2, h.Audit.Entries.Count);
+        Assert.All(h.Audit.Entries, e => Assert.Equal("INSERT", e.Action));
+    }
+
+    [Fact]
+    public async Task Profesor_nuevo_se_crea_con_pantalla_pendiente()
+    {
+        var h = new Harness("javier.mc@monclova.tecnm.mx");
+        await h.Run(null, Code, State, allowedDomains: [MonclovaDomain], studentPattern: StudentPattern);
+
+        var nuevo = Assert.Single(h.Context.AppUsers.Where(u => u.Email == "javier.mc@monclova.tecnm.mx"));
+        Assert.Equal("sso", nuevo.AuthSource);
+        Assert.False(nuevo.WelcomeSeen);            // profesor: ve la pantalla una vez
+        Assert.Equal(4, nuevo.RoleId);
+    }
+
+    [Fact]
+    public async Task Alta_automatica_apagada_no_crea_y_rechaza()
+    {
+        var h = new Harness("i22050341@monclova.tecnm.mx");
+        var result = await h.Run(null, Code, State, allowedDomains: [MonclovaDomain], autoProvision: false, studentPattern: StudentPattern);
+
+        Assert.EndsWith($"/login?error={CentralLoginHandler.ErrorNoAccess}", result.RedirectUrl);
+        Assert.Equal(3, h.Context.AppUsers.Count());
+        Assert.Empty(h.Sessions.Issued);
+    }
+
+    [Fact]
+    public async Task Dominio_no_institucional_no_crea_y_rechaza()
+    {
+        var h = new Harness("ajeno@gmail.com");
+        var result = await h.Run(null, Code, State, allowedDomains: [MonclovaDomain], studentPattern: StudentPattern);
+
+        Assert.EndsWith($"/login?error={CentralLoginHandler.ErrorNoAccess}", result.RedirectUrl);
+        Assert.Equal(3, h.Context.AppUsers.Count());
+        Assert.Empty(h.Context.UserExternalLogins);
     }
 
     [Fact]

@@ -36,6 +36,12 @@ public sealed class ChangePasswordHandler : ICommandHandler<ChangePasswordComman
             .FirstOrDefaultAsync(u => u.UserId == userId && !u.IsDeleted, cancellationToken)
             ?? throw new KeyNotFoundException("El usuario no existe.");
 
+        // Las cuentas de SSO (LoginControl) no tienen contraseña: no se cambia desde aquí.
+        if (user.AuthSource == "sso" || user.PasswordHash is null)
+        {
+            throw new BusinessRuleViolationException("Esta cuenta inicia sesión con tu cuenta institucional; no tiene contraseña que cambiar.");
+        }
+
         if (!Verify(command.CurrentPassword, user.PasswordHash))
         {
             throw new BusinessRuleViolationException("La contraseña actual no es correcta.");

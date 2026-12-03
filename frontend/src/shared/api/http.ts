@@ -34,6 +34,8 @@ export interface AuthSession {
   roleCode: string
   roleName: string
   permissions: string[]
+  // false = aún no ha visto la pantalla informativa de primer ingreso (alta por SSO de profesor/personal).
+  welcomeSeen: boolean
 }
 
 export interface DownloadedFile {

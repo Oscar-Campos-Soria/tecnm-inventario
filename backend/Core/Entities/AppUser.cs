@@ -11,7 +11,8 @@ public partial class AppUser
 
     public string Email { get; set; } = null!;
 
-    public string PasswordHash { get; set; } = null!;
+    // Null para cuentas de SSO (auth_source='sso'); el login por contraseña las rechaza.
+    public string? PasswordHash { get; set; }
 
     public string FirstName { get; set; } = null!;
 
@@ -20,6 +21,12 @@ public partial class AppUser
     public long RoleId { get; set; }
 
     public string Status { get; set; } = null!;
+
+    // 'password' (login propio) o 'sso' (alta por LoginControl, sin contraseña).
+    public string AuthSource { get; set; } = "password";
+
+    // false = aún debe ver la pantalla informativa de primer ingreso (profesor/personal).
+    public bool WelcomeSeen { get; set; } = true;
 
     public DateTime CreatedAt { get; set; }
 

@@ -13,6 +13,7 @@ using TecnmInventario.Api.Features.Auth.Logout;
 using TecnmInventario.Api.Features.Auth.Refresh;
 using TecnmInventario.Api.Features.Auth.Register;
 using TecnmInventario.Api.Features.Auth.Shared;
+using TecnmInventario.Api.Features.Auth.WelcomeSeen;
 
 namespace TecnmInventario.Api.Features.Auth;
 
@@ -66,6 +67,14 @@ public class AuthController : ControllerBase
     {
         var result = await _mediator.Send(new GetMeQuery(), cancellationToken);
         return Ok(result);
+    }
+
+    // El usuario ya vio la pantalla informativa de primer ingreso; no volver a mostrarla.
+    [HttpPost("welcome-seen")]
+    public async Task<IActionResult> WelcomeSeen(CancellationToken cancellationToken)
+    {
+        await _mediator.Send(new MarkWelcomeSeenCommand(), cancellationToken);
+        return NoContent();
     }
 
     [HttpGet("providers")]

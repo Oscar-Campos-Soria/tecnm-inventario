@@ -17,6 +17,63 @@ public class CliDeployLogicTests
     }
 
     [Fact]
+    public void Sandbox_env_genera_secretos_que_faltan_y_conserva_los_que_ya_hay()
+    {
+        var example = File.ReadAllText(RepoFile("database", ".env.example"));
+        var fresh = ProdEnv.Parse(SandboxSetup.EnsureEnv(null, example));
+        Assert.All(new[] { "POSTGRES_PASSWORD", "JWT_SECRET", "OMNIROUTE_PASSWORD" }, k => Assert.False(string.IsNullOrEmpty(fresh[k]), k));
+        Assert.Equal("tecnm_dev", fresh["POSTGRES_USER"]);
+
+        // Ya con contraseña: no se cambia (cifra el volumen de la base), solo se completa lo que falta.
+        var again = ProdEnv.Parse(SandboxSetup.EnsureEnv("POSTGRES_PASSWORD=mia-no-se-toca\nNVIDIA_API_KEY=k\n", example));
+        Assert.Equal("mia-no-se-toca", again["POSTGRES_PASSWORD"]);
+        Assert.Equal("k", again["NVIDIA_API_KEY"]);
+        Assert.False(string.IsNullOrEmpty(again["JWT_SECRET"]));
+    }
+
+    [Fact]
+    public void Sandbox_credenciales_se_generan_una_vez_y_persisten()
+    {
+        var first = SandboxSetup.EnsureCredentials(null, out var text);
+        Assert.Equal(SandboxSetup.RoleUsers.Length, first.Count);
+        Assert.All(SandboxSetup.RoleUsers, u => Assert.True(first[u.User].Length >= 12, u.User));
+
+        // Con el archivo ya escrito no cambia ninguna; si falta una cuenta, solo se genera esa.
+        var again = SandboxSetup.EnsureCredentials(text, out var text2);
+        Assert.Equal(first, again);
+        Assert.Equal(text, text2);
+        var partial = SandboxSetup.EnsureCredentials("sbx_admin=conservada-123456\n", out _);
+        Assert.Equal("conservada-123456", partial["sbx_admin"]);
+        Assert.False(string.IsNullOrEmpty(partial["sbx_tecnico"]));
+    }
+
+    [Fact]
+    public void Detecta_un_servicio_que_escucha_solo_en_IPv6()
+    {
+        // Vite escucha en ::1 y no en 127.0.0.1: "tecnm status" lo marcaba apagado.
+        System.Net.Sockets.TcpListener listener;
+        try { listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.IPv6Loopback, 0); listener.Start(); }
+        catch (System.Net.Sockets.SocketException) { return; } // equipo sin IPv6: nada que probar
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        // Lo que arreglaba el bug: un socket solo-IPv6 (::1) se detecta como "escuchando".
+        // No se prueba el caso libre tras Stop(): en la suite paralela otro test puede tomar el puerto.
+        Assert.True(PortRules.IsListening(port));
+        listener.Stop();
+    }
+
+    [Fact]
+    public void Imagen_de_la_API_guarda_los_documentos_en_el_volumen_con_el_nombre_real_de_la_seccion()
+    {
+        // FileStorage__LocalPath no lo lee nadie: la API caía a /app/storage (solo lectura) y no subía ningún archivo.
+        var dockerfile = File.ReadAllText(RepoFile("backend", "Dockerfile"));
+        var compose = File.ReadAllText(RepoFile("database", "docker-compose.prod.yml"));
+        Assert.Equal("Storage", TecnmInventario.Api.Common.Storage.FileStorageOptions.SectionName);
+        Assert.Contains("Storage__LocalPath=/data/documents", dockerfile);
+        Assert.DoesNotContain("FileStorage__", dockerfile);
+        Assert.Contains("documents:/data/documents", compose);
+    }
+
+    [Fact]
     public void Puertos_por_omision_y_validacion()
     {
         var env = ProdEnv.Parse(ProdEnv.Generate("192.168.1.50"));

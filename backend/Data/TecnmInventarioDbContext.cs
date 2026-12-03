@@ -229,12 +229,21 @@ public partial class TecnmInventarioDbContext : DbContext
             entity.Property(e => e.LastName)
                 .HasMaxLength(100)
                 .HasColumnName("last_name");
-            entity.Property(e => e.PasswordHash).HasColumnName("password_hash");
+            entity.Property(e => e.PasswordHash)
+                .IsRequired(false)
+                .HasColumnName("password_hash");
             entity.Property(e => e.RoleId).HasColumnName("role_id");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
                 .HasDefaultValueSql("'activo'::character varying")
                 .HasColumnName("status");
+            entity.Property(e => e.AuthSource)
+                .HasMaxLength(16)
+                .HasDefaultValueSql("'password'::character varying")
+                .HasColumnName("auth_source");
+            entity.Property(e => e.WelcomeSeen)
+                .HasDefaultValue(true)
+                .HasColumnName("welcome_seen");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");

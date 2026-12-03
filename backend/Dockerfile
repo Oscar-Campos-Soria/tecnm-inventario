@@ -16,7 +16,7 @@ WORKDIR /app
 COPY --from=build /app .
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     ASPNETCORE_ENVIRONMENT=Production \
-    FileStorage__LocalPath=/data/documents
+    Storage__LocalPath=/data/documents
 USER app
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "TecnmInventario.Api.dll"]

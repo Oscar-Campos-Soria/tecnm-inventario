@@ -48,6 +48,11 @@ services:
       Auth__LoginControl__BaseUrl: ${LOGINCONTROL_BASE_URL:-}
       Auth__LoginControl__ModuleId: ${LOGINCONTROL_MODULE_ID:-}
       Auth__LoginControl__ApiKey: ${LOGINCONTROL_API_KEY:-}
+      # Alta automática del primer login como USUARIO_GENERAL (apagador de seguridad; solo crea si el dominio
+      # está en AllowedEmailDomains). El patrón decide solo la pantalla informativa (alumno la salta), nunca el rol.
+      Auth__LoginControl__AutoProvision: ${LOGINCONTROL_AUTO_PROVISION:-true}
+      Auth__LoginControl__StudentEmailPattern: ${LOGINCONTROL_STUDENT_EMAIL_PATTERN:-}
+      Auth__AllowedEmailDomains__0: ${ALLOWED_EMAIL_DOMAIN:-}
       Cors__AllowedOrigins__0: https://${PUBLIC_HOST}:${WEB_PORT:-6010}
       # Solo se cree el X-Forwarded-For que llega desde nginx (red "front").
       ForwardedHeaders__KnownNetworks__0: 172.30.10.0/24

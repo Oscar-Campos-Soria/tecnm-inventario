@@ -34,15 +34,20 @@ internal static class PortRules
     /// <summary>¿Hay algo escuchando en este equipo en ese puerto? (para el sandbox, que no corre en Docker)</summary>
     public static bool IsListening(int port)
     {
-        try
+        // "localhost" puede ser 127.0.0.1 o ::1: Vite escucha solo en IPv6, la API en las dos.
+        foreach (var address in new[] { IPAddress.Loopback, IPAddress.IPv6Loopback })
         {
-            using var client = new TcpClient();
-            return client.ConnectAsync(IPAddress.Loopback, port).Wait(300) && client.Connected;
+            try
+            {
+                using var client = new TcpClient(address.AddressFamily);
+                if (client.ConnectAsync(address, port).Wait(300) && client.Connected) return true;
+            }
+            catch (Exception ex) when (ex is SocketException or AggregateException)
+            {
+                // sigue con la otra dirección
+            }
         }
-        catch (Exception ex) when (ex is SocketException or AggregateException)
-        {
-            return false;
-        }
+        return false;
     }
 
     public static bool IsFree(int port)

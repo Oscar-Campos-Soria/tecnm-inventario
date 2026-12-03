@@ -32,6 +32,10 @@ public sealed class ResetUserPasswordHandler : ICommandHandler<ResetUserPassword
         if (user.Version != command.ExpectedVersion)
             throw new DbUpdateConcurrencyException("El usuario fue modificado por otra persona.");
 
+        // Cuenta de SSO (LoginControl): no tiene contraseña; darle una rompería el CHECK auth_source/hash.
+        if (user.AuthSource == "sso")
+            throw new Common.Errors.BusinessRuleViolationException("Esta cuenta inicia sesión con su cuenta institucional; no se le puede fijar contraseña.");
+
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(command.NewPassword);
         user.UpdatedBy = userId;
 

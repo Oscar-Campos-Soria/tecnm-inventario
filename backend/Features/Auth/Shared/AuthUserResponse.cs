@@ -13,4 +13,6 @@ public sealed record AuthUserResponse(
     string LastName,
     string RoleCode,
     string RoleName,
-    IReadOnlyList<string> Permissions);
+    IReadOnlyList<string> Permissions,
+    // false = la SPA muestra la pantalla informativa de primer ingreso (alta por SSO de profesor/personal).
+    bool WelcomeSeen = true);

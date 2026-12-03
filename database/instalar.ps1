@@ -94,6 +94,12 @@ else {
     Write-Host 'Crea el administrador con: tecnm admin --user <usuario> --email <correo> --password-stdin'
 }
 
+if ($interactive -and (-not $HostName -or $HostName -in @('localhost', '127.0.0.1'))) {
+    # Con CA propia el navegador avisa hasta que este equipo confíe en ella; en localhost se puede resolver aquí.
+    $trust = Read-Host '¿Confiar en el certificado de TecNM en este equipo para quitar la advertencia del navegador? (s/n) [s]'
+    if ($trust -eq '' -or $trust -match '^[sS]') { & $Exe cert trust }
+}
+
 Step 'Listo'
 Write-Host 'Escribe "tecnm" en una terminal nueva para abrir el menú, o "tecnm status" para ver el estado.'
 exit 0

@@ -12,17 +12,28 @@ internal static class Sandbox
     private const string ApiHealth = "http://localhost:5112/api/health";
     private const string WebUrl = "http://localhost:5173";
 
-    public static bool Run(string root)
+    public static bool Run(Deployment d)
     {
+        var root = d.Root;
         Ui.Title("Sandbox (modo desarrollo)");
-        if (!File.Exists(Path.Combine(root, "database", ".env")))
+        // Docker solo lo usa la base de datos; la API y las pantallas corren con estas dos herramientas.
+        foreach (var (tool, site) in new[] { ("dotnet", "dotnet.microsoft.com/download (.NET 10 SDK)"), ("node", "nodejs.org (Node 22)") })
+            if (Shell.Capture(tool, ["--version"]).Code != 0)
+            {
+                Ui.Error($"El sandbox necesita {tool} y no está instalado: {site}.");
+                return false;
+            }
+        if (SandboxSetup.Prepare(d) is not { } dev) return false;
+        // La API de desarrollo recibe sus secretos por variables de entorno: sin user-secrets que configurar a mano.
+        var apiEnv = new Dictionary<string, string>
         {
-            Ui.Error("Falta database/.env (credenciales de la BD de desarrollo).");
-            return false;
-        }
-
-        if (Shell.Stream("docker", ["compose", "-f", Path.Combine(root, "database", "docker-compose.yml"), "up", "-d"]) != 0)
-            return false;
+            ["ASPNETCORE_ENVIRONMENT"] = "Development",
+            ["ConnectionStrings__Default"] = $"Host=localhost;Port={SandboxSetup.DbPort};Database={dev.GetValueOrDefault("POSTGRES_DB", "tecnm_inventario")};" +
+                $"Username={dev.GetValueOrDefault("POSTGRES_USER", "tecnm_dev")};Password={dev["POSTGRES_PASSWORD"]}",
+            ["Jwt__Secret"] = dev["JWT_SECRET"],
+            ["Jwt__Issuer"] = "tecnm-inventario",
+            ["Jwt__Audience"] = "tecnm-inventario",
+        };
 
         var logDir = Path.Combine(Path.GetTempPath(), "tecnm-sandbox");
         Directory.CreateDirectory(logDir);
@@ -33,7 +44,7 @@ internal static class Sandbox
                 Ui.Info("La API de desarrollo ya estaba corriendo: se reutiliza.");
             else
                 started.Add(Launch("dotnet", ["run", "--project", Path.Combine(root, "backend", "TecnmInventario.Api.csproj")],
-                    root, Path.Combine(logDir, "api.log")));
+                    root, Path.Combine(logDir, "api.log"), apiEnv));
 
             if (Responds(WebUrl))
                 Ui.Info("Las pantallas de desarrollo ya estaban corriendo: se reutilizan.");
@@ -61,6 +72,7 @@ internal static class Sandbox
             }
 
             Ui.Ok($"Sandbox en {WebUrl} (API en http://localhost:5112). Logs en {logDir}.");
+            SandboxSetup.PrintCredentials(root);
             if (!Console.IsInputRedirected) Shell.OpenBrowser(WebUrl);
             if (Console.IsInputRedirected)
             {
@@ -92,7 +104,7 @@ internal static class Sandbox
     private static string Npm => OperatingSystem.IsWindows() ? "cmd.exe" : "npm";
     private static string[] NpmArgs(params string[] args) => OperatingSystem.IsWindows() ? ["/c", "npm", .. args] : args;
 
-    private static Process Launch(string file, IEnumerable<string> args, string cwd, string logFile)
+    private static Process Launch(string file, IEnumerable<string> args, string cwd, string logFile, Dictionary<string, string>? env = null)
     {
         var psi = new ProcessStartInfo(file)
         {
@@ -102,6 +114,7 @@ internal static class Sandbox
             RedirectStandardError = true,
         };
         foreach (var arg in args) psi.ArgumentList.Add(arg);
+        foreach (var (key, value) in env ?? []) psi.Environment[key] = value;
         var process = Process.Start(psi)!;
         var log = new StreamWriter(logFile, append: false) { AutoFlush = true };
         process.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (log) log.WriteLine(e.Data); };

@@ -16,6 +16,10 @@ export const authApi = {
   logout(): Promise<void> {
     return http.post<void>('/api/auth/logout')
   },
+  // Marca vista la pantalla informativa de primer ingreso (idempotente).
+  markWelcomeSeen(): Promise<void> {
+    return http.post<void>('/api/auth/welcome-seen')
+  },
   // centralLoginUrl: portal de LoginControl (login central TecNM); null si no está configurado.
   providers(): Promise<{ providers: ExternalProvider[]; centralLoginUrl: string | null }> {
     return http.get('/api/auth/providers')

@@ -96,7 +96,8 @@ public sealed class AuthSessionIssuer : IAuthSessionIssuer
             user.LastName,
             user.Role.Code,
             user.Role.Name,
-            permissions);
+            permissions,
+            user.WelcomeSeen);
     }
 
     private static string Base64UrlEncode(byte[] bytes) =>

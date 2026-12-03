@@ -49,6 +49,7 @@
     <Content Include="..\..\..\scripts\add-maintenance-fields.sql" Link="Sql\add-maintenance-fields.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\add-maintenance-workflow.sql" Link="Sql\add-maintenance-workflow.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\add-maintenance-permissions.sql" Link="Sql\add-maintenance-permissions.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\scripts\add-sso-auth-source.sql" Link="Sql\add-sso-auth-source.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

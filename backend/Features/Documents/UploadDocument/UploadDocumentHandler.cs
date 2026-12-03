@@ -142,6 +142,9 @@ public sealed class UploadDocumentHandler : ICommandHandler<UploadDocumentComman
                 .AnyAsync(d => d.AssetDisposalId == ownerId, cancellationToken),
             DocumentOwnerTypes.Acquisition => await _context.Acquisitions
                 .AnyAsync(a => a.AcquisitionId == ownerId && !a.IsDeleted, cancellationToken),
+            // El autorizador ya comprobó que el ticket existe y que es del solicitante.
+            DocumentOwnerTypes.Ticket => await _context.Tickets
+                .AnyAsync(t => t.TicketId == ownerId, cancellationToken),
             _ => false
         };
 
