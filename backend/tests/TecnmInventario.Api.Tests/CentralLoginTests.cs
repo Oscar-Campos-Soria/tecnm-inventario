@@ -129,7 +129,7 @@ public class CentralLoginTests
     public async Task Correo_unico_crea_vinculo_auditado_y_la_siguiente_vez_entra_por_UUID()
     {
         var h = new Harness("Juan.Perez@tecnm.mx");
-        var result = await h.Run(null, Code, State);
+        var result = await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"]);
 
         Assert.Equal("https://inv.test/", result.RedirectUrl);
         Assert.Equal([1L], h.Sessions.Issued);
@@ -147,7 +147,7 @@ public class CentralLoginTests
         again.Context.UserExternalLogins.Add(new UserExternalLogin
             { UserId = 2, Provider = CentralLoginHandler.Provider, Subject = CentralId.ToString(), Email = "ana@tecnm.mx", LinkedAt = DateTime.UtcNow });
         again.Context.SaveChanges();
-        await again.Run(null, Code, State);
+        await again.Run(null, Code, State, allowedDomains: ["tecnm.mx"]);
         Assert.Equal([2L], again.Sessions.Issued);
         Assert.Empty(again.Audit.Entries);
     }
@@ -226,7 +226,7 @@ public class CentralLoginTests
     public async Task Dos_usuarios_con_el_mismo_correo_rechaza()
     {
         var h = new Harness("ana@tecnm.mx");
-        var result = await h.Run(null, Code, State);
+        var result = await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"]);
 
         Assert.EndsWith($"/login?error={CentralLoginHandler.ErrorNoAccess}", result.RedirectUrl);
         Assert.Empty(h.Sessions.Issued);

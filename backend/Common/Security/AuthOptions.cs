@@ -68,8 +68,8 @@ public class AuthOptions
         public string ModuleId { get; set; } = string.Empty;
         public string ApiKey { get; set; } = string.Empty;
 
-        /// <summary>Alta automática del primer login como USUARIO_GENERAL. Apagador de seguridad; encendido por omisión.</summary>
-        public bool AutoProvision { get; set; } = true;
+        /// <summary>Alta automática del primer login como USUARIO_GENERAL. Apagada por omisión; encenderla exige Auth:AllowedEmailDomains.</summary>
+        public bool AutoProvision { get; set; }
 
         /// <summary>Regex del correo de alumno (p. ej. ^i\d{8}@monclova\.tecnm\.mx$). Decide SOLO si se muestra la pantalla informativa, nunca el rol. Vacío = todos la ven.</summary>
         public string StudentEmailPattern { get; set; } = string.Empty;

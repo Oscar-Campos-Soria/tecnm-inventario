@@ -57,6 +57,15 @@ public class ExceptionHandlingMiddleware
         {
             await _next(context);
         }
+        catch (Common.Errors.RedirectRejectionException ex) when (!context.Response.HasStarted)
+        {
+            // Flujo de navegador rechazado tras revertir su transacción: misma redirección
+            // genérica que cualquier otro rechazo; el motivo solo va al log.
+            _logger.LogWarning("Rechazo con redirección en {Path}: {Reason}", context.Request.Path, ex.Message);
+            // Sin Clear(): se conservan las cabeceras ya puestas por el handler (borrado de la
+            // cookie de correlación, Referrer-Policy). Las de sesión solo se escriben al confirmar.
+            context.Response.Redirect(ex.Location);
+        }
         catch (ValidationException ex)
         {
             _logger.LogWarning("Error de validación en {Path}: {Reason}", context.Request.Path, ex.Message);

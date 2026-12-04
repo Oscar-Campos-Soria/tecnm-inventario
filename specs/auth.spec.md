@@ -60,18 +60,26 @@ LoginControl). El login propio (contraseña y Google/Microsoft directo) se conse
   `/login?error=central_fallido` ("vuelve a abrir el inventario desde tu panel"), sin detalles.
 - Vínculo: `user_external_logins` con `provider = 'logincontrol'` y `subject` = UUID de LoginControl
   (`scripts/add-logincontrol-provider.sql`). Sin vínculo, se liga **una vez** por correo (googleEmail o
-  microsoftEmail, sin distinguir mayúsculas) si coincide con **exactamente un** usuario activo; el vínculo se
-  audita (INSERT). Correo **ambiguo** (dos cuentas), usuario inactivo o cuenta ya ligada a otra identidad →
-  `/login?error=central_sin_acceso`.
+  microsoftEmail, sin distinguir mayúsculas) si coincide con **exactamente un** usuario activo, su dominio está en
+  `Auth:AllowedEmailDomains` (sin dominios nadie se liga por correo) y su rol es `USUARIO_GENERAL`; el vínculo se
+  audita (INSERT). Una cuenta con rol mayor (ADMIN, TECNICO, RESPONSABLE_AREA) **nunca** se liga por correo: la
+  vincula un administrador a mano. Correo **ambiguo** (dos cuentas), dominio no permitido, rol mayor, usuario
+  inactivo o cuenta ya ligada a otra identidad → `/login?error=central_sin_acceso` (la misma respuesta que "sin
+  cuenta": no revela que la cuenta existe).
 - **Alta automática** (`scripts/add-sso-auth-source.sql`, `specs/alta-automatica-logincontrol.design.md`): si el
-  correo no coincide con ninguna cuenta y `Auth:LoginControl:AutoProvision` (por omisión `true`), se **crea** como
+  correo no coincide con ninguna cuenta y `Auth:LoginControl:AutoProvision` (por omisión `false`; encenderla exige `Auth:AllowedEmailDomains`
+  fuera de Development) está activa, se **crea** como
   `USUARIO_GENERAL` (`auth_source='sso'`, sin contraseña), solo si el dominio está en `Auth:AllowedEmailDomains`;
   se auditan los dos INSERT (cuenta y vínculo). El rol alto **nunca** sale de aquí; lo asigna un ADMIN. Es seguro
   porque el canje ya devolvió `403` a quien no está asignado al módulo. `welcome_seen` se pone en `false` salvo que
   el correo cumpla `Auth:LoginControl:StudentEmailPattern` (alumno): el patrón decide **solo** la pantalla
   informativa de primer ingreso, nunca el rol. La SPA la muestra una vez y la cierra con `POST /api/auth/welcome-seen`.
   Las cuentas `sso` no inician por contraseña (LoginHandler ya las rechaza) y no se les puede fijar una
-  (ChangePassword/ResetUserPassword las rechazan).
+  (ChangePassword/ResetUserPassword las rechazan). Una cuenta inactiva o borrada con ese correo o con el usuario
+  derivado bloquea el alta (la reactiva un ADMIN). Si dos altas compiten (23505), la transacción se revierte y la
+  respuesta es el mismo rechazo genérico.
+- Arranque (fuera de Development, `SecurityStartupValidator`): con `Auth:LoginControl:BaseUrl` definido exige
+  `https`, `ModuleId` y `ApiKey`. El cliente HTTP del canje no sigue redirecciones.
 - Éxito: sesión propia con `IAuthSessionIssuer` (mismas cookies) y redirección a la raíz de la SPA.
 - Pruebas: `CentralLoginTests` (state distinto, ligado existente, correo único con auditoría, correo ambiguo,
   canje rechazado, alta de alumno sin pantalla, alta de profesor con pantalla, alta apagada, dominio no

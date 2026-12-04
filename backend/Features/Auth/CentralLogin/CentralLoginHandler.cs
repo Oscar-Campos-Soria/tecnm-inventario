@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Behaviors;
+using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
@@ -20,7 +21,8 @@ namespace TecnmInventario.Api.Features.Auth.CentralLogin;
 /// Contrato del receptor (LoginControl specs/module-access.spec.md): state propio en cookie HttpOnly/Secure/Lax,
 /// comparación en tiempo constante, cookie borrada antes de canjear, canje con API key solo desde el backend.
 /// Vincula por user_external_logins (provider "logincontrol", subject = UUID) o, la primera vez, por correo con
-/// exactamente un usuario activo. Si no coincide con ninguno y el alta automática está activa, crea la cuenta como
+/// exactamente un usuario activo, solo si el dominio está en Auth:AllowedEmailDomains y el rol es USUARIO_GENERAL
+/// (un rol mayor se liga a mano). Si no coincide con ninguno y el alta automática está activa, crea la cuenta como
 /// USUARIO_GENERAL (specs/alta-automatica-logincontrol.design.md): el portero es el 403 del canje, así que solo llega
 /// aquí quien el superadmin de LoginControl ya autorizó. El rol alto nunca sale de aquí.
 /// </summary>
@@ -34,6 +36,10 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
     public const string ErrorNotConfigured = "central_no_configurado";
     public const string ErrorFailed = "central_fallido";
     public const string ErrorNoAccess = "central_sin_acceso";
+
+    // Único rol que se liga o se crea solo. Cualquier otro se vincula a mano.
+    private const string LinkableRole = "USUARIO_GENERAL";
+    private const string UniqueViolation = "23505";
 
     private static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(2); // guía de integración: Max-Age=120; el ticket vive 60 s
     private static readonly TimeSpan ExchangeTimeout = TimeSpan.FromSeconds(10);
@@ -106,8 +112,17 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
         var user = link?.User;
         if (user is null)
         {
+            // Solo correos de los dominios institucionales (Auth:AllowedEmailDomains, igualdad exacta).
+            // Sin dominios configurados nadie se liga por correo: falla cerrado.
             var emails = new[] { identity.GoogleEmail, identity.MicrosoftEmail }
-                .Where(e => !string.IsNullOrWhiteSpace(e)).Select(e => e!.Trim().ToLowerInvariant()).Distinct().ToList();
+                .Where(e => !string.IsNullOrWhiteSpace(e)).Select(e => e!.Trim().ToLowerInvariant()).Distinct()
+                .Where(IsAllowedEmailDomain).ToList();
+            if (emails.Count == 0)
+            {
+                _logger.LogInformation("LoginControl sin correo de un dominio permitido");
+                return Fail(ErrorNoAccess);
+            }
+
             var candidates = await _context.AppUsers.Include(u => u.Role)
                 .Where(u => !u.IsDeleted && u.Status == "activo" && emails.Contains(u.Email.ToLower()))
                 .Take(2)
@@ -116,6 +131,14 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
             if (candidates.Count > 1)
             {
                 _logger.LogInformation("LoginControl con correo ambiguo ({Count} coincidencias)", candidates.Count);
+                return Fail(ErrorNoAccess);
+            }
+
+            // Una cuenta con rol mayor (ADMIN, TECNICO, RESPONSABLE_AREA...) nunca se liga por correo: lo
+            // hace un administrador a mano. Misma respuesta que "sin cuenta", sin revelar que existe.
+            if (candidates.Count == 1 && candidates[0].Role.Code != LinkableRole)
+            {
+                _logger.LogWarning("LoginControl: vínculo por correo rechazado para user_id {UserId} (rol no vinculable)", candidates[0].UserId);
                 return Fail(ErrorNoAccess);
             }
 
@@ -171,7 +194,19 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
         if (string.IsNullOrWhiteSpace(email) || !emails.Contains(email)) email = emails.FirstOrDefault();
         if (string.IsNullOrWhiteSpace(email) || !IsAllowedEmailDomain(email)) return null;
 
-        var role = await _context.Roles.FirstOrDefaultAsync(r => r.Code == "USUARIO_GENERAL" && !r.IsDeleted, cancellationToken);
+        // Una cuenta inactiva o borrada con ese correo, o con el usuario que se derivaría, no se
+        // "revive" con un alta nueva: la reactiva un administrador. Misma respuesta genérica.
+        var baseName = UsernameBase(email);
+        var blocked = await _context.AppUsers.IgnoreQueryFilters(["SoftDelete"])
+            .AnyAsync(u => (u.IsDeleted || u.Status != "activo")
+                && (emails.Contains(u.Email.ToLower()) || u.Username.ToLower() == baseName), cancellationToken);
+        if (blocked)
+        {
+            _logger.LogInformation("Alta automática rechazada: existe una cuenta inactiva o borrada con ese correo o usuario");
+            return null;
+        }
+
+        var role = await _context.Roles.FirstOrDefaultAsync(r => r.Code == LinkableRole && !r.IsDeleted, cancellationToken);
         if (role is null)
         {
             _logger.LogError("Alta automática: no existe el rol USUARIO_GENERAL");
@@ -180,7 +215,7 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
 
         var user = new AppUser
         {
-            Username = await UniqueUsernameAsync(email, cancellationToken),
+            Username = await UniqueUsernameAsync(baseName, cancellationToken),
             Email = email,
             PasswordHash = null,
             AuthSource = "sso",
@@ -207,12 +242,13 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
         {
             await _context.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex)
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: UniqueViolation })
         {
-            // shortcut: dos altas simultáneas del mismo correo chocan en el índice único; el segundo
-            // vuelve a intentar desde LoginControl y ya encuentra la cuenta. Upgrade: reintento en línea si molesta.
-            _logger.LogWarning("Alta automática en conflicto (probable carrera): {Error}", ex.GetType().Name);
-            return null;
+            // Carrera: otra alta ganó el correo o el usuario. La transacción quedó abortada, así que no se
+            // sigue dentro de ella: se lanza para que TransactionBehavior revierta y el middleware redirija
+            // con el mismo rechazo genérico. Quien reintente desde LoginControl ya encuentra la cuenta.
+            throw new RedirectRejectionException(
+                Fail(ErrorNoAccess).RedirectUrl, $"Alta automática en conflicto (probable carrera): {ex.GetType().Name}");
         }
 
         await _auditLog.LogAsync("app_users", user.UserId, "INSERT", null,
@@ -225,13 +261,19 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
         return user;
     }
 
-    private async Task<string> UniqueUsernameAsync(string email, CancellationToken cancellationToken)
+    private static string UsernameBase(string email)
     {
         var at = email.IndexOf('@');
         var baseName = (at > 0 ? email[..at] : email).ToLowerInvariant();
-        if (baseName.Length > 54) baseName = baseName[..54]; // deja hueco para el sufijo; columna de 60
+        return baseName.Length > 54 ? baseName[..54] : baseName; // deja hueco para el sufijo; columna de 60
+    }
+
+    // Incluye las cuentas borradas: su username sigue ocupando el índice único.
+    private async Task<string> UniqueUsernameAsync(string baseName, CancellationToken cancellationToken)
+    {
         var candidate = baseName;
-        for (var i = 1; await _context.AppUsers.AnyAsync(u => u.Username.ToLower() == candidate, cancellationToken); i++)
+        for (var i = 1; await _context.AppUsers.IgnoreQueryFilters(["SoftDelete"])
+                 .AnyAsync(u => u.Username.ToLower() == candidate, cancellationToken); i++)
             candidate = $"{baseName}{i}";
         return candidate;
     }

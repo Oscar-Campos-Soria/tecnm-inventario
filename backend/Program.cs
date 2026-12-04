@@ -181,6 +181,10 @@ builder.Services.Configure<TecnmInventario.Api.Common.Ai.AiOptions>(
 // 5 min es el tope de la carga masiva (una imagen); el asistente pone su propio límite por petición.
 builder.Services.AddHttpClient<TecnmInventario.Api.Common.Ai.IAiClient,
     TecnmInventario.Api.Common.Ai.AiClient>(c => c.Timeout = TimeSpan.FromMinutes(5));
+// LoginControl (canje del código con la API key): nunca sigue redirecciones, para que la
+// cabecera Authorization no termine en otro origen.
+builder.Services.AddHttpClient(nameof(TecnmInventario.Api.Features.Auth.CentralLogin.CentralLoginHandler))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TecnmInventario.Api.Features.BulkImport.Shared.Ai.AiImportJobs>();
 builder.Services.AddScoped<TecnmInventario.Api.Features.BulkImport.Shared.Ai.AiImportProcessor>();

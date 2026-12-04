@@ -2,6 +2,16 @@
 
 Estado: **implementado** (decisiones D1–D4 abajo). Falta solo probar contra un LoginControl real desplegado.
 
+> **Enmienda de la revisión (C2), prevalece sobre lo de abajo:**
+> - El alta automática está **apagada por omisión** (`AutoProvision=false`); encenderla exige
+>   `Auth:AllowedEmailDomains` fuera de Development.
+> - El vínculo por correo solo aplica a cuentas `USUARIO_GENERAL` de un dominio permitido. ADMIN, TECNICO y
+>   RESPONSABLE_AREA **no** entran por coincidencia de correo: los vincula un administrador a mano. La respuesta es
+>   el mismo `central_sin_acceso` que "sin cuenta".
+> - Una cuenta inactiva o borrada con ese correo o usuario bloquea el alta. La carrera (23505) no reintenta ni
+>   liga: revierte la transacción y responde `central_sin_acceso`; el siguiente intento ya encuentra la cuenta.
+> - Detalle vigente: `specs/auth.spec.md`, sección "LoginControl".
+
 ## Contexto
 
 La integración con LoginControl **ya existe y está probada** (`specs/auth.spec.md`, sección

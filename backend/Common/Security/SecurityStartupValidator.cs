@@ -113,6 +113,48 @@ public static class SecurityStartupValidator
                 "Auth:Google:HostedDomain está vacío y Google está configurado: " +
                 "aceptaría cualquier cuenta de Google. Define el dominio de Google Workspace.");
         }
+
+        ValidateLoginControl(authOptions);
+    }
+
+    /// <summary>
+    /// LoginControl con BaseUrl definido cuenta como configurado: el canje viaja con la API key,
+    /// así que exige https, ModuleId y ApiKey; el alta automática exige dominios permitidos.
+    /// </summary>
+    private static void ValidateLoginControl(AuthOptions authOptions)
+    {
+        var central = authOptions.LoginControl;
+        if (string.IsNullOrWhiteSpace(central.BaseUrl))
+        {
+            return;
+        }
+
+        if (!Uri.TryCreate(central.BaseUrl.Trim(), UriKind.Absolute, out var baseUri) || baseUri.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new InvalidOperationException(
+                "Auth:LoginControl:BaseUrl debe ser una URL https absoluta fuera de Development: " +
+                "el canje del código viaja con la API key del módulo.");
+        }
+
+        if (string.IsNullOrWhiteSpace(central.ModuleId))
+        {
+            throw new InvalidOperationException(
+                "Auth:LoginControl:ModuleId está vacío y Auth:LoginControl:BaseUrl está definido.");
+        }
+
+        if (string.IsNullOrWhiteSpace(central.ApiKey))
+        {
+            throw new InvalidOperationException(
+                "Auth:LoginControl:ApiKey está vacía y Auth:LoginControl:BaseUrl está definido: " +
+                "defínela por variable de entorno o user-secrets.");
+        }
+
+        if (central.AutoProvision && !authOptions.AllowedEmailDomains.Any(d => !string.IsNullOrWhiteSpace(d)))
+        {
+            throw new InvalidOperationException(
+                "Auth:AllowedEmailDomains está vacío y Auth:LoginControl:AutoProvision está activo: " +
+                "define los dominios institucionales o apaga el alta automática.");
+        }
     }
 
     /// <summary>
