@@ -31,6 +31,10 @@ internal static class PortRules
         return problems;
     }
 
+    // Espera por intento de conexión a loopback. 300 ms no alcanzaban con el equipo cargado
+    // (suite de tests en paralelo) y daba "apagado" a un servicio que sí escuchaba.
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(2);
+
     /// <summary>¿Hay algo escuchando en este equipo en ese puerto? (para el sandbox, que no corre en Docker)</summary>
     public static bool IsListening(int port)
     {
@@ -40,7 +44,7 @@ internal static class PortRules
             try
             {
                 using var client = new TcpClient(address.AddressFamily);
-                if (client.ConnectAsync(address, port).Wait(300) && client.Connected) return true;
+                if (client.ConnectAsync(address, port).Wait(ConnectTimeout) && client.Connected) return true;
             }
             catch (Exception ex) when (ex is SocketException or AggregateException)
             {
