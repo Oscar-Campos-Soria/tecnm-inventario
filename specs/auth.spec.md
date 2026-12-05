@@ -75,7 +75,9 @@ LoginControl). El login propio (contraseña y Google/Microsoft directo) se conse
   el correo cumpla `Auth:LoginControl:StudentEmailPattern` (alumno): el patrón decide **solo** la pantalla
   informativa de primer ingreso, nunca el rol. La SPA la muestra una vez y la cierra con `POST /api/auth/welcome-seen`.
   Las cuentas `sso` no inician por contraseña (LoginHandler ya las rechaza) y no se les puede fijar una
-  (ChangePassword/ResetUserPassword las rechazan). Una cuenta inactiva o borrada con ese correo o con el usuario
+  (ChangePassword/ResetUserPassword las rechazan). El `username` es la parte local del correo y cumple las reglas
+  del alta manual (`^[a-z0-9._-]+$`, máximo `DbFieldLengths.Users.Username`); si no, o si el sufijo de desempate
+  la excede, se rechaza sin crear nada (no se limpia ni se recorta). Una cuenta inactiva o borrada con ese correo o con el usuario
   derivado bloquea el alta (la reactiva un ADMIN). Si dos altas compiten (23505), la transacción se revierte y la
   respuesta es el mismo rechazo genérico.
 - Arranque (fuera de Development, `SecurityStartupValidator`): con `Auth:LoginControl:BaseUrl` definido exige

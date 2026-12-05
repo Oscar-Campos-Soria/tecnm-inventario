@@ -11,8 +11,9 @@ public class RegisterValidator : AbstractValidator<RegisterCommand>
     /// <summary>bcrypt solo usa los primeros 72 bytes de la contraseña.</summary>
     public const int MaxPasswordBytes = 72;
 
-    // U2: tras normalizar (minúsculas), solo ASCII sin espacios.
-    private static readonly Regex UsernameFormat = new("^[a-z0-9._-]+$", RegexOptions.CultureInvariant);
+    // U2: tras normalizar (minúsculas), solo ASCII sin espacios. Público: el alta automática de
+    // LoginControl (CentralLoginHandler) aplica la misma regla al username que deriva del correo.
+    public static readonly Regex UsernameFormat = new("^[a-z0-9._-]+$", RegexOptions.CultureInvariant);
 
     private readonly TecnmInventarioDbContext _context;
 

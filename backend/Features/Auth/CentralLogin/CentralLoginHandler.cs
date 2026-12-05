@@ -9,10 +9,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Behaviors;
+using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
+using TecnmInventario.Api.Features.Auth.Register;
 using TecnmInventario.Api.Features.Auth.Shared;
 
 namespace TecnmInventario.Api.Features.Auth.CentralLogin;
@@ -197,6 +199,14 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
         // Una cuenta inactiva o borrada con ese correo, o con el usuario que se derivaría, no se
         // "revive" con un alta nueva: la reactiva un administrador. Misma respuesta genérica.
         var baseName = UsernameBase(email);
+        // Mismas reglas que el alta manual (RegisterValidator): sin acentos ni símbolos y dentro de la columna.
+        // No se "limpia" ni se recorta: un username distinto del correo confundiría a quien lo administra.
+        if (!IsValidUsername(baseName))
+        {
+            _logger.LogInformation("Alta automática rechazada: el usuario derivado del correo no cumple el formato");
+            return null;
+        }
+
         var blocked = await _context.AppUsers.IgnoreQueryFilters(["SoftDelete"])
             .AnyAsync(u => (u.IsDeleted || u.Status != "activo")
                 && (emails.Contains(u.Email.ToLower()) || u.Username.ToLower() == baseName), cancellationToken);
@@ -213,9 +223,17 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
             return null;
         }
 
+        var username = await UniqueUsernameAsync(baseName, cancellationToken);
+        if (!IsValidUsername(username))
+        {
+            // El sufijo de desempate lo sacó de la columna.
+            _logger.LogInformation("Alta automática rechazada: el usuario con sufijo excede la longitud de la columna");
+            return null;
+        }
+
         var user = new AppUser
         {
-            Username = await UniqueUsernameAsync(baseName, cancellationToken),
+            Username = username,
             Email = email,
             PasswordHash = null,
             AuthSource = "sso",
@@ -264,9 +282,12 @@ public sealed partial class CentralLoginHandler : ICommandHandler<CentralLoginCo
     private static string UsernameBase(string email)
     {
         var at = email.IndexOf('@');
-        var baseName = (at > 0 ? email[..at] : email).ToLowerInvariant();
-        return baseName.Length > 54 ? baseName[..54] : baseName; // deja hueco para el sufijo; columna de 60
+        return (at > 0 ? email[..at] : email).ToLowerInvariant();
     }
+
+    private static bool IsValidUsername(string username)
+        => username.Length is > 0 and <= DbFieldLengths.Users.Username
+            && RegisterValidator.UsernameFormat.IsMatch(username);
 
     // Incluye las cuentas borradas: su username sigue ocupando el índice único.
     private async Task<string> UniqueUsernameAsync(string baseName, CancellationToken cancellationToken)

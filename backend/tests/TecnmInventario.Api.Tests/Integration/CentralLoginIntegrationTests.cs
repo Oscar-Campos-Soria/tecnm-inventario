@@ -110,7 +110,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
             $"SELECT count(*) FROM inventario.user_external_logins WHERE provider = '{CentralLoginHandler.Provider}'");
 
         public Task<long> UsersWithEmailAsync(string email) => Db.ScalarAsync<long>(
-            $"SELECT count(*) FROM inventario.app_users WHERE lower(email) = '{email.ToLowerInvariant()}'");
+            $"SELECT count(*) FROM inventario.app_users WHERE lower(email) = '{email.ToLowerInvariant().Replace("'", "''")}'");
 
         /// <summary>Paso 1 (ticket) y paso 2 (code + state) como lo hace el navegador. Devuelve la redirección final.</summary>
         public async Task<(string Location, bool SessionCookie)> LoginAsync()
@@ -275,6 +275,56 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
 
         AssertRejected(await env.LoginAsync());
         Assert.Equal(0, await env.UsersWithEmailAsync($"maria@{Domain}"));
+    }
+
+    // C2c (B2): el username derivado del correo cumple las mismas reglas que el alta manual
+    // (RegisterValidator: ^[a-z0-9._-]+$ y como máximo DbFieldLengths.Users.Username); si no, rechazo sin filas.
+    [DockerTheory]
+    [InlineData("josé.pérez")]
+    [InlineData("o'brien")]
+    [InlineData("ana+inventario")]
+    [InlineData("ñandú")]
+    [InlineData("nombre-con-sesenta-y-un-caracteres-en-la-parte-local-xxxxxxxx")]
+    public async Task AltaAutomatica_UsernameDerivadoInvalido_Rechazado_SinFilas(string localPart)
+    {
+        Assert.True(localPart.Length <= 64);
+        var email = $"{localPart}@{Domain}";
+        await using var env = await CreateEnvAsync(autoProvision: true);
+        env.Central.MicrosoftEmail = email;
+
+        AssertRejected(await env.LoginAsync());
+        Assert.Equal(0, await env.UsersWithEmailAsync(email));
+        Assert.Equal(0, await env.LinksAsync());
+        Assert.Equal(0, await env.Db.ScalarAsync<long>(
+            "SELECT count(*) FROM inventario.audit_log WHERE table_name IN ('app_users', 'user_external_logins')"));
+    }
+
+    [DockerFact]
+    public async Task AltaAutomatica_UsernameDeUnaCuentaBorrada_Rechazado_SinCrear()
+    {
+        await using var env = await CreateEnvAsync(autoProvision: true);
+        // Cuenta activa pero borrada (is_deleted): su username sigue ocupando el índice único.
+        await env.InsertUserAsync("lucia", "lucia@otro.test", "USUARIO_GENERAL", "activo", deleted: true);
+        env.Central.MicrosoftEmail = $"lucia@{Domain}";
+
+        AssertRejected(await env.LoginAsync());
+        Assert.Equal(0, await env.UsersWithEmailAsync($"lucia@{Domain}"));
+        Assert.Equal(1, await env.Db.ScalarAsync<long>("SELECT count(*) FROM inventario.app_users WHERE lower(username) LIKE 'lucia%'"));
+        Assert.Equal(0, await env.LinksAsync());
+    }
+
+    [DockerFact]
+    public async Task AltaAutomatica_UsernameValidoConPuntoGuionYGuionBajo_Crea()
+    {
+        var email = $"ana.maria_lopez-1@{Domain}";
+        await using var env = await CreateEnvAsync(autoProvision: true);
+        env.Central.MicrosoftEmail = email;
+
+        var result = await env.LoginAsync();
+
+        Assert.Equal($"{Spa}/", result.Location);
+        Assert.Equal("ana.maria_lopez-1", await env.Db.ScalarAsync<string>(
+            $"SELECT username FROM inventario.app_users WHERE email = '{email}'"));
     }
 
     [DockerFact]
