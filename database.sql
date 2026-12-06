@@ -92,12 +92,18 @@ CREATE TABLE IF NOT EXISTS app_users (
   user_id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   username       varchar(60) NOT NULL UNIQUE,
   email          varchar(254) NOT NULL UNIQUE,
-  password_hash  text NOT NULL,
+  -- NULL solo para cuentas de SSO (alta automática por LoginControl); ver app_users_auth_source_hash_chk.
+  password_hash  text,
   first_name     varchar(100) NOT NULL,
   last_name      varchar(100) NOT NULL,
   role_id        bigint NOT NULL REFERENCES roles(role_id),
   status         varchar(20) NOT NULL DEFAULT 'activo'
                    CHECK (status IN ('activo','inactivo','suspendido')),
+  -- 'password' (login propio) o 'sso' (LoginControl, sin contraseña). scripts/add-sso-auth-source.sql
+  -- lleva lo mismo a bases existentes.
+  auth_source    varchar(16) NOT NULL DEFAULT 'password',
+  -- false = aún debe ver la pantalla informativa de primer ingreso.
+  welcome_seen   boolean NOT NULL DEFAULT true,
   created_at     timestamptz NOT NULL DEFAULT now(),
   created_by     bigint REFERENCES app_users(user_id),
   updated_at     timestamptz NOT NULL DEFAULT now(),
@@ -105,7 +111,12 @@ CREATE TABLE IF NOT EXISTS app_users (
   is_deleted     boolean NOT NULL DEFAULT false,
   deleted_at     timestamptz,
   deleted_by     bigint REFERENCES app_users(user_id),
-  version        integer NOT NULL DEFAULT 1
+  version        integer NOT NULL DEFAULT 1,
+  -- Coherencia: contraseña <=> tiene hash; sso <=> sin hash.
+  CONSTRAINT app_users_auth_source_hash_chk CHECK (
+    (auth_source = 'password' AND password_hash IS NOT NULL)
+    OR (auth_source = 'sso' AND password_hash IS NULL)
+  )
 );
 
 -- Permisos delegados: extra a los del rol, con vencimiento opcional (scripts/add-user-permission-grants.sql).
