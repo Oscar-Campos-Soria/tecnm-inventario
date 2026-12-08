@@ -31,7 +31,7 @@ Ficha técnica de cada equipo físico inventariable, máquina de estados de cicl
 - **Concurrencia optimista con `version`**: `PUT /{assetId}`, `PATCH /{assetId}/status` y los comandos de movimiento, asignación y devolución reciben `expectedVersion` (query) con la versión del activo que el cliente vio. Si no coincide con la versión actual: `409 Conflicto de concurrencia` y no se escribe nada (la comparación ocurre antes de abrir la transacción). Un `expectedVersion` ausente o ≤ 0 da `400` de validación. Las respuestas de escritura devuelven la versión nueva del activo (`version` en `PUT`/`PATCH`, `assetVersion` en los otros tres).
 - **Movimientos:** el destino no puede coincidir con la ubicación actual; cada movimiento registra origen/destino y es inmutable (no se borra para corregir).
 - **Usuario general (sin `assets.view`)**: no ve el inventario; ve solo sus equipos asignados en "Mis equipos"
-  (`/my-assets`). Tener equipo es opcional; la asociación es la asignación que hace ADMIN o TECNICO.
+  (`/my-assets`). Tener equipo es opcional; la asociación es la asignación que hace un ADMIN.
 - **Asignaciones:** un activo solo tiene una asignación activa (`returned_at IS NULL`); debe devolverse antes de reasignar. El usuario asignado debe existir y estar activo.
 
 ## Datos

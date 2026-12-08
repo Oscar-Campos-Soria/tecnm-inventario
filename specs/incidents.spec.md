@@ -57,7 +57,7 @@ Destinos manuales válidos en `PATCH /status`: `EN_DIAGNOSTICO`,
 - Todo incidente se reporta **contra un activo existente** (`asset_id`
   obligatorio) y lo reporta un usuario (`reported_by`).
 - Asignar: no sobre resueltos/cerrados; el destino debe ser un usuario
-  **activo** cuyo rol tenga `incidents.resolve` (ADMIN/TECNICO).
+  **activo** cuyo rol tenga `incidents.resolve` (hoy solo ADMIN).
 - Resolver exige **solución** (obligatoria, ≤ 4000) y diagnóstico
   (opcional, ≤ 4000); sella `resolved_at`.
 - Título obligatorio (≤ 200); descripción opcional (≤ 4000); motivo de
@@ -69,17 +69,14 @@ Destinos manuales válidos en `PATCH /status`: `EN_DIAGNOSTICO`,
 
 ## Permisos por rol
 
-De `scripts/seed-permissions.sql` y `scripts/add-incidents-permissions.sql`:
+Matriz final en `scripts/solo-logincontrol.sql`:
 
 | Rol | view | create | resolve | delete |
 | --- | --- | --- | --- | --- |
 | ADMIN | ✅ | ✅ | ✅ | ✅ |
-| TECNICO | ✅ | ✅ | ✅ | ❌ |
-| RESPONSABLE_AREA | ✅ | ✅ | ❌ | ❌ |
-| USUARIO_GENERAL | ❌ | ✅ | ❌ | ❌ |
+| USUARIO_GENERAL | ❌ | ❌ | ❌ | ❌ |
 
-`USUARIO_GENERAL` puede reportar desde la ficha del activo, pero no ve el
-módulo (deuda registrada en AGENTS.md: "mis incidentes").
+`USUARIO_GENERAL` reporta fallas por ticket; el ADMIN decide si se vuelve incidente.
 
 ## Evidencias (`Features/Documents`, `ownerType = INCIDENT`)
 

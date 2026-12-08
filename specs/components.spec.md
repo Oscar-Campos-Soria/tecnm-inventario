@@ -11,7 +11,7 @@ capacidad van aquí: no hay columnas de marca/modelo), serial_number (≤ 150), 
 (null = instalado), auditoría y baja lógica. Catálogo `component_types` (ALMACENAMIENTO, CPU, FUENTE_PODER,
 GPU, OTRO, RAM, TARJETA_MADRE).
 
-## Endpoints (`backend/Features/Components/`, permiso `components.manage`: ADMIN y TECNICO)
+## Endpoints (`backend/Features/Components/`, permiso `components.manage`: solo ADMIN)
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |

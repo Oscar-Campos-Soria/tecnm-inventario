@@ -6,8 +6,7 @@ Generación y exportación de reportes del inventario en **Excel** (ClosedXML) y
 
 ## Endpoint
 
-`GET /api/reports/{reporte}?format=xlsx|pdf` (`backend/Features/Reports`, permiso `reports.view`: ADMIN y
-RESPONSABLE_AREA). Solo lectura: no escribe en `audit_log`.
+`GET /api/reports/{reporte}?format=xlsx|pdf` (`backend/Features/Reports`, permiso `reports.view`: solo ADMIN). Solo lectura: no escribe en `audit_log`.
 
 | Reporte | Contenido | Filtros |
 | --- | --- | --- |

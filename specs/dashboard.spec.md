@@ -6,8 +6,7 @@ Métricas e indicadores visuales generales del inventario para el panel principa
 
 ## Endpoint
 
-`GET /api/dashboard/summary` (`backend/Features/Dashboard/GetSummary`, permiso `dashboard.view`: ADMIN, TECNICO,
-RESPONSABLE_AREA).
+`GET /api/dashboard/summary` (`backend/Features/Dashboard/GetSummary`, permiso `dashboard.view`: solo ADMIN).
 
 | Campo | Fuente |
 | --- | --- |

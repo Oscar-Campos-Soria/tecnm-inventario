@@ -6,7 +6,7 @@ Comprobar físicamente que lo registrado existe y está donde dice: se abre un
 conteo por área, se escanea cada equipo y al cerrar se concilian las
 diferencias **una por una** (nada cambia solo).
 
-## Endpoints (`backend/Features/Inventory/`, permiso `inventory.manage`: ADMIN, TECNICO)
+## Endpoints (`backend/Features/Inventory/`, permiso `inventory.manage`: solo ADMIN)
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |

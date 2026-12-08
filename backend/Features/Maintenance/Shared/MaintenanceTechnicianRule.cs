@@ -7,7 +7,7 @@ namespace TecnmInventario.Api.Features.Maintenance.Shared;
 
 /// <summary>
 /// Un técnico de mantenimiento es un usuario activo, no borrado lógicamente, cuyo
-/// rol (o una delegación vigente) tiene maintenance.manage (mismo patrón que AssignIncident con
+/// rol tiene maintenance.manage (hoy solo ADMIN) (mismo patrón que AssignIncident con
 /// incidents.resolve). Un único resultado para "no existe", "inactivo" y "sin
 /// permiso": no revela qué usuarios existen.
 /// </summary>
@@ -60,7 +60,6 @@ public static class MaintenanceTechnicianRule
             }
         }
 
-        // Mismo criterio que IsValidAsync: por rol, o por delegación de esa persona.
         var result = new List<TechnicianRow>();
         foreach (var c in candidates)
         {

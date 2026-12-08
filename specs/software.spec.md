@@ -17,7 +17,7 @@ asignan **solo por máquina** (activo); el usuario se deduce por el resguardante
 
 ## Reglas de negocio
 
-- Permiso único `software.manage` (ADMIN y TECNICO) para consultar y escribir.
+- Permiso único `software.manage` (solo ADMIN) para consultar y escribir.
 - Programa: nombre + fabricante no se repite (un fabricante vacío también cuenta). No se borra si tiene
   licencias o sigue instalado en algún equipo.
 - Cupo: en uso = asignaciones con `ended_at IS NULL`. `quantity_purchased` null = sin límite; 0 = sin cupo.

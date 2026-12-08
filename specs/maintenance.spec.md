@@ -24,8 +24,8 @@ El registro retroactivo crea directamente un COMPLETADO.
 
 | Permiso | Roles | Qué permite |
 | --- | --- | --- |
-| `maintenance.view` | ADMIN, TECNICO, RESPONSABLE_AREA | Listado, detalle, calendario |
-| `maintenance.manage` | ADMIN, TECNICO | Altas, iniciar, completar, cancelar, editar, técnicos, evidencias (`MAINTENANCE`) |
+| `maintenance.view` | ADMIN | Listado, detalle, calendario |
+| `maintenance.manage` | ADMIN | Altas, iniciar, completar, cancelar, editar, técnicos, evidencias (`MAINTENANCE`) |
 | `maintenance.delete` | ADMIN | Borrado lógico |
 
 Scripts: `scripts/add-maintenance-workflow.sql` (esquema) y `scripts/add-maintenance-permissions.sql`.

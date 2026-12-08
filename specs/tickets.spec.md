@@ -101,13 +101,11 @@ Ajeno → 404 (no revela existencia). Mismos límites: JPG/PNG/PDF ≤ 5 MB.
 También se cierra el mismo hueco en `INCIDENT`: sin `incidents.resolve` solo
 se accede a la evidencia de incidentes reportados por uno mismo.
 
-## Permisos por rol (`scripts/add-tickets.sql`)
+## Permisos por rol (`scripts/solo-logincontrol.sql`)
 
 | Rol | create | manage |
 | --- | --- | --- |
 | ADMIN | ✅ | ✅ |
-| TECNICO | ✅ | ✅ |
-| RESPONSABLE_AREA | ✅ | ❌ |
 | USUARIO_GENERAL | ✅ | ❌ |
 
 ## Datos

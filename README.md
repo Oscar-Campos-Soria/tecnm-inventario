@@ -41,8 +41,8 @@ cd tecnm-inventario
 bash database/instalar.sh --host localhost
 ```
 
-El instalador hace todo y solo te pregunta por el **primer administrador** (usuario, correo y contraseña; con **Tab**
-la ves u ocultas mientras la escribes):
+El instalador hace todo y solo te pregunta los **dominios de correo permitidos** y los **correos de los administradores**
+(todos entran por LoginControl; no hay usuarios ni contraseñas locales):
 
 1. Revisa Docker y compila el comando `tecnm`.
 2. Genera secretos aleatorios y un certificado HTTPS con una CA propia.
@@ -111,7 +111,7 @@ flowchart LR
 | Frontend | Vue 3 (`<script setup lang="ts">`), TypeScript, Vite, Tailwind CSS 4, vue-router |
 | Datos | PostgreSQL 18 en Docker |
 | IA *(opcional)* | OmniRoute → proveedores externos. Sin modelo local: no hace falta tarjeta de video |
-| Autenticación | Cookies HttpOnly + CSRF, JWT solo con el rol, permisos resueltos en el servidor, login central TecNM (LoginControl) opcional |
+| Autenticación | Cookies HttpOnly + CSRF, JWT solo con el rol, permisos resueltos en el servidor, login solo por LoginControl (cuenta institucional del TecNM) |
 
 ---
 
@@ -139,13 +139,13 @@ levantado:
 | **Actualizar** después de `git pull` | `tecnm update --yes` (respalda antes) |
 | Respaldar · listar · restaurar | `tecnm backup` · `tecnm backup list` · `tecnm restore --backup <fecha> --yes` |
 | Elegir los puertos | `tecnm ports` · `tecnm ports set --web 6010 --api 6011 --db 5435 --yes` |
-| Crear un administrador | `tecnm admin --user admin --email <correo> --password-stdin` |
+| Ver o cambiar quién es ADMIN | `tecnm admin` · `tecnm admin --admin-emails a@x.mx,b@x.mx --domains x.mx` (se aplica en el próximo login) |
 | Certificado HTTPS | `tecnm cert` · `tecnm cert trust` · `tecnm cert renew --yes` · `tecnm cert help` |
 | Programar el respaldo diario | `tecnm schedule-backup` (el instalador ya lo hace) |
 | Asistente IA | `tecnm ai install` · `status` · `test` · `disable` |
-| API keys de la IA | `tecnm ai keys list` · `add <proveedor>` · `remove <proveedor>` |
+| API keys de la IA | `tecnm ai keys list` · `add <proveedor>` · `remove <proveedor>` (piden un código de ADMIN: Perfil → Generar código para la CLI) |
 | Desarrollar con recarga en caliente | `tecnm sandbox` |
-| Datos de prueba | `tecnm sandbox seed` · `tecnm sandbox clear --yes` · `tecnm sandbox credentials` · `tecnm sandbox admin --user U --email E --password-stdin` |
+| Datos de prueba | `tecnm sandbox seed` · `tecnm sandbox clear --yes` · `tecnm sandbox urls` (cómo entrar como ADMIN y como usuario general) |
 | Todo lo demás | `tecnm help` |
 
 Todos los comandos aceptan `--json` (un objeto JSON en stdout) y devuelven códigos de salida estables:
@@ -195,8 +195,9 @@ tecnm ai install        # enciende OmniRoute y crea el combo de modelos
 Después agrega **al menos una API key de cualquier proveedor** que OmniRoute soporte (NVIDIA, Gemini, OpenAI,
 Mistral…); ninguno es obligatorio:
 
-- **Menú:** `tecnm` → **I** → **Claves API**. Pide usuario y contraseña de un **administrador del sistema** y ahí se
-  ven (enmascaradas), agregan, cambian y quitan las claves.
+- **Menú:** `tecnm` → **I** → **Claves API**. Pide un **código de un solo uso** que un administrador genera entrando al
+  inventario con LoginControl (**Perfil → Generar código para la CLI**; vale 5 minutos) y ahí se ven (enmascaradas),
+  agregan, cambian y quitan las claves.
 - **Sin menú:**
 
   ```bash
@@ -216,13 +217,11 @@ Antes de encenderlo con datos institucionales reales, lee el [aviso de privacida
 
 | Rol | Puede |
 | --- | --- |
-| `ADMIN` | Todo: usuarios, roles, bajas, historial, reportes, carga masiva, software, compras y mantenimiento |
-| `TECNICO` | Alta, movimiento y asignación de activos; incidentes, tickets, mantenimiento y levantamiento físico |
-| `RESPONSABLE_AREA` | Consulta activos, ubicaciones, incidentes, mantenimientos y reportes; levanta tickets |
-| `USUARIO_GENERAL` | Solo lo suyo: "Mis equipos" y sus tickets |
+| `ADMIN` | Todo: bajas, historial, reportes, carga masiva, software, compras, mantenimiento y tickets de todos |
+| `USUARIO_GENERAL` | Solo lo suyo: crea tickets, "Mis equipos", ubicaciones y el asistente |
 
-Un ADMIN puede delegar permisos extra a una persona, con fecha de vencimiento opcional, desde Usuarios → Permisos
-(salvo los de administración). La matriz exacta está en `scripts/seed-permissions.sql` y en los `add-*-permission(s).sql`.
+No hay alta de usuarios ni de roles en la aplicación: la cuenta se crea sola en el primer login por LoginControl y el
+rol se recalcula en cada entrada (los correos de `ADMIN_EMAILS` son ADMIN; los demás, USUARIO_GENERAL). La matriz exacta está en `scripts/seed-permissions.sql` y en los `add-*-permission(s).sql`.
 
 ---
 
@@ -253,16 +252,22 @@ tenerlo en el PATH: `database/instalar.ps1 -SoloCli` (Windows) o `bash database/
 entonces basta `tecnm sandbox`.
 
 La **primera vez** el sandbox lo prepara todo solo: crea `database/.env` con contraseñas aleatorias, levanta la BD de
-desarrollo (puerto 5433), le aplica el esquema y los scripts, crea **una cuenta de prueba por rol** y le pasa a la API
-sus secretos por variables de entorno. No hay user-secrets que configurar. Después abre http://localhost:5173.
+desarrollo (puerto 5433), le aplica el esquema y los scripts, configura el **simulador de LoginControl** de la API
+(`Auth:LoginControl:DevStub`, solo Development) y le pasa a la API sus secretos por variables de entorno. No hay
+user-secrets que configurar y **no hay cuentas con contraseña**: al arrancar imprime dos URLs de entrada
+(también con `tecnm sandbox urls`): `http://localhost:5173/api/modules/dev-launch?email=admin@test.local` (ADMIN) y
+`...?email=usuario@test.local` (USUARIO_GENERAL; cualquier otro correo `@test.local` también). Si tienes un LoginControl
+de pruebas, pon `SANDBOX_LOGINCONTROL_BASE_URL`, `SANDBOX_LOGINCONTROL_MODULE_ID` y `SANDBOX_LOGINCONTROL_API_KEY` en
+`database/.env` y se usa ese en lugar del simulador.
 
-Las cuentas (`sbx_admin`, `sbx_tecnico`, `sbx_responsable`, `sbx_usuario`) usan contraseñas aleatorias que **persisten**:
-se guardan en `database/sandbox-credenciales.txt` (no se versiona), se muestran cada vez que arranca el sandbox y con
-`tecnm sandbox credentials`. Son solo para la BD de desarrollo; producción no crea usuarios con contraseñas conocidas.
+**Entrar en 3 pasos:** (1) `tecnm sandbox` (o `dotnet run --project backend/tools/TecnmCli -- sandbox`); (2) abre http://localhost:5173;
+(3) en la pantalla de inicio, recuadro **Modo prueba — solo desarrollo**: **Entrar como administrador** (`admin@test.local`) o
+**Entrar como usuario general** (`usuario@test.local`). Cierra sesión y entra con el otro cuando quieras. Sale del simulador de
+LoginControl de la API (`appsettings.Development.json`, `Auth:LoginControl:DevStub`); en producción ese recuadro no existe.
 
 ```bash
 tecnm sandbox            # BD de desarrollo + API :5112 + pantallas :5173 (Enter detiene)
-tecnm sandbox seed       # 100,000 activos falsos SBX-###### para probar con volumen
+tecnm sandbox seed       # 100,000 activos, tickets, incidentes, mantenimientos, licencias, compras… falsos (SBX)
 tecnm sandbox clear --yes
 ```
 
@@ -298,7 +303,7 @@ idempotentes:
 | 5 | `add-procurement-permission.sql` | |
 | 6 | `add-incidents-permissions.sql` | |
 | 7 | `seed-users-view-permission.sql` | |
-| 8 | `add-auth-sessions.sql` | Sesiones y login federado |
+| 8 | `add-auth-sessions.sql` | Sesiones y vínculo con LoginControl |
 | 9 | `add-logincontrol-provider.sql` | **Nuevo.** Login central TecNM (provider `logincontrol`) |
 | 10 | `add-tickets.sql` | Mesa de ayuda |
 | — | `add-maintenance-fields.sql` | **OBSOLETO: no ejecutar** (lo sustituye `add-maintenance-workflow.sql`) |
@@ -308,9 +313,7 @@ idempotentes:
 | 14 | `add-locations-view-permission.sql` | |
 | 15 | `add-assistant-permission.sql` | |
 | 16 | `add-assistant-ticket-permission.sql` | |
-| 17 | `restrict-general-user.sql` | USUARIO_GENERAL solo ve lo suyo |
 | 18 | `deactivate-system-account.sql` | |
-| 19 | `add-users-manage-permission.sql` | |
 | 20 | `add-app-users-lower-indexes.sql` | |
 | 21 | `add-license-user-assignments.sql` | **Nuevo.** Licencias por equipo o por persona |
 | 22 | `add-maintenance-workflow.sql` | Flujo de mantenimiento |
@@ -318,7 +321,8 @@ idempotentes:
 | 24 | `add-sso-auth-source.sql` | **Nuevo.** Cuentas SSO sin contraseña (alta por LoginControl) |
 | — | `seed-locations-demo.sql` | OPCIONAL, solo desarrollo: árbol de ejemplo |
 | — | `seed-assistant-demo.sql` | OPCIONAL, solo desarrollo: fabricantes y modelos de ejemplo |
-| — | `seed-test-users.sql`, `seed-dev-admin.sql` | OPCIONALES, solo desarrollo: usuarios (paso 4) |
+| — | `add-central-session.sql`, `add-cli-auth-codes.sql` | Sesión central de LoginControl y códigos de un solo uso de la CLI |
+| — | `solo-logincontrol.sql` | **Siempre el último.** Solo ADMIN y USUARIO_GENERAL; sin permisos de administración de usuarios |
 
 Linux o macOS (Bash). Aplica los obligatorios en ese orden, leído de `scripts/README.md` para no duplicarlo:
 
@@ -383,26 +387,10 @@ dotnet user-secrets set 'Jwt:Secret' ([Convert]::ToBase64String($key)) --project
 
 Los user-secrets son de tu usuario en ese equipo: si ya los configuraste antes, salta este paso (los reemplazaría).
 
-**4. Usuarios de prueba.** El hash bcrypt se genera con `backend/tools/PasswordHasher` y se pasa a `psql` como
-variable (`-v hash=...`). La contraseña la eliges tú; no se guarda en el repositorio.
-
-```bash
-HASH=$(dotnet run --project backend/tools/PasswordHasher -- "<tu-contraseña>" | tail -1)
-
-# Primer administrador: admin_local (rol ADMIN)
-docker exec -i tecnm_inventario_db sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1 -v hash='$HASH'" < scripts/seed-dev-admin.sql
-
-# Opcional: test_responsable (RESPONSABLE_AREA) y test_usuario (USUARIO_GENERAL), con el mismo hash
-docker exec -i tecnm_inventario_db sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1 -v hash='$HASH'" < scripts/seed-test-users.sql
-```
-
-En PowerShell (con los scripts ya copiados en el paso 2):
-
-```powershell
-$hash = dotnet run --project backend/tools/PasswordHasher -- '<tu-contraseña>' | Select-Object -Last 1
-docker exec -w /tmp/tecnm/scripts tecnm_inventario_db sh -c ($db + " -v hash='$hash' -f seed-dev-admin.sql")
-docker exec -w /tmp/tecnm/scripts tecnm_inventario_db sh -c ($db + " -v hash='$hash' -f seed-test-users.sql")   # opcional
-```
+**4. Entrada por LoginControl.** No hay usuarios con contraseña. En desarrollo la API simula LoginControl: con user-secrets
+(`dotnet user-secrets set ... --project $API`) pon `Auth:LoginControl:DevStub=true`, `Auth:LoginControl:BaseUrl=http://localhost:5112`,
+un `Auth:LoginControl:ModuleId` (GUID), una `Auth:LoginControl:ApiKey` cualquiera, `Auth:AllowedEmailDomains:0=test.local` y
+`Auth:AdminEmails:0=admin@test.local`. (Con `tecnm sandbox` todo esto ya viene puesto.)
 
 **5. Arrancar la API y las pantallas**, en dos terminales:
 
@@ -416,7 +404,7 @@ npm ci
 npm run dev                                                  # Pantallas: http://localhost:5173
 ```
 
-Entra a **http://localhost:5173** con `admin_local`. La SPA llama a `/api` y Vite la envía a la API (mismo origen,
+Entra con **http://localhost:5173/api/modules/dev-launch?email=admin@test.local** (ADMIN; otro correo `@test.local` entra como usuario general). La SPA llama a `/api` y Vite la envía a la API (mismo origen,
 así que las cookies funcionan sin configurar CORS).
 
 </details>
@@ -481,11 +469,8 @@ definen; esta tabla es para quien despliega a mano.
 | `Jwt:Issuer`, `Jwt:Audience` | user-secrets / entorno | Sí |
 | `AllowedHosts` | entorno | Sí fuera de Development (no puede ser `*` ni vacío) |
 | `Auth:CookieSecure` | appsettings / entorno | Debe ser `true` fuera de Development |
-| `Auth:SpaBaseUrl` | appsettings / entorno | Sí para login federado |
-| `Auth:Entra:TenantId`, `ClientId`, `ClientSecret` | user-secrets / entorno | No (login con Microsoft). El tenant no puede ser `common`, `organizations` ni `consumers` |
-| `Auth:AllowedEmailDomains` | entorno | Sí si Entra está configurado o si LoginControl tiene alta automática. Sin dominios, LoginControl no liga a nadie por correo |
-| `Auth:Google:ClientId`, `ClientSecret` | user-secrets / entorno | No (login con Google) |
-| `Auth:Google:HostedDomain` | appsettings / entorno | Sí si Google está configurado |
+| `Auth:SpaBaseUrl` | appsettings / entorno | Sí (destino de la redirección tras entrar por LoginControl) |
+| `Auth:AllowedEmailDomains` | entorno (`ALLOWED_EMAIL_DOMAINS`, separados por comas) | Sí con LoginControl: fuera de esos dominios no se liga ni se crea ninguna cuenta |
 | `ForwardedHeaders:KnownProxies`, `KnownNetworks` | entorno | Detrás de un proxy inverso |
 | `Cors:AllowedOrigins` | entorno | Si pantallas y API están en orígenes distintos (producción) |
 | `Security:RateLimiting:*`, `Security:SessionValidation:CacheSeconds` | appsettings / entorno | No (hay valores por defecto) |
@@ -493,8 +478,9 @@ definen; esta tabla es para quien despliega a mano.
 | `Maintenance:ScheduleWindowDays`, `Tickets:AutoCloseDays` | appsettings | No |
 | `Ia:BaseUrl`, `Ia:Model`, `Ia:AssistantRouting` | appsettings / entorno | No (vacío = asistente apagado) |
 | `Ia:ApiKey` | user-secrets / entorno (`IA_API_KEY`) | Sí si hay asistente (la crea `tecnm ai install`) |
-| `Auth:LoginControl:BaseUrl`, `ModuleId`, `ApiKey` | entorno (`LOGINCONTROL_*`) | No (login central TecNM). Con `BaseUrl`, fuera de Development exige `https`, `ModuleId` y `ApiKey` |
-| `Auth:LoginControl:AutoProvision` | entorno (`LOGINCONTROL_AUTO_PROVISION`) | No. **Apagada por omisión**; encendida crea cuentas `USUARIO_GENERAL` y exige dominios. Los roles mayores se vinculan a mano |
+| `Auth:LoginControl:BaseUrl`, `ModuleId`, `ApiKey` | entorno (`LOGINCONTROL_*`) | Sí: es el único acceso. Con `BaseUrl`, fuera de Development exige `https`, `ModuleId` y `ApiKey` |
+| `Auth:AdminEmails` | entorno (`ADMIN_EMAILS`, separados por comas) | Correos con rol ADMIN en cada login por LoginControl; cualquier otro entra como `USUARIO_GENERAL` (el rol se corrige y audita si cambia). El alta de cuentas es siempre automática y exige `Auth:AllowedEmailDomains` |
+| `Auth:LoginControl:DevStub` | solo Development | LoginControl falso en el propio backend. Con `BaseUrl=http://localhost:5112`, un `ModuleId` GUID y una `ApiKey` cualquiera, abre `http://localhost:5173/api/modules/dev-launch?email=alguien@<dominio-permitido>`. El backend no arranca con esto fuera de Development |
 | `VITE_API_BASE_URL` | `frontend/.env` | No (vacío = mismo origen) |
 
 Plantillas solo con nombres: [`database/.env.example`](database/.env.example),
