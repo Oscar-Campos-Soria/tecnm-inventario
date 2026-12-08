@@ -31,8 +31,7 @@ public sealed class GetUsersHandler : IQueryHandler<GetUsersQuery, IReadOnlyList
         var permission = query.Permission?.Trim();
         if (!string.IsNullOrEmpty(permission))
         {
-            // Roles con el permiso (misma caché que la autorización) o delegación vigente de esa persona,
-            // igual que IRolePermissionService.UserHasPermissionAsync, que es lo que validan los handlers.
+            // Roles con el permiso (misma caché que la autorización).
             var permittedRoles = new List<string>();
             var roleCodes = await _context.Roles.Where(r => !r.IsDeleted).Select(r => r.Code).ToListAsync(cancellationToken);
             foreach (var code in roleCodes)
@@ -40,15 +39,7 @@ public sealed class GetUsersHandler : IQueryHandler<GetUsersQuery, IReadOnlyList
                 if (await _rolePermissions.HasPermissionAsync(code, permission, cancellationToken)) permittedRoles.Add(code);
             }
 
-            var now = DateTime.UtcNow;
-            var delegable = DelegablePermissions.IsDelegable(permission);
-            var delegated = _context.UserPermissionGrants
-                .Where(g => delegable && !g.IsDeleted && g.Permission.Code == permission && !g.Permission.IsDeleted
-                            && (g.ExpiresAt == null || g.ExpiresAt > now))
-                .Select(g => g.UserId);
-
-            users = users.Where(u => !u.Role.IsDeleted
-                && (permittedRoles.Contains(u.Role.Code) || delegated.Contains(u.UserId)));
+            users = users.Where(u => !u.Role.IsDeleted && permittedRoles.Contains(u.Role.Code));
         }
 
         // Selector para asignaciones: solo usuarios activos, top 50.

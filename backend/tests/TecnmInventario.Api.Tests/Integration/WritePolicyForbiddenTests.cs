@@ -5,8 +5,8 @@ namespace TecnmInventario.Api.Tests.Integration;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Regla 21: todo endpoint de escritura con [Authorize(Policy = ...)] responde
-// 403 genérico a quien no tiene el permiso. USUARIO_GENERAL en la plantilla
-// solo tiene assets.view e incidents.create. La autorización corre antes del
+// 403 genérico a quien no tiene el permiso. USUARIO_GENERAL solo tiene
+// tickets.create, locations.view y los permisos del asistente. La autorización corre antes del
 // binding, así que ids y cuerpos son de relleno. HTTP + PostgreSQL real.
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -48,12 +48,8 @@ public sealed class WritePolicyForbiddenTests : MaintenanceTestBase
         { "POST", "/api/inventory-sessions/1/close" },
         { "POST", "/api/inventory-sessions/1/cancel" },
         { "PUT", "/api/inventory-sessions/1/records/1/adjustment" },
-        // Users (users.manage)
-        { "PUT", "/api/users/1" },
-        { "PATCH", "/api/users/1/status" },
-        { "PUT", "/api/users/1/password" },
-        { "POST", "/api/users/1/permission-grants" },
-        { "DELETE", "/api/users/1/permission-grants/1" },
+        // Códigos de la CLI y listado de usuarios (solo ADMIN: users.view)
+        { "POST", "/api/cli/codes" },
         // Disposals (assets.delete)
         { "POST", "/api/disposals" },
         // BulkImport (assets.create)

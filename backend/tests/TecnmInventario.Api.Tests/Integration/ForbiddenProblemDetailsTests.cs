@@ -39,7 +39,7 @@ public sealed class ForbiddenProblemDetailsTests : MaintenanceTestBase
     public async Task Escritura_ConPoliticaYSinPermiso_403ConDetailGenerico()
     {
         await using var env = await CreateEnvAsync();
-        var (token, _) = await env.CreateUserAsync("fpd_responsable", "RESPONSABLE_AREA");
+        var (token, _) = await env.CreateUserAsync("fpd_responsable", "USUARIO_GENERAL");
 
         var response = await env.PostAsync("/api/maintenance/record", new
         {
@@ -49,18 +49,18 @@ public sealed class ForbiddenProblemDetailsTests : MaintenanceTestBase
             description = "No debe crearse",
         }, token);
 
-        await AssertGenericForbiddenAsync(response, "maintenance.manage", "RESPONSABLE_AREA", "fpd_responsable", "policy", "política");
+        await AssertGenericForbiddenAsync(response, "maintenance.manage", "USUARIO_GENERAL", "fpd_responsable", "policy", "política");
     }
 
     [DockerFact]
     public async Task Lectura_ConPoliticaYSinPermiso_403ConDetailGenerico()
     {
         await using var env = await CreateEnvAsync();
-        var (token, _) = await env.CreateUserAsync("fpd_tecnico", "TECNICO");
+        var (token, _) = await env.CreateUserAsync("fpd_general", "USUARIO_GENERAL");
 
-        var response = await env.SendAsync(HttpMethod.Get, "/api/roles", null, token);
+        var response = await env.SendAsync(HttpMethod.Get, "/api/users", null, token);
 
-        await AssertGenericForbiddenAsync(response, "roles.manage", "TECNICO", "fpd_tecnico");
+        await AssertGenericForbiddenAsync(response, "users.view", "USUARIO_GENERAL", "fpd_general");
     }
 
     [DockerFact]
@@ -68,14 +68,14 @@ public sealed class ForbiddenProblemDetailsTests : MaintenanceTestBase
     {
         var logs = new ListLoggerProvider();
         await using var env = await CreateEnvAsync(services => services.AddSingleton<ILoggerProvider>(logs));
-        var (token, _) = await env.CreateUserAsync("fpd_log", "RESPONSABLE_AREA");
+        var (token, _) = await env.CreateUserAsync("fpd_log", "USUARIO_GENERAL");
 
-        var response = await env.SendAsync(HttpMethod.Get, "/api/roles", null, token);
+        var response = await env.SendAsync(HttpMethod.Get, "/api/users", null, token);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Contains(logs.Entries, e => e.Level == LogLevel.Warning
-                                           && e.Message.Contains("roles.manage", StringComparison.Ordinal)
-                                           && e.Message.Contains("RESPONSABLE_AREA", StringComparison.Ordinal));
+                                           && e.Message.Contains("users.view", StringComparison.Ordinal)
+                                           && e.Message.Contains("USUARIO_GENERAL", StringComparison.Ordinal));
     }
 
     [DockerFact]
@@ -83,7 +83,7 @@ public sealed class ForbiddenProblemDetailsTests : MaintenanceTestBase
     {
         await using var env = await CreateEnvAsync();
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/roles");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/users");
         var response = await env.Client.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
 

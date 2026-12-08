@@ -88,11 +88,11 @@ public sealed class MaintenanceFlowTests : MaintenanceTestBase
                     $"UPDATE inventario.maintenance_types SET is_deleted = true WHERE maintenance_type_id = {typeId}");
                 break;
             case "tecnico_sin_permiso":
-                // RESPONSABLE_AREA solo tiene maintenance.view, no maintenance.manage.
-                performedBy = (await env.CreateUserAsync("m2_responsable", "RESPONSABLE_AREA")).UserId;
+                // USUARIO_GENERAL no tiene maintenance.manage.
+                performedBy = (await env.CreateUserAsync("m2_responsable", "USUARIO_GENERAL")).UserId;
                 break;
             case "tecnico_inactivo":
-                var (_, tecnicoId) = await env.CreateUserAsync("m2_tecnico_inactivo", "TECNICO");
+                var (_, tecnicoId) = await env.CreateUserAsync("m2_tecnico_inactivo", "ADMIN");
                 await env.Db.ExecuteAsync($"UPDATE inventario.app_users SET status = 'inactivo' WHERE user_id = {tecnicoId}");
                 performedBy = tecnicoId;
                 break;
@@ -118,7 +118,7 @@ public sealed class MaintenanceFlowTests : MaintenanceTestBase
     {
         await using var env = await CreateEnvAsync();
         var assetId = await env.InsertAssetAsync();
-        var (_, tecnicoId) = await env.CreateUserAsync("m2_tecnico", "TECNICO");
+        var (_, tecnicoId) = await env.CreateUserAsync("m2_tecnico", "ADMIN");
 
         var response = await env.PostAsync("/api/maintenance", new
         {
@@ -136,7 +136,7 @@ public sealed class MaintenanceFlowTests : MaintenanceTestBase
 
     [DockerTheory]
     [InlineData("USUARIO_GENERAL")]
-    [InlineData("RESPONSABLE_AREA")]
+    [InlineData("USUARIO_GENERAL")]
     public async Task EscrituraSinPermiso_Devuelve403(string roleCode)
     {
         await using var env = await CreateEnvAsync();
@@ -312,7 +312,7 @@ public sealed class MaintenanceFlowTests : MaintenanceTestBase
     {
         await using var env = await CreateEnvAsync();
         var assetId = await env.InsertAssetAsync();
-        var (_, responsableId) = await env.CreateUserAsync("m2_resp_directo", "RESPONSABLE_AREA");
+        var (_, responsableId) = await env.CreateUserAsync("m2_resp_directo", "USUARIO_GENERAL");
 
         var response = await env.StartDirectAsync(assetId, performedBy: responsableId);
 

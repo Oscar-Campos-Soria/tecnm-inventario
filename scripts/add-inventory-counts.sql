@@ -38,6 +38,6 @@ INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.role_id, p.permission_id
 FROM roles r
 CROSS JOIN permissions p
-WHERE r.code IN ('ADMIN', 'TECNICO')
+WHERE r.code = 'ADMIN'
   AND p.code = 'inventory.manage'
 ON CONFLICT DO NOTHING;

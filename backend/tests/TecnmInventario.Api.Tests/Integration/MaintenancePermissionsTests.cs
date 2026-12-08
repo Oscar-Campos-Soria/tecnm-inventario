@@ -2,8 +2,7 @@ namespace TecnmInventario.Api.Tests.Integration;
 
 /// <summary>
 /// M.1: permisos del módulo (scripts/add-maintenance-permissions.sql).
-/// maintenance.view: ADMIN, TECNICO y RESPONSABLE_AREA. maintenance.delete: solo
-/// ADMIN. maintenance.manage (ya existía): ADMIN y TECNICO.
+/// maintenance.view, maintenance.manage y maintenance.delete: solo ADMIN (único rol con permisos de gestión).
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class MaintenancePermissionsTests : PostgresTestBase
@@ -18,11 +17,9 @@ public sealed class MaintenancePermissionsTests : PostgresTestBase
     {
         await using var db = await CreateDatabaseAsync();
 
-        Assert.Equal(
-            ["ADMIN", "RESPONSABLE_AREA", "TECNICO"],
-            await RolesWithAsync(db, "maintenance.view"));
+        Assert.Equal(["ADMIN"], await RolesWithAsync(db, "maintenance.view"));
         Assert.Equal(["ADMIN"], await RolesWithAsync(db, "maintenance.delete"));
-        Assert.Equal(["ADMIN", "TECNICO"], await RolesWithAsync(db, "maintenance.manage"));
+        Assert.Equal(["ADMIN"], await RolesWithAsync(db, "maintenance.manage"));
     }
 
     [DockerFact]
@@ -44,8 +41,8 @@ public sealed class MaintenancePermissionsTests : PostgresTestBase
         Assert.Equal(assignmentsBefore, await db.CountAsync("role_permissions", """
             permission_id IN (SELECT permission_id FROM inventario.permissions WHERE code LIKE 'maintenance.%')
             """));
-        // 3 (view) + 1 (delete) + 2 (manage)
-        Assert.Equal(6, assignmentsBefore);
+        // view + delete + manage, solo ADMIN
+        Assert.Equal(3, assignmentsBefore);
     }
 
     private static async Task<string[]> RolesWithAsync(PostgresDatabase db, string permissionCode)

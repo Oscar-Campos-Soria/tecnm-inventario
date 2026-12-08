@@ -317,7 +317,7 @@ public sealed class MaintenanceRecordTests : MaintenanceTestBase
     {
         await using var env = await CreateEnvAsync();
         var assetId = await env.InsertAssetAsync();
-        var (token, _) = await env.CreateUserAsync("rec_responsable", "RESPONSABLE_AREA");
+        var (token, _) = await env.CreateUserAsync("rec_responsable", "USUARIO_GENERAL");
 
         var response = await RecordAsync(env, Body(env, assetId), token);
 

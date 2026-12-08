@@ -71,7 +71,7 @@ public sealed class MaintenanceQueryTests : MaintenanceTestBase
         await using var env = await CreateEnvAsync();
         var assetA = await env.InsertAssetAsync();
         var assetB = await env.InsertAssetAsync();
-        var (_, tecnico) = await env.CreateUserAsync("m4_tecnico", "TECNICO");
+        var (_, tecnico) = await env.CreateUserAsync("m4_tecnico", "ADMIN");
 
         var a1 = await env.InsertRecordAsync(assetA, "PROGRAMADO", scheduledAt: "2030-03-01T00:00:00Z",
             typeCode: "PREVENTIVO", description: "revisión general");
@@ -229,7 +229,7 @@ public sealed class MaintenanceQueryTests : MaintenanceTestBase
         var asset = await env.InsertAssetAsync();
         await env.SetAssetAsync(asset, "hostname = 'pc-lab-01'");
         var incident = await env.InsertIncidentAsync(asset, "EN_REPARACION");
-        var (_, tecnico) = await env.CreateUserAsync("m4_tec_detalle", "TECNICO");
+        var (_, tecnico) = await env.CreateUserAsync("m4_tec_detalle", "ADMIN");
 
         var done = await env.InsertRecordAsync(asset, "COMPLETADO", scheduledAt: "2030-01-01T00:00:00Z",
             startedAt: "2030-01-02T00:00:00Z", performedAt: "2030-01-03T00:00:00Z", nextAt: "2030-07-01T00:00:00Z",
@@ -274,22 +274,17 @@ public sealed class MaintenanceQueryTests : MaintenanceTestBase
     // ── A6: permisos ───────────────────────────────────────────────────────
 
     [DockerFact]
-    public async Task Permisos_ResponsableAreaVe_PeroNoListaTecnicos_UsuarioGeneralNoVeNada()
+    public async Task Permisos_UsuarioGeneralNoVeNada_SoloAdminLista()
     {
         await using var env = await CreateEnvAsync();
         var asset = await env.InsertAssetAsync();
         var record = await env.InsertRecordAsync(asset, "PROGRAMADO", scheduledAt: "2030-03-01T00:00:00Z");
-        var (responsable, _) = await env.CreateUserAsync("m4_resp", "RESPONSABLE_AREA");
         var (general, _) = await env.CreateUserAsync("m4_general", "USUARIO_GENERAL");
-
-        Assert.Equal(HttpStatusCode.OK, (await env.GetAsync("/api/maintenance", responsable)).Status);
-        Assert.Equal(HttpStatusCode.OK, (await env.GetAsync($"/api/maintenance/{record}", responsable)).Status);
-        Assert.Equal(HttpStatusCode.OK, (await env.GetAsync("/api/maintenance/schedule", responsable)).Status);
-        Assert.Equal(HttpStatusCode.Forbidden, (await env.GetAsync("/api/maintenance/technicians", responsable)).Status);
 
         foreach (var path in new[] { "/api/maintenance", $"/api/maintenance/{record}", "/api/maintenance/schedule", "/api/maintenance/technicians" })
         {
             Assert.Equal(HttpStatusCode.Forbidden, (await env.GetAsync(path, general)).Status);
+            Assert.Equal(HttpStatusCode.OK, (await env.GetAsync(path)).Status);
         }
 
         var anonymous = await env.Client.GetAsync("/api/maintenance");
@@ -466,15 +461,15 @@ public sealed class MaintenanceQueryTests : MaintenanceTestBase
     public async Task Tecnicos_IncluyeSoloActivosNoBorradosConRolConPermiso_Ordenados()
     {
         await using var env = await CreateEnvAsync();
-        var (_, zeta) = await env.CreateUserAsync("m4_zeta", "TECNICO");
-        var (_, alfa) = await env.CreateUserAsync("m4_alfa", "TECNICO");
+        var (_, zeta) = await env.CreateUserAsync("m4_zeta", "ADMIN");
+        var (_, alfa) = await env.CreateUserAsync("m4_alfa", "ADMIN");
         await env.Db.ExecuteAsync($"UPDATE inventario.app_users SET first_name = 'Zeta' WHERE user_id = {zeta}");
         await env.Db.ExecuteAsync($"UPDATE inventario.app_users SET first_name = 'Alfa' WHERE user_id = {alfa}");
-        var (_, inactive) = await env.CreateUserAsync("m4_inactivo", "TECNICO");
+        var (_, inactive) = await env.CreateUserAsync("m4_inactivo", "ADMIN");
         await env.Db.ExecuteAsync($"UPDATE inventario.app_users SET status = 'inactivo' WHERE user_id = {inactive}");
-        var (_, removed) = await env.CreateUserAsync("m4_borrado", "TECNICO");
+        var (_, removed) = await env.CreateUserAsync("m4_borrado", "ADMIN");
         await env.Db.ExecuteAsync($"UPDATE inventario.app_users SET is_deleted = true, deleted_at = now() WHERE user_id = {removed}");
-        var (_, responsable) = await env.CreateUserAsync("m4_resp_tec", "RESPONSABLE_AREA");
+        var (_, responsable) = await env.CreateUserAsync("m4_resp_tec", "USUARIO_GENERAL");
         var (_, general) = await env.CreateUserAsync("m4_gen_tec", "USUARIO_GENERAL");
 
         // Usuario de un rol con maintenance.manage pero borrado lógicamente.

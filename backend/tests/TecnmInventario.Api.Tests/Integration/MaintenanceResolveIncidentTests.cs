@@ -63,62 +63,12 @@ public sealed class MaintenanceResolveIncidentTests : MaintenanceTestBase
         Assert.Equal(1, await env.AuditCountAsync("maintenance_records", recordId, "UPDATE"));
     }
 
-    // C1: resolver el incidente exige incidents.resolve (rol o delegación), aparte de
-    // maintenance.manage, que se puede delegar por separado.
-    [DockerFact]
-    public async Task ManageDelegadoSinIncidentsResolve_403_YNoCambiaNada()
-    {
-        await using var env = await CreateEnvAsync();
-        var (assetId, incidentId, recordId) = await CorrectiveInProgressAsync(env);
-        var recordVersion = await env.RecordVersionAsync(recordId);
-        var (token, _) = await env.CreateUserAsync("c1_general", "USUARIO_GENERAL", "maintenance.manage");
-
-        var response = await CompleteResolvingAsync(env, recordId, token);
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        var body = await MaintenanceEnv.ReadAsync(response);
-        Assert.Equal("No tienes permiso para realizar esta acción.", body.GetProperty("detail").GetString());
-        Assert.Equal("EN_CURSO", await env.RecordStatusAsync(recordId));
-        Assert.Equal(recordVersion, await env.RecordVersionAsync(recordId));
-        Assert.Equal("EN_REPARACION", await IncidentStatusAsync(env, incidentId));
-        Assert.Equal("EN_MANTENIMIENTO", await env.AssetStatusAsync(assetId));
-        Assert.Equal(0, await env.AuditCountAsync("incidents", incidentId, "UPDATE"));
-        Assert.Equal(0, await env.AuditCountAsync("maintenance_records", recordId, "UPDATE"));
-    }
-
-    [DockerFact]
-    public async Task ManageDelegadoSinResolverIncidente_CompletaNormal()
-    {
-        // Sin resolveIncident no hace falta incidents.resolve: completar sigue igual.
-        await using var env = await CreateEnvAsync();
-        var (_, incidentId, recordId) = await CorrectiveInProgressAsync(env);
-        var (token, _) = await env.CreateUserAsync("c1_general_b", "USUARIO_GENERAL", "maintenance.manage");
-
-        var response = await env.CompleteAsync(recordId, 0, new { expectedVersion = await env.RecordVersionAsync(recordId) }, token);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("EN_REPARACION", await IncidentStatusAsync(env, incidentId));
-    }
-
     [DockerFact]
     public async Task TecnicoConAmbosPermisos_ResuelveElIncidente()
     {
         await using var env = await CreateEnvAsync();
         var (_, incidentId, recordId) = await CorrectiveInProgressAsync(env);
-        var (token, _) = await env.CreateUserAsync("c1_tecnico", "TECNICO");
-
-        var response = await CompleteResolvingAsync(env, recordId, token);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("RESUELTO", await IncidentStatusAsync(env, incidentId));
-    }
-
-    [DockerFact]
-    public async Task IncidentsResolveDelegado_ResuelveElIncidente()
-    {
-        await using var env = await CreateEnvAsync();
-        var (_, incidentId, recordId) = await CorrectiveInProgressAsync(env);
-        var (token, _) = await env.CreateUserAsync("c1_general_c", "USUARIO_GENERAL", "maintenance.manage", "incidents.resolve");
+        var (token, _) = await env.CreateUserAsync("c1_tecnico", "ADMIN");
 
         var response = await CompleteResolvingAsync(env, recordId, token);
 

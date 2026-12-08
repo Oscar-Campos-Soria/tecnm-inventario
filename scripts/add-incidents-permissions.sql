@@ -19,12 +19,3 @@ CROSS JOIN permissions p
 WHERE r.code = 'ADMIN'
   AND p.code IN ('incidents.view', 'incidents.delete')
 ON CONFLICT DO NOTHING;
-
--- TECNICO y RESPONSABLE_AREA: solo consulta
-INSERT INTO role_permissions (role_id, permission_id)
-SELECT r.role_id, p.permission_id
-FROM roles r
-CROSS JOIN permissions p
-WHERE r.code IN ('TECNICO', 'RESPONSABLE_AREA')
-  AND p.code = 'incidents.view'
-ON CONFLICT DO NOTHING;

@@ -1,7 +1,7 @@
 -- ============================================================
--- PERMISOS DELEGADOS A UN USUARIO — specs/users.spec.md ("Delegación")
--- Un ADMIN (users.manage) da a un usuario permisos extra sobre los de su rol,
--- con vencimiento opcional. Se retiran con baja lógica.
+-- PERMISOS DELEGADOS A UN USUARIO — SIN USO desde solo-logincontrol.sql
+-- Ya no se conceden permisos por usuario (la tabla queda vacía). Se crea solo
+-- porque la API aún la lee; borrarla cuando el código deje de mapearla.
 -- Idempotente: seguro de re-ejecutar.
 -- Uso: psql ... -v ON_ERROR_STOP=1 -f scripts/add-user-permission-grants.sql
 -- Requiere: database.sql, seed-permissions.sql.
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS user_permission_grants (
 );
 
 COMMENT ON TABLE user_permission_grants IS
-'Permisos extra de un usuario, además de los de su rol. Vigente si no está borrado y expires_at es nulo o futuro. Nunca users.manage, users.register ni roles.manage.';
+'Sin uso: ya no se conceden permisos por usuario (solo-logincontrol.sql la vacía). Se conserva mientras la API la lea.';
 
 -- Una sola delegación vigente (no borrada) por usuario y permiso.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_user_permission_grants_active

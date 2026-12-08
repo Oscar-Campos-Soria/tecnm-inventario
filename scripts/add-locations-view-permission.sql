@@ -21,6 +21,6 @@ INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.role_id, p.permission_id
 FROM roles r
 CROSS JOIN permissions p
-WHERE r.code IN ('ADMIN', 'TECNICO', 'RESPONSABLE_AREA', 'USUARIO_GENERAL')
+WHERE r.code IN ('ADMIN', 'USUARIO_GENERAL')
   AND p.code = 'locations.view'
 ON CONFLICT DO NOTHING;

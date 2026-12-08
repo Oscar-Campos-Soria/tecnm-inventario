@@ -1,5 +1,5 @@
 -- ============================================================
--- Permiso users.view (selector de usuarios en asignaciones)
+-- Permiso users.view (GET /api/users: selector de usuarios en asignaciones; solo ADMIN)
 -- Idempotente: seguro de re-ejecutar
 -- ============================================================
 
@@ -16,13 +16,4 @@ SELECT r.role_id, p.permission_id
 FROM roles r
 CROSS JOIN permissions p
 WHERE r.code = 'ADMIN' AND p.code = 'users.view'
-ON CONFLICT DO NOTHING;
-
--- TECNICO y RESPONSABLE_AREA asignan activos: necesitan el selector
-INSERT INTO role_permissions (role_id, permission_id)
-SELECT r.role_id, p.permission_id
-FROM roles r
-CROSS JOIN permissions p
-WHERE r.code IN ('TECNICO', 'RESPONSABLE_AREA')
-  AND p.code = 'users.view'
 ON CONFLICT DO NOTHING;

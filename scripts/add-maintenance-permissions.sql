@@ -3,11 +3,9 @@
 -- Idempotente: seguro de re-ejecutar (ON CONFLICT DO NOTHING)
 --
 --   maintenance.view    ver listado, detalle y calendario
---                       ADMIN, TECNICO, RESPONSABLE_AREA
---   maintenance.manage  programar, iniciar, cerrar, cancelar y editar
---                       ADMIN, TECNICO (ya existía en seed-permissions.sql)
+--   maintenance.manage  programar, iniciar, cerrar, cancelar y editar (ya existía en seed-permissions.sql)
 --   maintenance.delete  baja lógica de registros creados por error
---                       solo ADMIN
+-- Los tres, solo ADMIN.
 -- ============================================================
 
 -- maintenance.manage ya existe (seed-permissions.sql): la fila idéntica no se
@@ -22,10 +20,6 @@ INSERT INTO inventario.role_permissions (role_id, permission_id)
 SELECT r.role_id, p.permission_id
 FROM inventario.roles r
 CROSS JOIN inventario.permissions p
-WHERE (r.code = 'ADMIN'
-         AND p.code IN ('maintenance.view', 'maintenance.manage', 'maintenance.delete'))
-   OR (r.code = 'TECNICO'
-         AND p.code IN ('maintenance.view', 'maintenance.manage'))
-   OR (r.code = 'RESPONSABLE_AREA'
-         AND p.code = 'maintenance.view')
+WHERE r.code = 'ADMIN'
+  AND p.code IN ('maintenance.view', 'maintenance.manage', 'maintenance.delete')
 ON CONFLICT DO NOTHING;

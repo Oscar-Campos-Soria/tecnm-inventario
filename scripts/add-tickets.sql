@@ -149,7 +149,7 @@ $$;
 -- ------------------------------------------------------------
 -- 6. PERMISOS
 -- tickets.create: todos los roles (cada quien ve solo los suyos).
--- tickets.manage: bandeja completa, asignar, resolver, notas internas.
+-- tickets.manage: bandeja completa, asignar, resolver, notas internas (solo ADMIN).
 -- ------------------------------------------------------------
 INSERT INTO permissions (code, name, description) VALUES
   ('tickets.create', 'Levantar tickets', 'Crear tickets de soporte y dar seguimiento a los propios'),
@@ -160,7 +160,7 @@ INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.role_id, p.permission_id
 FROM roles r
 CROSS JOIN permissions p
-WHERE r.code IN ('ADMIN', 'TECNICO', 'RESPONSABLE_AREA', 'USUARIO_GENERAL')
+WHERE r.code IN ('ADMIN', 'USUARIO_GENERAL')
   AND p.code = 'tickets.create'
 ON CONFLICT DO NOTHING;
 
@@ -168,6 +168,6 @@ INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.role_id, p.permission_id
 FROM roles r
 CROSS JOIN permissions p
-WHERE r.code IN ('ADMIN', 'TECNICO')
+WHERE r.code = 'ADMIN'
   AND p.code = 'tickets.manage'
 ON CONFLICT DO NOTHING;

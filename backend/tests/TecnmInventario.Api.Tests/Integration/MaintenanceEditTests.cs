@@ -24,7 +24,7 @@ public sealed class MaintenanceEditTests : MaintenanceTestBase
     {
         await using var env = await CreateEnvAsync();
         var asset = await env.InsertAssetAsync();
-        var (_, tecnico) = await env.CreateUserAsync("m5_tecnico", "TECNICO");
+        var (_, tecnico) = await env.CreateUserAsync("m5_tecnico", "ADMIN");
         var corrective = await env.TypeIdAsync("CORRECTIVO");
         var id = await env.InsertRecordAsync(asset, "PROGRAMADO", scheduledAt: "2030-03-01T09:00:00Z", description: "original");
         var assetVersion = await env.AssetVersionAsync(asset);
@@ -80,7 +80,7 @@ public sealed class MaintenanceEditTests : MaintenanceTestBase
     {
         await using var env = await CreateEnvAsync();
         var asset = await env.InsertAssetAsync();
-        var (_, tecnico) = await env.CreateUserAsync("m5_tec_curso", "TECNICO");
+        var (_, tecnico) = await env.CreateUserAsync("m5_tec_curso", "ADMIN");
         var corrective = await env.TypeIdAsync("CORRECTIVO");
         var id = await env.InsertScheduledAsync(asset); // PROGRAMADO con scheduled_at = ahora + 7 d
         var started = await env.StartAsync(id, 1);
@@ -218,10 +218,10 @@ public sealed class MaintenanceEditTests : MaintenanceTestBase
         switch (caso)
         {
             case "tecnico_sin_permiso":
-                body = new { expectedVersion = 1, performedBy = (await env.CreateUserAsync("m5_resp", "RESPONSABLE_AREA")).UserId };
+                body = new { expectedVersion = 1, performedBy = (await env.CreateUserAsync("m5_resp", "USUARIO_GENERAL")).UserId };
                 break;
             case "tecnico_inactivo":
-                var (_, inactive) = await env.CreateUserAsync("m5_inactivo", "TECNICO");
+                var (_, inactive) = await env.CreateUserAsync("m5_inactivo", "ADMIN");
                 await env.Db.ExecuteAsync($"UPDATE inventario.app_users SET status = 'inactivo' WHERE user_id = {inactive}");
                 body = new { expectedVersion = 1, performedBy = inactive };
                 break;
@@ -419,16 +419,15 @@ public sealed class MaintenanceEditTests : MaintenanceTestBase
     // ── A9: permisos ───────────────────────────────────────────────────────
 
     [DockerFact]
-    public async Task Permisos_DeleteSinMaintenanceDelete_403_UpdateSinManage_403()
+    public async Task Permisos_DeleteYUpdateSinPermiso_403()
     {
         await using var env = await CreateEnvAsync();
         var asset = await env.InsertAssetAsync();
         var id = await env.InsertRecordAsync(asset, "PROGRAMADO", scheduledAt: "2030-03-01T09:00:00Z");
-        var (tecnico, _) = await env.CreateUserAsync("m5_tec_perm", "TECNICO");
-        var (responsable, _) = await env.CreateUserAsync("m5_resp_perm", "RESPONSABLE_AREA");
+        var (tecnico, _) = await env.CreateUserAsync("m5_tec_perm", "ADMIN");
+        var (responsable, _) = await env.CreateUserAsync("m5_resp_perm", "USUARIO_GENERAL");
         var (general, _) = await env.CreateUserAsync("m5_gen_perm", "USUARIO_GENERAL");
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await env.DeleteAsync(id, 1, tecnico)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await env.DeleteAsync(id, 1, responsable)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await env.UpdateAsync(id, new { expectedVersion = 1, description = "x" }, responsable)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await env.UpdateAsync(id, new { expectedVersion = 1, description = "x" }, general)).StatusCode);
@@ -522,7 +521,7 @@ public sealed class MaintenanceEditTests : MaintenanceTestBase
         await using var env = await CreateEnvAsync(isolatedStorage: true);
         var asset = await env.InsertAssetAsync();
         var id = await env.InsertRecordAsync(asset, "PROGRAMADO", scheduledAt: "2030-03-01T09:00:00Z");
-        var (responsable, _) = await env.CreateUserAsync("m5_resp_doc", "RESPONSABLE_AREA");
+        var (responsable, _) = await env.CreateUserAsync("m5_resp_doc", "USUARIO_GENERAL");
 
         var response = await env.UploadDocumentAsync(Pdf, "informe.pdf", "application/pdf", id, token: responsable);
 
