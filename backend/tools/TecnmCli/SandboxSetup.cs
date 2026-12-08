@@ -4,7 +4,7 @@ namespace TecnmCli;
 
 /// <summary>
 /// Primera preparación del sandbox en un clon nuevo: database/.env con secretos aleatorios, BD de desarrollo
-/// con el esquema y los scripts aplicados, y un administrador. Cada paso se salta si ya está hecho.
+/// con el esquema y los scripts aplicados, y la configuración del simulador de LoginControl. Cada paso se salta si ya está hecho.
 /// </summary>
 internal static class SandboxSetup
 {
@@ -12,7 +12,7 @@ internal static class SandboxSetup
 
     // Secretos que database/.env debe tener con valor; los genera el CLI, nadie los escribe a mano.
     private static readonly (string Key, int Bytes)[] Secrets =
-        [("POSTGRES_PASSWORD", 32), ("JWT_SECRET", 64), ("OMNIROUTE_PASSWORD", 32), ("OMNIROUTE_JWT_SECRET", 64), ("OMNIROUTE_API_KEY_SECRET", 64)];
+        [("POSTGRES_PASSWORD", 32), ("JWT_SECRET", 64), ("SANDBOX_DEV_API_KEY", 32), ("OMNIROUTE_PASSWORD", 32), ("OMNIROUTE_JWT_SECRET", 64), ("OMNIROUTE_API_KEY_SECRET", 64)];
 
     // Solo desarrollo: ubicaciones y catálogo de ejemplo (idempotentes, sin variables).
     private static readonly string[] DevScripts = ["scripts/seed-locations-demo.sql", "scripts/seed-assistant-demo.sql"];
@@ -24,6 +24,8 @@ internal static class SandboxSetup
         var env = ProdEnv.Parse(text);
         foreach (var (key, bytes) in Secrets)
             if (string.IsNullOrEmpty(env.GetValueOrDefault(key))) text = ProdEnv.Set(text, key, ProdEnv.Secret(bytes));
+        // Identificador del módulo para el simulador de LoginControl (un GUID).
+        if (string.IsNullOrEmpty(env.GetValueOrDefault("SANDBOX_MODULE_ID"))) text = ProdEnv.Set(text, "SANDBOX_MODULE_ID", Guid.NewGuid().ToString());
         return text;
     }
 
@@ -46,7 +48,7 @@ internal static class SandboxSetup
             Ui.Error("No se pudo levantar la BD de desarrollo.");
             return null;
         }
-        return EnsureSchema(d.Root, env) && EnsureAdmin(d, env) ? env : null;
+        return EnsureSchema(d.Root, env) ? env : null;
     }
 
     internal static string[] Psql(Dictionary<string, string> env, params string[] extra) =>
@@ -74,49 +76,43 @@ internal static class SandboxSetup
         return true;
     }
 
-    /// <summary>Una cuenta de prueba por rol. Usuarios y correos ficticios (@test.local), solo para la BD de desarrollo.</summary>
-    public static readonly (string User, string Role)[] RoleUsers =
-        [("sbx_admin", "ADMIN"), ("sbx_tecnico", "TECNICO"), ("sbx_responsable", "RESPONSABLE_AREA"), ("sbx_usuario", "USUARIO_GENERAL")];
+    // Correos de prueba (dominio ficticio): el rol sale de Auth:AdminEmails en cada login, no de una cuenta guardada.
+    public const string AdminEmail = "admin@test.local";
+    public const string UserEmail = "usuario@test.local";
+    public const string ApiUrl = "http://localhost:5112";
 
-    public static string CredentialsFile(string root) => Path.Combine(root, "database", "sandbox-credenciales.txt");
-
-    /// <summary>Contraseñas guardadas (usuario=contraseña); las que falten se generan. Persisten entre ejecuciones.</summary>
-    public static Dictionary<string, string> EnsureCredentials(string? fileText, out string text)
+    /// <summary>
+    /// LoginControl del sandbox: el de pruebas del usuario si database/.env trae SANDBOX_LOGINCONTROL_BASE_URL, _MODULE_ID y _API_KEY;
+    /// si no, el simulador (DevStub) del propio backend, que implementa el mismo contrato.
+    /// </summary>
+    public static Dictionary<string, string> LoginControlEnv(IReadOnlyDictionary<string, string> env)
     {
-        var known = ProdEnv.Parse(fileText ?? "");
-        text = fileText ?? "# Cuentas de PRUEBA del sandbox (solo BD de desarrollo). No se versiona: nunca uses estas contraseñas en producción.\n";
-        foreach (var (user, _) in RoleUsers)
-            if (string.IsNullOrEmpty(known.GetValueOrDefault(user)))
-            {
-                known[user] = ProdEnv.Secret(12);
-                text = ProdEnv.Set(text, user, known[user]);
-            }
-        return known;
-    }
-
-    public static void PrintCredentials(string root)
-    {
-        var file = CredentialsFile(root);
-        if (!File.Exists(file)) return;
-        var passwords = ProdEnv.Parse(File.ReadAllText(file));
-        Ui.Title("Cuentas de prueba del sandbox (persisten entre ejecuciones)");
-        foreach (var (user, role) in RoleUsers)
-            Ui.Info($"  {role,-17} {user,-16} {passwords.GetValueOrDefault(user, "?")}");
-        Ui.Info($"  Guardadas en database/{Path.GetFileName(file)} (no se versiona).");
-    }
-
-    private static bool EnsureAdmin(Deployment d, Dictionary<string, string> env)
-    {
-        var file = CredentialsFile(d.Root);
-        var passwords = EnsureCredentials(File.Exists(file) ? File.ReadAllText(file) : null, out var text);
-        if (!File.Exists(file) || text != File.ReadAllText(file)) Certificates.WriteSecret(file, text);
-
-        foreach (var (user, role) in RoleUsers)
+        var real = new[] { "BASE_URL", "MODULE_ID", "API_KEY" }.Select(k => env.GetValueOrDefault("SANDBOX_LOGINCONTROL_" + k, "")).ToArray();
+        var useReal = real.All(v => v.Length > 0);
+        return new Dictionary<string, string>
         {
-            // Solo las que no existen: si alguien cambió la contraseña desde la aplicación, no se le pisa.
-            if (Query(env, $"SELECT count(*) FROM inventario.app_users WHERE username = '{user}';") is not "0") continue;
-            if (!d.CreateAdmin(user, $"{user}@test.local", user, "prueba", passwords[user], extra => Psql(env, extra), role)) return false;
+            ["Auth__LoginControl__DevStub"] = useReal ? "false" : "true",
+            ["Auth__LoginControl__BaseUrl"] = useReal ? real[0] : ApiUrl,
+            ["Auth__LoginControl__ModuleId"] = useReal ? real[1] : env["SANDBOX_MODULE_ID"],
+            ["Auth__LoginControl__ApiKey"] = useReal ? real[2] : env["SANDBOX_DEV_API_KEY"],
+            ["Auth__AllowedEmailDomains__0"] = "test.local",
+            ["Auth__AdminEmails__0"] = AdminEmail,
+            ["Auth__LoginControl__DevAdminEmail"] = AdminEmail,
+            ["Auth__LoginControl__DevUserEmail"] = UserEmail,
+        };
+    }
+
+    /// <summary>Cómo entrar al sandbox: con el simulador, una URL por rol; con un LoginControl real, desde su panel.</summary>
+    public static void PrintLaunchUrls(IReadOnlyDictionary<string, string> env)
+    {
+        Ui.Title("Entrar al sandbox (LoginControl)");
+        if (LoginControlEnv(env)["Auth__LoginControl__DevStub"] == "false")
+        {
+            Ui.Info($"Entra desde el panel de tu LoginControl de pruebas ({env["SANDBOX_LOGINCONTROL_BASE_URL"]}); {AdminEmail} entra como ADMIN y cualquier otro correo de test.local, como USUARIO_GENERAL.");
+            return;
         }
-        return true;
+        Ui.Info($"  ADMIN:            {Sandbox.WebUrl}/api/modules/dev-launch?email={AdminEmail}");
+        Ui.Info($"  USUARIO_GENERAL:  {Sandbox.WebUrl}/api/modules/dev-launch?email={UserEmail}");
+        Ui.Info("  Cualquier otro correo @test.local entra como USUARIO_GENERAL (solo la API en Development; sin contraseñas).");
     }
 }

@@ -32,19 +32,63 @@ public class CliDeployLogicTests
     }
 
     [Fact]
-    public void Sandbox_credenciales_se_generan_una_vez_y_persisten()
+    public void Sandbox_usa_el_simulador_de_LoginControl_y_su_config_persiste()
     {
-        var first = SandboxSetup.EnsureCredentials(null, out var text);
-        Assert.Equal(SandboxSetup.RoleUsers.Length, first.Count);
-        Assert.All(SandboxSetup.RoleUsers, u => Assert.True(first[u.User].Length >= 12, u.User));
+        var example = File.ReadAllText(RepoFile("database", ".env.example"));
+        var text = SandboxSetup.EnsureEnv(null, example);
+        var env = ProdEnv.Parse(text);
+        Assert.True(Guid.TryParse(env["SANDBOX_MODULE_ID"], out _));
+        Assert.False(string.IsNullOrEmpty(env["SANDBOX_DEV_API_KEY"]));
+        Assert.Equal(text, SandboxSetup.EnsureEnv(text, example));
 
-        // Con el archivo ya escrito no cambia ninguna; si falta una cuenta, solo se genera esa.
-        var again = SandboxSetup.EnsureCredentials(text, out var text2);
-        Assert.Equal(first, again);
-        Assert.Equal(text, text2);
-        var partial = SandboxSetup.EnsureCredentials("sbx_admin=conservada-123456\n", out _);
-        Assert.Equal("conservada-123456", partial["sbx_admin"]);
-        Assert.False(string.IsNullOrEmpty(partial["sbx_tecnico"]));
+        var dev = SandboxSetup.LoginControlEnv(env);
+        Assert.Equal("true", dev["Auth__LoginControl__DevStub"]);
+        Assert.Equal(env["SANDBOX_MODULE_ID"], dev["Auth__LoginControl__ModuleId"]);
+        Assert.Equal(SandboxSetup.AdminEmail, dev["Auth__AdminEmails__0"]);
+
+        // Con un LoginControl de pruebas completo en .env se usa ese y se apaga el simulador.
+        env["SANDBOX_LOGINCONTROL_BASE_URL"] = "https://login.ejemplo.test";
+        env["SANDBOX_LOGINCONTROL_MODULE_ID"] = Guid.NewGuid().ToString();
+        env["SANDBOX_LOGINCONTROL_API_KEY"] = "k";
+        var real = SandboxSetup.LoginControlEnv(env);
+        Assert.Equal("false", real["Auth__LoginControl__DevStub"]);
+        Assert.Equal("https://login.ejemplo.test", real["Auth__LoginControl__BaseUrl"]);
+    }
+
+    [Fact]
+    public void Acceso_exige_un_admin_de_un_dominio_permitido()
+    {
+        var ok = ProdEnv.Parse(ProdEnv.Generate("192.168.1.50", "Ana@Ejemplo.edu.mx, luis@ejemplo.edu.mx", "ejemplo.edu.mx"));
+        Assert.Empty(ProdEnv.AccessProblems(ok));
+        Assert.NotEmpty(ProdEnv.AccessProblems(ProdEnv.Parse(ProdEnv.Generate("h"))));
+        Assert.NotEmpty(ProdEnv.AccessProblems(ProdEnv.Parse(ProdEnv.Generate("h", "ana@otro.com", "ejemplo.edu.mx"))));
+    }
+
+    [Fact]
+    public void Codigo_de_la_CLI_se_normaliza_y_hashea_como_la_API()
+    {
+        Assert.Equal(Deployment.HashCode("ABCD2345"), Deployment.HashCode(" abcd-2345 "));
+        Assert.Equal(TecnmInventario.Api.Features.Auth.Shared.AuthSessionIssuer.HashToken("ABCD2345"), Deployment.HashCode("abcd 2345"));
+    }
+
+    [Fact]
+    public void Sandbox_pasa_la_clave_de_IA_solo_si_existe()
+    {
+        Assert.Empty(Sandbox.AiEnv(new Dictionary<string, string> { ["IA_API_KEY"] = "" }));
+        var env = Sandbox.AiEnv(new Dictionary<string, string> { ["IA_API_KEY"] = "k", ["IA_MODEL"] = "m" });
+        Assert.Equal("k", env["Ia__ApiKey"]);
+        Assert.Equal("m", env["Ia__Model"]);
+    }
+
+    [Fact]
+    public void Log_ocupado_del_sandbox_usa_otro_archivo()
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        var path = Path.Combine(dir, "api.log");
+        using (new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (var log = Sandbox.OpenLog(path))
+            Assert.NotEqual(path, ((FileStream)log.BaseStream).Name);
+        Directory.Delete(dir, recursive: true);
     }
 
     [Fact]

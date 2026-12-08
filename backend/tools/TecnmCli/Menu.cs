@@ -18,7 +18,7 @@ internal static class Menu
         new("P", "Programar respaldo diario", "Respaldos", "schedule-backup"),
         new("9", "Instalar por primera vez", "Instalación", "install --host <ip>"),
         new("5", "Actualizar a la versión actual", "Instalación", "update --yes"),
-        new("8", "Crear / reactivar administrador", "Instalación", "admin --user <u> --email <correo> --password-stdin"),
+        new("8", "Administradores y dominios de correo", "Instalación", "admin [--admin-emails A,B] [--domains D]"),
         new("O", "Puertos (web, API, base de datos)", "Instalación", "ports | ports set --web N --api N --db N --yes"),
         new("C", "Certificado HTTPS", "Instalación", "cert status | cert trust | cert renew --yes | cert help"),
         new("I", "Asistente IA", "Instalación", "ai status | ai install | ai test | ai disable"),
@@ -43,6 +43,11 @@ internal static class Menu
             {
                 Ui.Error(ex.Message);
                 if (ex.Hint is not null) Ui.Info($"  → {ex.Hint}");
+            }
+            // Un archivo ocupado o un programa que no arranca no debe cerrar el menú.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+            {
+                Ui.Error(ex.Message);
             }
             Ui.Pause();
             if (Console.IsInputRedirected && Console.In.Peek() == -1) return ExitCodes.Ok;
@@ -89,10 +94,16 @@ internal static class Menu
                 break;
             case "6": d.Backup(); break;
             case "7": Restore(d); break;
-            case "8": CreateAdmin(d); break;
+            case "8": Admins(d); break;
             case "9":
                 var host = d.IsInstalled ? null : Ui.Ask("IP o nombre con el que entrarán los usuarios (sin puerto)", Deployment.DefaultHost);
-                if (d.Install(host) && Ui.Confirm("¿Crear ahora el primer administrador?")) CreateAdmin(d);
+                string? emails = null, domains = null;
+                if (!d.IsInstalled)
+                {
+                    domains = Ui.Ask("Dominios de correo institucional permitidos (separados por comas, p. ej. monclova.tecnm.mx)");
+                    emails = Ui.Ask("Correos de los administradores (separados por comas; entran por LoginControl)");
+                }
+                d.Install(host, emails, domains);
                 break;
             case "C": Certificate(d); break;
             case "O": Ports(d); break;
@@ -119,17 +130,13 @@ internal static class Menu
         d.Restore(chosen.Label);
     }
 
-    private static void CreateAdmin(Deployment d)
+    private static void Admins(Deployment d)
     {
-        Ui.Title("Crear o reactivar administrador");
-        var username = Ui.Ask("Usuario", "admin");
-        var email = Ui.Ask("Correo");
-        var first = Ui.Ask("Nombre", "Administrador");
-        var last = Ui.Ask("Apellidos", "del sistema");
-        var password = Ui.Secret("Contraseña (mínimo 12 caracteres, no se muestra)");
-        Deployment.ValidateAdmin(username, email, first, last, password);
-        if (Ui.Secret("Repite la contraseña") != password) { Ui.Error("Las contraseñas no coinciden."); return; }
-        d.CreateAdmin(username, email, first, last, password);
+        d.ShowAccess();
+        if (!Ui.Confirm("¿Cambiarlos?")) return;
+        var emails = Ui.Ask("Correos de los administradores (separados por comas; vacío = no cambiar)");
+        var domains = Ui.Ask("Dominios de correo permitidos (separados por comas; vacío = no cambiar)");
+        d.SetAccess(emails.Length == 0 ? null : emails, domains.Length == 0 ? null : domains);
     }
 
     private static void SandboxMenu(Deployment d)
@@ -137,21 +144,37 @@ internal static class Menu
         MenuItem[] items =
         [
             new("1", "Iniciar el sandbox (BD, API y pantallas)", "Sandbox", "sandbox"),
-            new("2", "Cargar datos de prueba (100,000 activos)", "Sandbox", "sandbox seed [--count N]"),
+            new("2", "Cargar datos de prueba (100,000 de cada tipo)", "Sandbox", "sandbox seed [--count N]"),
             new("3", "Borrar los datos de prueba", "Sandbox", "sandbox clear --yes"),
+            new("4", "Ver las URLs de entrada (ADMIN y usuario general)", "Sandbox", "sandbox urls"),
             new("0", "Volver", " "),
         ];
         switch (Ui.Choose("Sandbox (desarrollo en este equipo)", items, () => Ui.Info($"\n  Activos de prueba cargados: {SandboxData.Count()}")))
         {
-            case "1": Sandbox.Run(d); break;
+            case "1":
+                if (Sandbox.IsRunning) SandboxRunning(d);
+                else Sandbox.Run(d);
+                break;
             case "2":
                 if (int.TryParse(Ui.Ask("¿Cuántos?", SandboxData.DefaultCount.ToString()), out var n)) SandboxData.Seed(n);
                 else Ui.Error("Escribe un número.");
                 break;
+            case "4": if (SandboxSetup.Prepare(d) is { } env) SandboxSetup.PrintLaunchUrls(env); break;
             case "3":
-                if (Ui.Confirm("Se borran todos los activos SBX-… de la BD de desarrollo. ¿Continuar?")) SandboxData.Clear();
+                if (Ui.Confirm("Se borran todos los datos de prueba (SBX) de la BD de desarrollo. ¿Continuar?")) SandboxData.Clear();
                 break;
         }
+    }
+
+    private static void SandboxRunning(Deployment d)
+    {
+        MenuItem[] items =
+        [
+            new("1", "Ver las URLs de entrada (ADMIN y usuario general)", "Sandbox", "sandbox urls"),
+            new("0", "Volver", " "),
+        ];
+        if (Ui.Choose("Sandbox corriendo", items, () => Ui.Ok($"Sandbox corriendo en {Sandbox.WebUrl}")) == "1" && SandboxSetup.Prepare(d) is { } env)
+            SandboxSetup.PrintLaunchUrls(env);
     }
 
     private static void Ports(Deployment d)
@@ -196,7 +219,7 @@ internal static class Menu
             new("2", "Estado y memoria", "Asistente IA", "ai status"),
             new("3", "Probar", "Asistente IA", "ai test"),
             new("4", "Apagar (conserva claves y combos)", "Asistente IA", "ai disable"),
-            new("5", "Claves API de proveedores (pide administrador)", "Asistente IA", "ai keys list | add <proveedor> | remove <proveedor>"),
+            new("5", "Claves API de proveedores (pide el código de un ADMIN)", "Asistente IA", "ai keys list | add <proveedor> | remove <proveedor>"),
             new("0", "Volver", " "),
         ];
         switch (Ui.Choose("Asistente IA (carga masiva y Pregúntale)", items, () => Ui.Info($"\n  {line}")))
@@ -209,17 +232,16 @@ internal static class Menu
         }
     }
 
-    /// <summary>Candado: usuario y contraseña de un administrador del sistema (3 intentos).</summary>
+    /// <summary>Candado: código de un solo uso que un ADMIN genera en su perfil (3 intentos).</summary>
     private static bool AdminGate(Deployment d)
     {
         Ui.Title("Solo administradores");
-        Ui.Info("Para ver o cambiar las API keys entra con un usuario ADMIN del sistema.");
-        for (var attempt = 1; attempt <= Deployment.AdminAttempts; attempt++)
+        Ui.Info("Entra al inventario con LoginControl, abre Perfil > Generar código para la CLI y escribe el código aquí.");
+        Ui.Info($"  {d.WebUrl}/profile");
+        for (var attempt = 1; attempt <= Deployment.CodeAttempts; attempt++)
         {
-            var user = Ui.Ask("Usuario administrador");
-            var password = Ui.Secret("Contraseña");
-            if (d.VerifyAdmin(user, password)) { Ui.Ok("Acceso concedido."); return true; }
-            Ui.Error($"Usuario o contraseña de administrador incorrectos ({attempt}/{Deployment.AdminAttempts}).");
+            if (d.RedeemCliCode(Ui.Secret("Código para la CLI"))) { Ui.Ok("Acceso concedido."); return true; }
+            Ui.Error($"Código incorrecto, usado o vencido ({attempt}/{Deployment.CodeAttempts}).");
         }
         return false;
     }

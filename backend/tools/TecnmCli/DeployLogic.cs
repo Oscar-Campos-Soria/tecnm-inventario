@@ -73,9 +73,12 @@ internal static class ProdEnv
     public const int MinDbPassword = 24;
     public const int MinJwtSecret = 64;
 
-    public static string Generate(string publicHost) => string.Join('\n',
+    public static string Generate(string publicHost, string adminEmails = "", string domains = "") => string.Join('\n',
         "# Generado por tecnm. No se versiona ni se comparte.",
         $"PUBLIC_HOST={publicHost}",
+        // Quién entra como ADMIN y con qué dominios de correo (listas separadas por comas); se entra solo por LoginControl.
+        $"ADMIN_EMAILS={adminEmails}",
+        $"ALLOWED_EMAIL_DOMAINS={domains}",
         $"WEB_PORT={PortRules.DefaultWeb}",
         $"API_PORT={PortRules.DefaultApi}",
         "DB_PORT=",
@@ -110,6 +113,26 @@ internal static class ProdEnv
             lines.Add("");
         }
         return string.Join('\n', lines);
+    }
+
+    public static string[] SplitList(string? value) => (value ?? "")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(v => v.ToLowerInvariant()).Distinct().ToArray();
+
+    /// <summary>Acceso por LoginControl: al menos un ADMIN y todos con correo de un dominio permitido. Vacío = válido.</summary>
+    public static IReadOnlyList<string> AccessProblems(IReadOnlyDictionary<string, string> env)
+    {
+        var domains = SplitList(env.GetValueOrDefault("ALLOWED_EMAIL_DOMAINS"));
+        var admins = SplitList(env.GetValueOrDefault("ADMIN_EMAILS"));
+        var problems = new List<string>();
+        if (domains.Length == 0) problems.Add("Falta ALLOWED_EMAIL_DOMAINS (dominios de correo institucional, separados por comas).");
+        problems.AddRange(domains.Where(d => !System.Text.RegularExpressions.Regex.IsMatch(d, @"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"))
+            .Select(d => $"Dominio no válido: {d} (sin @)."));
+        if (admins.Length == 0) problems.Add("Falta ADMIN_EMAILS (al menos un correo de administrador).");
+        problems.AddRange(admins.Where(a => !System.Text.RegularExpressions.Regex.IsMatch(a, @"^[^@\s]+@[^@\s]+$")
+                || (domains.Length > 0 && !domains.Contains(a[(a.IndexOf('@') + 1)..])))
+            .Select(a => $"El correo {a} no es válido o no pertenece a un dominio permitido."));
+        return problems;
     }
 
     /// <summary>Problemas que impiden instalar o actualizar (vacío = válido). Nunca incluye los valores.</summary>

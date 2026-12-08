@@ -10,7 +10,10 @@ namespace TecnmCli;
 internal static class Sandbox
 {
     private const string ApiHealth = "http://localhost:5112/api/health";
-    private const string WebUrl = "http://localhost:5173";
+    public const string WebUrl = "http://localhost:5173";
+
+    /// <summary>Completo = API y pantallas escuchando; si falta una, Run arranca solo esa.</summary>
+    public static bool IsRunning => PortRules.IsListening(5112) && PortRules.IsListening(5173);
 
     public static bool Run(Deployment d)
     {
@@ -34,6 +37,12 @@ internal static class Sandbox
             ["Jwt__Issuer"] = "tecnm-inventario",
             ["Jwt__Audience"] = "tecnm-inventario",
         };
+        var ai = d.SandboxAiEnv();
+        foreach (var (key, value) in ai) apiEnv[key] = value;
+        foreach (var (key, value) in SandboxSetup.LoginControlEnv(dev)) apiEnv[key] = value;
+        Ui.Info(ai.Count > 0
+            ? "Asistente IA: usa el OmniRoute del sistema instalado (debe estar encendido)."
+            : "Asistente IA: sin clave; corre \"tecnm ai install\" para usarlo aquí.");
 
         var logDir = Path.Combine(Path.GetTempPath(), "tecnm-sandbox");
         Directory.CreateDirectory(logDir);
@@ -52,14 +61,21 @@ internal static class Sandbox
             {
                 var frontend = Path.Combine(root, "frontend");
                 if (!Directory.Exists(Path.Combine(frontend, "node_modules")))
-                    Shell.Stream(Npm, NpmArgs("install"), frontend);
+                {
+                    if (Shell.Stream(Npm, NpmArgs("install"), frontend) != 0)
+                    {
+                        Ui.Error("npm install falló: revisa la salida de arriba y vuelve a intentar.");
+                        return false;
+                    }
+                }
                 // vite directo con node (no npm run dev): un solo proceso que se puede cerrar.
                 // Con npm en Windows la cadena cmd -> npm -> cmd -> node deja a vite huérfano.
                 started.Add(Launch("node", [Path.Combine("node_modules", "vite", "bin", "vite.js")], frontend, Path.Combine(logDir, "web.log")));
             }
 
             Ui.Progress("Esperando a la API");
-            for (var i = 0; i < 90 && !Shell.IsHealthy(ApiHealth, ""); i++)
+            // Si un proceso que lanzamos ya murió, no tiene caso esperar los 3 minutos.
+            for (var i = 0; i < 90 && !Shell.IsHealthy(ApiHealth, "") && !started.Any(p => p.HasExited); i++)
             {
                 Ui.Progress(".");
                 Thread.Sleep(2000);
@@ -67,12 +83,12 @@ internal static class Sandbox
             Ui.Progress("\n");
             if (!Shell.IsHealthy(ApiHealth, ""))
             {
-                Ui.Error($"La API no respondió. Revisa {Path.Combine(logDir, "api.log")}.");
+                Ui.Error($"La API no respondió. Revisa los logs en {logDir}.");
                 return false;
             }
 
             Ui.Ok($"Sandbox en {WebUrl} (API en http://localhost:5112). Logs en {logDir}.");
-            SandboxSetup.PrintCredentials(root);
+            SandboxSetup.PrintLaunchUrls(dev);
             if (!Console.IsInputRedirected) Shell.OpenBrowser(WebUrl);
             if (Console.IsInputRedirected)
             {
@@ -100,6 +116,16 @@ internal static class Sandbox
         }
     }
 
+    /// <summary>Sin clave no se pasa nada: quedan los valores de appsettings o user-secrets.</summary>
+    internal static Dictionary<string, string> AiEnv(IReadOnlyDictionary<string, string> prod)
+    {
+        var env = new Dictionary<string, string>();
+        if (prod.GetValueOrDefault("IA_API_KEY") is not { Length: > 0 } key) return env;
+        env["Ia__ApiKey"] = key;
+        if (prod.GetValueOrDefault("IA_MODEL") is { Length: > 0 } model) env["Ia__Model"] = model;
+        return env;
+    }
+
     // npm install: en Windows npm es un .cmd y se lanza a través de cmd.exe.
     private static string Npm => OperatingSystem.IsWindows() ? "cmd.exe" : "npm";
     private static string[] NpmArgs(params string[] args) => OperatingSystem.IsWindows() ? ["/c", "npm", .. args] : args;
@@ -115,8 +141,9 @@ internal static class Sandbox
         };
         foreach (var arg in args) psi.ArgumentList.Add(arg);
         foreach (var (key, value) in env ?? []) psi.Environment[key] = value;
+        // El log se abre antes de arrancar: si fallara después, quedaría un proceso huérfano.
+        var log = OpenLog(logFile);
         var process = Process.Start(psi)!;
-        var log = new StreamWriter(logFile, append: false) { AutoFlush = true };
         process.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (log) log.WriteLine(e.Data); };
         process.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (log) log.WriteLine(e.Data); };
         process.Exited += (_, _) => log.Dispose();
@@ -124,6 +151,17 @@ internal static class Sandbox
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         return process;
+    }
+
+    /// <summary>Si otro sandbox tiene ocupado el log, escribe en uno con la hora en el nombre.</summary>
+    internal static StreamWriter OpenLog(string path)
+    {
+        try { return new StreamWriter(path, append: false) { AutoFlush = true }; }
+        catch (IOException)
+        {
+            var other = Path.ChangeExtension(path, $"{DateTime.Now:HHmmssfff}.log");
+            return new StreamWriter(other, append: false) { AutoFlush = true };
+        }
     }
 
     private static bool Responds(string url)

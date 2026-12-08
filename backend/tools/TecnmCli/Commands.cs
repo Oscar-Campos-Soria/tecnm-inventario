@@ -6,7 +6,7 @@ namespace TecnmCli;
 internal sealed record CommandResult(bool Ok, object? Data = null, string FailCode = "OPERATION_FAILED");
 
 /// <summary>
-/// Modo directo: "tecnm status", "tecnm backup list --json"… Nunca pregunta nada (salvo --password-stdin escrito a mano)
+/// Modo directo: "tecnm status", "tecnm backup list --json"… Nunca pregunta nada (salvo --code-stdin escrito a mano)
 /// y llama a las mismas operaciones de Deployment que el menú. Con --json escribe un solo objeto en stdout.
 /// </summary>
 internal static class Commands
@@ -17,21 +17,20 @@ internal static class Commands
         ("status", "Contenedores, salud, URL, certificado, último respaldo e IA (sale con 1 si no está en línea)"),
         ("start | stop | restart", "Iniciar, detener o reiniciar el sistema"),
         ("logs [--tail N]", "Últimas líneas de api y web (80 por omisión)"),
-        ("install [--host IP]", "Instalar por primera vez (host: la IP detectada si no se indica)"),
+        ("install [--host IP] --admin-emails A,B --domains D", "Instalar por primera vez (host: la IP detectada si no se indica; correos ADMIN y dominios de correo permitidos)"),
         ("update --yes", "Respaldar, reconstruir y reiniciar con el código actual"),
         ("backup", "Respaldar ahora (base de datos y documentos)"),
         ("backup list", "Respaldos disponibles"),
         ("restore --backup FECHA --yes", "Reemplazar todos los datos por un respaldo (saca uno de seguridad antes)"),
-        ("admin --user U --email E [--first N --last A] --password-stdin", "Crear o reactivar un administrador"),
+        ("admin [--admin-emails A,B] [--domains D,E]", "Ver o cambiar quién entra como ADMIN (correos) y los dominios permitidos; todos entran por LoginControl"),
         ("cert [status] | cert trust | cert renew --yes | cert help", "Certificado HTTPS; trust = confiar en la CA en este equipo (Windows)"),
         ("schedule-backup", "Programar el respaldo diario a las 02:00"),
         ("ports | ports set --web N --api N [--db N|off] --yes", "Ver o elegir los puertos de pantallas, API y base de datos"),
         ("sandbox", "Modo desarrollo en este equipo (Ctrl+C para detener)"),
-        ("sandbox seed [--count N] | sandbox clear --yes", "Cargar (100,000 por omisión) o borrar activos de prueba SBX-… en la BD de desarrollo"),
-        ("sandbox credentials", "Cuentas de prueba por rol (ADMIN, TECNICO, RESPONSABLE_AREA, USUARIO_GENERAL) y sus contraseñas; persisten"),
-        ("sandbox admin --user U --email E --password-stdin", "Crear el administrador de la BD de desarrollo (la primera vez, sandbox lo pide solo)"),
+        ("sandbox seed [--count N] | sandbox clear --yes", "Cargar (100,000 de cada tipo por omisión) o borrar datos de prueba SBX en la BD de desarrollo"),
+        ("sandbox urls", "URLs para entrar al sandbox como ADMIN y como USUARIO_GENERAL (simulador de LoginControl)"),
         ("ai status | ai install | ai test | ai disable", "Asistente IA por OmniRoute (proveedores externos)"),
-        ("ai keys list|add P|remove P --admin U --password-stdin", "API keys de proveedores (solo administradores; stdin: contraseña y, en add, la key; --model M si no es nvidia/gemini)"),
+        ("ai keys list|add P|remove P --code-stdin", "API keys de proveedores (solo ADMIN: código de Perfil > Generar código para la CLI; stdin: el código y, en add, la key; --model M si no es nvidia/gemini)"),
         ("help", "Esta ayuda"),
     ];
 
@@ -98,7 +97,7 @@ internal static class Commands
                 var tail = args.Get("tail") is { } t ? (int.TryParse(t, out var n) && n is > 0 and <= 10_000 ? n
                     : throw CliException.Usage("--tail: un número de 1 a 10000.")) : 80;
                 return new CommandResult(d.Logs(tail));
-            case "install": NoMoreWords(args, 1); return new CommandResult(d.Install(args.Get("host")));
+            case "install": NoMoreWords(args, 1); return new CommandResult(d.Install(args.Get("host"), args.Get("admin-emails"), args.Get("domains")));
             case "update":
                 NoMoreWords(args, 1);
                 RequireYes(args, "Actualizar respalda, reconstruye las imágenes y reinicia el sistema.");
@@ -117,14 +116,12 @@ internal static class Commands
                 return new CommandResult(d.Restore(chosen));
             case "admin":
                 NoMoreWords(args, 1);
-                var user = args.Require("user", "usuario del administrador");
-                var email = args.Require("email", "correo del administrador");
-                var first = args.Get("first") ?? "Administrador";
-                var last = args.Get("last") ?? "del sistema";
-                if (!args.Has("password-stdin"))
-                    throw CliException.Usage("Falta --password-stdin: la contraseña se lee de la entrada, nunca como argumento.");
-                var password = ReadPassword();
-                return new CommandResult(d.CreateAdmin(user, email, first, last, password), new { username = user });
+                if (args.Get("admin-emails") is null && args.Get("domains") is null)
+                {
+                    var (admins, domains) = d.ShowAccess();
+                    return new CommandResult(true, new { admins, domains });
+                }
+                return new CommandResult(d.SetAccess(args.Get("admin-emails"), args.Get("domains")));
             case "cert":
                 NoMoreWords(args, 2);
                 switch (args.Sub ?? "status")
@@ -160,23 +157,15 @@ internal static class Commands
                     case "seed":
                         var count = args.Get("count") is { } c ? (int.TryParse(c, out var seedN) ? seedN : throw CliException.Usage("--count: un número.")) : SandboxData.DefaultCount;
                         return new CommandResult(SandboxData.Seed(count), new { total = SandboxData.Count() });
-                    case "credentials":
-                        if (SandboxSetup.Prepare(d) is null) return new CommandResult(false);
-                        SandboxSetup.PrintCredentials(d.Root);
-                        return new CommandResult(true);
-                    case "admin":
-                        var devUser = args.Require("user", "usuario del administrador del sandbox");
-                        var devEmail = args.Require("email", "correo del administrador del sandbox");
-                        if (!args.Has("password-stdin")) throw CliException.Usage("Falta --password-stdin: la contraseña se lee de la entrada, nunca como argumento.");
-                        var devPassword = ReadPassword();
+                    case "urls":
                         if (SandboxSetup.Prepare(d) is not { } devEnv) return new CommandResult(false);
-                        return new CommandResult(d.CreateAdmin(devUser, devEmail, "Administrador", "del sistema", devPassword, extra => SandboxSetup.Psql(devEnv, extra)),
-                            new { username = devUser });
+                        SandboxSetup.PrintLaunchUrls(devEnv);
+                        return new CommandResult(true);
                     case "clear":
-                        RequireYes(args, "Borra todos los activos de prueba (SBX-…) de la BD de desarrollo.");
+                        RequireYes(args, "Borra todos los datos de prueba (SBX) de la BD de desarrollo.");
                         return new CommandResult(SandboxData.Clear(), new { total = SandboxData.Count() });
                 }
-                throw CliException.Usage("sandbox: usa sandbox, sandbox seed [--count N], sandbox clear --yes sandbox credentials o sandbox admin --user U --email E --password-stdin.");
+                throw CliException.Usage("sandbox: usa sandbox, sandbox seed [--count N], sandbox clear --yes o sandbox urls.");
             case "ai" when args.Sub == "keys": return AiKeys(args, d);
             case "ai":
                 NoMoreWords(args, 2);
@@ -196,11 +185,10 @@ internal static class Commands
     {
         var action = args.Words.Count > 2 ? args.Words[2] : throw CliException.Usage("ai keys: usa list, add <proveedor> o remove <proveedor>.");
         NoMoreWords(args, action == "list" ? 3 : 4);
-        var admin = args.Require("admin", "usuario administrador del sistema");
-        if (!args.Has("password-stdin")) throw CliException.Usage("Falta --password-stdin: la contraseña del administrador se lee de la entrada.");
+        if (!args.Has("code-stdin")) throw CliException.Usage("Falta --code-stdin: el código se lee de la entrada. Genéralo en el sistema: Perfil > Generar código para la CLI.");
         string Line(string prompt) => Console.IsInputRedirected ? (Console.In.ReadLine() ?? "").TrimEnd('\r') : Ui.Secret(prompt);
-        if (!d.VerifyAdmin(admin, Line("Contraseña del administrador")))
-            throw new CliException(ExitCodes.Failed, "ADMIN_REQUIRED", "Usuario o contraseña de administrador incorrectos.", null);
+        if (!d.RedeemCliCode(Line("Código para la CLI")))
+            throw new CliException(ExitCodes.Failed, "ADMIN_REQUIRED", "Código incorrecto, usado o vencido.", $"Entra al inventario con LoginControl, ve a Perfil > Generar código para la CLI ({d.WebUrl}/profile).");
 
         string Provider() => args.Words.Count > 3 ? args.Words[3] : throw CliException.Usage($"ai keys {action}: falta el proveedor.");
         switch (action)
@@ -224,16 +212,6 @@ internal static class Commands
     private static void RequireYes(CliArgs args, string what)
     {
         if (!args.Has("yes")) throw CliException.NeedsYes(what);
-    }
-
-    /// <summary>Por tubería (scripts, agentes): la primera línea. A mano: dos veces, sin mostrarla.</summary>
-    private static string ReadPassword()
-    {
-        if (Console.IsInputRedirected) return (Console.In.ReadLine() ?? "").TrimEnd('\r');
-        if (Ui.Json) throw CliException.Usage("Con --json pasa la contraseña por tubería: echo … | tecnm admin … --password-stdin --json.");
-        var password = Ui.Secret("Contraseña (mínimo 12 caracteres, no se muestra)");
-        if (Ui.Secret("Repite la contraseña") != password) throw CliException.Usage("Las contraseñas no coinciden.", null);
-        return password;
     }
 
     private static void PrintHelp()

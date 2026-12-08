@@ -8,13 +8,13 @@ namespace TecnmCli;
 
 /// <summary>
 /// API keys de los proveedores de IA (cualquiera que OmniRoute soporte: nvidia, gemini, openai, mistral…).
-/// Ver y cambiar claves exige ser administrador del sistema: <see cref="VerifyAdmin"/>.
+/// Ver y cambiar claves exige un código de un solo uso que un ADMIN genera en su perfil: <see cref="RedeemCliCode"/>.
 /// OmniRoute solo devuelve las claves enmascaradas (prefijo + ****); la clave completa que se puede mostrar es
 /// IA_API_KEY, la que la API usa para hablarle a OmniRoute.
 /// </summary>
 internal sealed partial class Deployment
 {
-    public const int AdminAttempts = 3;
+    public const int CodeAttempts = 3;
 
     public static bool HasDefaultModel(string provider) => AiGateway.DefaultModelsFor(provider).Length > 0;
 
@@ -23,21 +23,39 @@ internal sealed partial class Deployment
 
     // ------------------------------------------------------------ candado
 
-    /// <summary>¿Es un administrador activo con esa contraseña? Mismo mensaje y mismo trabajo exista o no el usuario.</summary>
-    public bool VerifyAdmin(string username, string password)
+    /// <summary>
+    /// Canje atómico del código (UPDATE ... WHERE used_at IS NULL AND expires_at > now() RETURNING): lo marca usado solo si
+    /// es de un ADMIN activo, y lo audita. El hash (SHA-256 del código, como lo guarda la API) llega por variable de psql.
+    /// </summary>
+    public const string RedeemSql = """
+        SET search_path TO inventario, public;
+        WITH used AS (
+          UPDATE cli_auth_codes c SET used_at = now()
+          FROM app_users u JOIN roles r ON r.role_id = u.role_id
+          WHERE c.code_hash = :'h' AND c.used_at IS NULL AND c.expires_at > now()
+            AND u.user_id = c.user_id AND u.status = 'activo' AND NOT u.is_deleted AND r.code = 'ADMIN'
+          RETURNING c.cli_auth_code_id, c.user_id
+        )
+        INSERT INTO audit_log (table_name, record_id, action, old_data, new_data)
+        SELECT 'cli_auth_codes', cli_auth_code_id, 'UPDATE', jsonb_build_object('Used', false),
+               jsonb_build_object('Used', true, 'UserId', user_id, 'Source', 'tecnm cli')
+        FROM used RETURNING record_id;
+        """;
+
+    public static string HashCode(string code) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeCode(code)))).ToLowerInvariant();
+
+    // La API genera mayúsculas sin separadores; se tolera lo que se escriba a mano.
+    private static string NormalizeCode(string code) => new(code.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+
+    /// <summary>Entrada a las acciones de administrador: canjea el código del perfil de un ADMIN (una sola vez, 5 minutos). Rechazo genérico.</summary>
+    public bool RedeemCliCode(string code)
     {
         RequireInstalled();
-        const string sql = """
-            SET search_path TO inventario, public;
-            SELECT u.password_hash FROM app_users u JOIN roles r ON r.role_id = u.role_id
-            WHERE u.username = :'u' AND r.code = 'ADMIN' AND u.status = 'activo' AND NOT u.is_deleted;
-            """;
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(sql));
-        var (code, output) = Shell.Capture("docker", Psql("-t", "-A", "-v", $"u={username.Trim().ToLowerInvariant()}"), input);
-        var hash = code == 0 ? output.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("$2")) : null;
-        // Sin fila también se calcula un hash: no se nota por el tiempo si el usuario existe.
-        return BCrypt.Net.BCrypt.Verify(password, hash ?? "$2a$11$Zrl0qZ0K8Uo0k0Zrl0qZ0Ou6c1H0w4mQ0sS1m5n3r1p0o9i8u7y6t5")
-               && hash is not null;
+        if (NormalizeCode(code).Length == 0) return false;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(RedeemSql));
+        var (exit, output) = Shell.Capture("docker", Psql("-t", "-A", "-v", $"h={HashCode(code)}"), input);
+        return exit == 0 && output.Split('\n').Any(l => l.Trim().Length > 0 && l.Trim().All(char.IsDigit));
     }
 
     // ------------------------------------------------------------ OmniRoute

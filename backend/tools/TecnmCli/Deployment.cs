@@ -37,6 +37,9 @@ internal sealed partial class Deployment(string root)
     private string[] Compose(params string[] args) =>
         ["compose", "-f", ComposeFile, .. (Ports.Db is not null ? new[] { "-f", DbPortFile } : []), "--env-file", EnvFile, .. args];
 
+    /// <summary>Variables de IA para la API del sandbox (la clave la crea "ai install" en .env.prod).</summary>
+    public Dictionary<string, string> SandboxAiEnv() => Sandbox.AiEnv(Env);
+
     private Dictionary<string, string> Env => File.Exists(EnvFile)
         ? ProdEnv.Parse(File.ReadAllText(EnvFile))
         : new Dictionary<string, string>();
@@ -197,6 +200,15 @@ internal sealed partial class Deployment(string root)
             throw new CliException(ExitCodes.NotReady, "ENV_INVALID", string.Join(" ", problems), "Corrige database/.env.prod.");
     }
 
+    /// <summary>Sin ADMIN_EMAILS y ALLOWED_EMAIL_DOMAINS válidos nadie podría entrar al sistema recién instalado.</summary>
+    private static void AccessGuard(IReadOnlyDictionary<string, string> env)
+    {
+        var problems = ProdEnv.AccessProblems(env);
+        if (problems.Count > 0)
+            throw new CliException(ExitCodes.Usage, "ACCESS_INVALID", string.Join(" ", problems),
+                "Indica --admin-emails a@dominio,b@dominio --domains dominio (o tecnm admin).");
+    }
+
     private bool WaitHealthy()
     {
         Ui.Progress("Esperando a que la API responda");
@@ -237,7 +249,7 @@ internal sealed partial class Deployment(string root)
     public static string DefaultHost => Shell.LocalIPv4() ?? "localhost";
 
     /// <summary>Primera instalación o completar una a medias. host solo se usa si aún no existe .env.prod.</summary>
-    public bool Install(string? host)
+    public bool Install(string? host, string? adminEmails = null, string? domains = null)
     {
         Ui.Title("Instalar");
         RequireDocker();
@@ -245,13 +257,17 @@ internal sealed partial class Deployment(string root)
         {
             host = string.IsNullOrWhiteSpace(host) ? DefaultHost : host.Trim();
             if (!HostPattern().IsMatch(host)) throw CliException.Usage($"«{host}» no es una IP o nombre válido (sin https:// ni puerto).", null);
+            var fresh = ProdEnv.Generate(host, string.Join(',', ProdEnv.SplitList(adminEmails)), string.Join(',', ProdEnv.SplitList(domains)));
+            AccessGuard(ProdEnv.Parse(fresh));
             Directory.CreateDirectory(Path.GetDirectoryName(EnvFile)!);
-            Certificates.WriteSecret(EnvFile, ProdEnv.Generate(host));
+            Certificates.WriteSecret(EnvFile, fresh);
             Ui.Ok($"database/.env.prod creado para {host} con contraseñas aleatorias (no se muestran).");
         }
         else
         {
             Ui.Info("database/.env.prod ya existe: se conserva.");
+            if (adminEmails is not null || domains is not null) SetAccess(adminEmails, domains);
+            AccessGuard(Env);
         }
         Ready();
 
@@ -419,66 +435,36 @@ internal sealed partial class Deployment(string root)
         return true;
     }
 
-    // ---------------------------------------------------------- administrador
+    // ---------------------------------------------------------- administradores (LoginControl)
 
-    [GeneratedRegex("^[A-Za-z0-9._-]{3,60}$")]
-    private static partial Regex UsernamePattern();
-
-    /// <summary>Mismas reglas para el menú y para tecnm admin: un dato inválido corta con código 2 y dice cuál.</summary>
-    public static void ValidateAdmin(string username, string email, string first, string last, string password)
+    /// <summary>Correos que entran como ADMIN y dominios permitidos, tal como están en .env.prod.</summary>
+    public (string[] Admins, string[] Domains) ShowAccess()
     {
-        if (!UsernamePattern().IsMatch(username)) throw CliException.Usage("Usuario: 3 a 60 letras, números, punto, guion o guion bajo.", null);
-        if (!email.Contains('@') || email.Length > 254) throw CliException.Usage("Correo no válido.", null);
-        if (first.Length is 0 or > 100 || last.Length is 0 or > 100) throw CliException.Usage("Nombre y apellidos: 1 a 100 caracteres.", null);
-        if (password.Length < 12) throw CliException.Usage("La contraseña debe tener al menos 12 caracteres.", null);
+        Ui.Title("Administradores (entran por LoginControl)");
+        var env = Env;
+        var admins = ProdEnv.SplitList(env.GetValueOrDefault("ADMIN_EMAILS"));
+        var domains = ProdEnv.SplitList(env.GetValueOrDefault("ALLOWED_EMAIL_DOMAINS"));
+        Ui.Info($"ADMIN_EMAILS:          {(admins.Length == 0 ? "(vacío)" : string.Join(", ", admins))}");
+        Ui.Info($"ALLOWED_EMAIL_DOMAINS: {(domains.Length == 0 ? "(vacío)" : string.Join(", ", domains))}");
+        foreach (var problem in ProdEnv.AccessProblems(env)) Ui.Warn(problem);
+        Ui.Info("No hay usuarios ni contraseñas aquí: quien tenga un correo de la lista entra como ADMIN en su próximo login por LoginControl; los demás, como USUARIO_GENERAL.");
+        return (admins, domains);
     }
 
-    /// <param name="devPsql">Otra BD (la del sandbox): recibe los -v y devuelve los argumentos de docker. Sin él, producción.</param>
-    public bool CreateAdmin(string username, string email, string first, string last, string password, Func<string[], string[]>? devPsql = null, string role = "ADMIN")
+    /// <summary>Cambia la lista de ADMIN y/o de dominios en .env.prod (validada) y recrea la API si ya está instalada.</summary>
+    public bool SetAccess(string? adminEmails, string? domains)
     {
-        Ui.Title(role == "ADMIN" ? "Crear o reactivar administrador" : $"Crear o reactivar cuenta {role}");
-        // Regla 21: usuario y correo se guardan y comparan en minúsculas, como RegisterValidator.Normalize.
-        username = username.Trim().ToLowerInvariant();
-        email = email.Trim().ToLowerInvariant();
-        ValidateAdmin(username, email, first, last, password);
-        if (devPsql is null) Ready();
-
-        // Valores por variables de psql (:'x'): sin concatenar SQL con lo que escribió el usuario.
-        // Una sola sentencia (atómica): alta o reactivación, revocar las sesiones previas (cambió la
-        // contraseña) y su fila en audit_log, sin secretos en el snapshot (regla 16).
-        const string sql = """
-            SET search_path TO inventario, public;
-            WITH prev AS (
-              SELECT status, is_deleted, role_id FROM app_users WHERE username = :'u'
-            ), up AS (
-              INSERT INTO app_users (username, email, password_hash, first_name, last_name, role_id, status, version)
-              SELECT :'u', :'e', :'h', :'fn', :'ln', role_id, 'activo', 1 FROM roles WHERE code = :'r'
-              ON CONFLICT (username) DO UPDATE
-                SET password_hash = EXCLUDED.password_hash, role_id = EXCLUDED.role_id,
-                    status = 'activo', is_deleted = false, updated_at = now()
-              RETURNING user_id, (xmax = 0) AS inserted
-            ), rev AS (
-              UPDATE refresh_tokens SET revoked_at = now()
-              WHERE revoked_at IS NULL AND user_id IN (SELECT user_id FROM up WHERE NOT inserted)
-              RETURNING 1
-            )
-            INSERT INTO audit_log (table_name, record_id, action, old_data, new_data)
-            SELECT 'app_users', up.user_id,
-                   CASE WHEN up.inserted THEN 'INSERT' ELSE 'UPDATE' END,
-                   CASE WHEN up.inserted THEN NULL
-                        ELSE jsonb_build_object('Status', prev.status, 'IsDeleted', prev.is_deleted, 'RoleId', prev.role_id) END,
-                   jsonb_build_object('Username', :'u', 'Email', :'e', 'Role', :'r', 'Status', 'activo',
-                                      'PasswordChanged', true, 'SessionsRevoked', (SELECT count(*) FROM rev),
-                                      'Source', 'tecnm admin')
-            FROM up LEFT JOIN prev ON true;
-            """;
-        var hash = BCrypt.Net.BCrypt.HashPassword(password);
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(sql));
-        string[] vars = ["-v", $"u={username}", "-v", $"e={email}", "-v", $"h={hash}", "-v", $"fn={first}", "-v", $"ln={last}", "-v", $"r={role}"];
-        var (code, output) = Shell.Capture("docker", devPsql is null ? Psql(vars) : devPsql(vars), input);
-        if (code == 0) Ui.Ok($"{(role == "ADMIN" ? "Administrador" : $"Cuenta {role}")} '{username}' listo. Entra en {(devPsql is null ? WebUrl : "http://localhost:5173")}.");
-        else Ui.Error(output.Contains("app_users_email_key") ? "Ese correo ya lo usa otro usuario." : output.Trim());
-        return code == 0;
+        Ui.Title("Administradores y dominios");
+        RequireInstalled();
+        var text = File.ReadAllText(EnvFile);
+        if (adminEmails is not null) text = ProdEnv.Set(text, "ADMIN_EMAILS", string.Join(',', ProdEnv.SplitList(adminEmails)));
+        if (domains is not null) text = ProdEnv.Set(text, "ALLOWED_EMAIL_DOMAINS", string.Join(',', ProdEnv.SplitList(domains)));
+        var problems = ProdEnv.AccessProblems(ProdEnv.Parse(text));
+        if (problems.Count > 0) throw CliException.Usage(string.Join(" ", problems), null);
+        Certificates.WriteSecret(EnvFile, text);
+        Ui.Ok("database/.env.prod actualizado. Se aplica en el próximo login de cada persona (el rol se recalcula en cada entrada).");
+        if (Shell.Capture("docker", Compose("up", "-d", "api")).Code != 0) Ui.Warn("No se pudo recrear la API: reinícala con tecnm restart.");
+        return true;
     }
 
     // ------------------------------------------------------------ certificado
