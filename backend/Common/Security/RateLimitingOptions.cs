@@ -9,7 +9,7 @@ public sealed class RateLimitingOptions
 {
     public const string SectionName = "Security:RateLimiting";
 
-    /// <summary>Peticiones a /api/auth/login por IP y ventana.</summary>
+    /// <summary>Peticiones de inicio de sesión por IP y ventana.</summary>
     public int LoginPermitLimit { get; set; } = 10;
 
     public int LoginWindowSeconds { get; set; } = 60;

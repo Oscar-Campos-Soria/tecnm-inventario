@@ -2,6 +2,7 @@ using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TecnmInventario.Api.Common.Security;
+using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
 using TecnmInventario.Api.Features.Auth.Shared;
 
@@ -19,6 +20,7 @@ public sealed class RefreshSessionHandler : ICommandHandler<RefreshSessionComman
     // S3: corta (Auth:RefreshReuseGraceSeconds, 5 s por defecto) para que un
     // ladrón que rote primero no deje sin detección el reúso legítimo.
     private readonly TimeSpan _rotationGrace;
+    private readonly HashSet<string> _adminEmails;
 
     public RefreshSessionHandler(
         TecnmInventarioDbContext context,
@@ -28,6 +30,7 @@ public sealed class RefreshSessionHandler : ICommandHandler<RefreshSessionComman
         ILogger<RefreshSessionHandler> logger)
     {
         _rotationGrace = TimeSpan.FromSeconds(Math.Max(0, options.Value.RefreshReuseGraceSeconds));
+        _adminEmails = options.Value.AdminEmails.ToHashSet(); // AuthOptions ya los deja con trim y en minúsculas
         _context = context;
         _sessions = sessions;
         _cookies = cookies;
@@ -99,7 +102,25 @@ public sealed class RefreshSessionHandler : ICommandHandler<RefreshSessionComman
             throw new UnauthorizedAccessException("La cuenta no está activa.");
         }
 
-        var issued = await _sessions.IssueAsync(user, current.FamilyId, cancellationToken);
+        // Un ADMIN que salió de Auth:AdminEmails no lo conserva renovando: se cierra su sesión y el
+        // siguiente login recalcula el rol con los correos reales de LoginControl (aquí solo hay los de la cuenta).
+        if (current.CentralSessionId is not null && user.Role.Code == "ADMIN"
+            && !await StillAdminAsync(user, cancellationToken))
+        {
+            _logger.LogInformation("Usuario {UserId} ya no está en AdminEmails; se cierra su sesión", user.UserId);
+            await _context.RefreshTokens
+                .Where(t => t.FamilyId == current.FamilyId && t.RevokedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            _cookies.Clear();
+            throw new UnauthorizedAccessException("Tus permisos cambiaron. Inicia sesión de nuevo.");
+        }
+
+        var issued = await _sessions.IssueAsync(user, current.FamilyId,
+            current.CentralSessionId is { } sid
+                ? new CentralSession(current.CentralUserId!.Value, sid, new DateTimeOffset(DateTime.SpecifyKind(current.CentralSessionExpiresAt!.Value, DateTimeKind.Utc)))
+                : null,
+            cancellationToken);
 
         current.RevokedAt = now;
         current.ReplacedById = issued.RefreshToken.RefreshTokenId;
@@ -111,5 +132,14 @@ public sealed class RefreshSessionHandler : ICommandHandler<RefreshSessionComman
         _sessions.WriteCookies(issued);
 
         return issued.Profile;
+    }
+
+    private async Task<bool> StillAdminAsync(AppUser user, CancellationToken cancellationToken)
+    {
+        if (_adminEmails.Count == 0) return false;
+        if (_adminEmails.Contains(user.Email.Trim().ToLowerInvariant())) return true;
+        var linked = await _context.UserExternalLogins.Where(l => l.UserId == user.UserId)
+            .Select(l => l.Email).ToListAsync(cancellationToken);
+        return linked.Any(e => _adminEmails.Contains(e.Trim().ToLowerInvariant()));
     }
 }

@@ -3,7 +3,6 @@ using FluentValidation;
 using Mediator;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using TecnmInventario.Api.Common.Behaviors;
@@ -70,9 +69,7 @@ var authOptions = builder.Configuration.GetSection(AuthOptions.SectionName).Get<
 SecurityStartupValidator.Validate(jwtSecret, builder.Environment.IsDevelopment(), authOptions.CookieSecure, authOptions);
 SecurityStartupValidator.ValidateAllowedHosts(builder.Environment.IsDevelopment(), builder.Configuration["AllowedHosts"]);
 
-var externalCookiePolicy = authOptions.CookieSecure ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
-
-var authentication = builder.Services
+builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -104,68 +101,7 @@ var authentication = builder.Services
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
             ClockSkew = TimeSpan.FromMinutes(1)
         };
-    })
-    // Identidad externa de corta vida: OIDC la deja aquí y el callback la
-    // consume para abrir la sesión propia.
-    .AddCookie(AuthCookies.ExternalScheme, options =>
-    {
-        options.Cookie.Name = "tecnm_ext";
-        options.Cookie.SameSite = SameSiteMode.Lax;
-        options.Cookie.SecurePolicy = externalCookiePolicy;
-        options.ExpireTimeSpan = TimeSpan.FromMinutes(5);
     });
-
-// response_mode=query (no form_post) para que las cookies de correlación
-// funcionen con SameSite=Lax también en desarrollo sobre HTTP.
-void ConfigureOidc(OpenIdConnectOptions options, string authority, string clientId, string clientSecret, string callbackPath)
-{
-    options.SignInScheme = AuthCookies.ExternalScheme;
-    options.Authority = authority;
-    options.ClientId = clientId;
-    options.ClientSecret = clientSecret;
-    options.ResponseType = "code";
-    options.ResponseMode = "query";
-    options.UsePkce = true;
-    options.CallbackPath = callbackPath;
-    options.MapInboundClaims = false;
-    options.SaveTokens = false;
-    options.Scope.Clear();
-    options.Scope.Add("openid");
-    options.Scope.Add("profile");
-    options.Scope.Add("email");
-    options.CorrelationCookie.SameSite = SameSiteMode.Lax;
-    options.CorrelationCookie.SecurePolicy = externalCookiePolicy;
-    options.NonceCookie.SameSite = SameSiteMode.Lax;
-    options.NonceCookie.SecurePolicy = externalCookiePolicy;
-}
-
-if (authOptions.Entra.IsConfigured)
-{
-    authentication.AddOpenIdConnect(AuthCookies.MicrosoftScheme, "Microsoft", options =>
-        ConfigureOidc(options,
-            $"https://login.microsoftonline.com/{authOptions.Entra.TenantId}/v2.0",
-            authOptions.Entra.ClientId, authOptions.Entra.ClientSecret, "/api/auth/signin-microsoft"));
-}
-
-if (authOptions.Google.IsConfigured)
-{
-    authentication.AddOpenIdConnect(AuthCookies.GoogleScheme, "Google", options =>
-    {
-        ConfigureOidc(options, "https://accounts.google.com",
-            authOptions.Google.ClientId, authOptions.Google.ClientSecret, "/api/auth/signin-google");
-
-        // "hd" solo filtra la pantalla de Google; la validación real del
-        // dominio está en ExternalLoginCallbackHandler.
-        if (!string.IsNullOrEmpty(authOptions.Google.HostedDomain))
-        {
-            options.Events.OnRedirectToIdentityProvider = context =>
-            {
-                context.ProtocolMessage.SetParameter("hd", authOptions.Google.HostedDomain);
-                return Task.CompletedTask;
-            };
-        }
-    });
-}
 
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
@@ -185,6 +121,7 @@ builder.Services.AddHttpClient<TecnmInventario.Api.Common.Ai.IAiClient,
 // cabecera Authorization no termine en otro origen.
 builder.Services.AddHttpClient(nameof(TecnmInventario.Api.Features.Auth.CentralLogin.CentralLoginHandler))
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+builder.Services.AddScoped<TecnmInventario.Api.Features.Auth.CentralLogin.CentralSessionValidator>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TecnmInventario.Api.Features.BulkImport.Shared.Ai.AiImportJobs>();
 builder.Services.AddScoped<TecnmInventario.Api.Features.BulkImport.Shared.Ai.AiImportProcessor>();
@@ -255,6 +192,11 @@ app.UseMiddleware<CsrfMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+// Solo Development + Auth:LoginControl:DevStub (el validador de arranque lo impide en cualquier otro entorno).
+if (app.Environment.IsDevelopment() && authOptions.LoginControl.DevStub)
+{
+    TecnmInventario.Api.Features.Auth.CentralLogin.DevLoginControlStub.Map(app, authOptions);
+}
 
 // Salud para el CLI y Docker: API arriba y BD alcanzable. Sin datos del inventario.
 app.MapGet("/api/health", async (TecnmInventarioDbContext db, CancellationToken ct) =>

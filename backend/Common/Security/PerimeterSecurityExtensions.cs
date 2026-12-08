@@ -17,7 +17,7 @@ public static class RateLimitPolicies
 
 /// <summary>
 /// Perímetro HTTP: IP real detrás de un proxy (ForwardedHeaders) y límites de
-/// intentos por IP (RateLimiter del framework) y por cuenta (LoginAttemptLimiter).
+/// intentos por IP (RateLimiter del framework).
 /// </summary>
 public static class PerimeterSecurityExtensions
 {
@@ -26,7 +26,6 @@ public static class PerimeterSecurityExtensions
     public static IServiceCollection AddPerimeterSecurity(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<RateLimitingOptions>(configuration.GetSection(RateLimitingOptions.SectionName));
-        services.AddSingleton<LoginAttemptLimiter>();
 
         // Solo se confía en loopback (valores por defecto del framework, que NO
         // se limpian) más los proxies y redes configurados. Vacío por defecto.

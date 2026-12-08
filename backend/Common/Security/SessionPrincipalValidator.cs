@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using TecnmInventario.Api.Data;
+using TecnmInventario.Api.Features.Auth.CentralLogin;
 
 namespace TecnmInventario.Api.Common.Security;
 
@@ -64,6 +65,14 @@ public static class SessionPrincipalValidator
                 .CreateLogger(typeof(SessionPrincipalValidator))
                 .LogInformation("Token rechazado: el usuario {UserId} ya no está activo o cambió de rol", userId);
             context.Fail("La sesión ya no es válida.");
+            return;
+        }
+
+        // Sesión nacida en LoginControl: sigue vigente solo mientras la central lo diga (caché de 60 s).
+        if (CentralSession.FromClaims(type => principal!.FindFirst(type)?.Value) is { } central
+            && !await services.GetRequiredService<CentralSessionValidator>().IsValidAsync(central, context.HttpContext.RequestAborted))
+        {
+            context.Fail("La sesión central ya no es válida.");
         }
     }
 

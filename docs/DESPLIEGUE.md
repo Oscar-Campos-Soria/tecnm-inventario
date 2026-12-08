@@ -18,18 +18,17 @@ insegura debe fallar al arrancar, no en la primera petición.
 | `Jwt__Secret` | siempre | Firma de los JWT. Mínimo 32 bytes UTF-8 y sin valores de ejemplo (`changeme`, `<…>`, etc.). Genera uno con `openssl rand -base64 48`. |
 | `Jwt__Issuer`, `Jwt__Audience` | siempre | `Program.cs` falla si faltan. |
 | `Auth__CookieSecure` | por defecto `true` | Con `false` fuera de Development no arranca: las cookies de sesión no pueden viajar por HTTP. |
-| `AllowedHosts` | siempre | No puede ser `*` ni estar vacío. Lista los nombres del servidor separados por `;`. Motivo: el login federado arma la `redirect_uri` con la cabecera Host. |
-| `Auth__Entra__TenantId` | si Entra está configurado (hay `Auth__Entra__ClientId`) | No puede ser `common`, `organizations` ni `consumers`: aceptarían cuentas de otras organizaciones. Usa el Id del tenant institucional. |
-| `Auth__AllowedEmailDomains__0` (`__1`, …) | si Entra está configurado | Dominios de correo permitidos (igualdad exacta, sin `@`). Vacío = ningún correo de Microsoft entra. |
-| `Auth__Google__HostedDomain` | si Google está configurado (hay `Auth__Google__ClientId`) | Sin él, cualquier cuenta de Google podría iniciar sesión. |
+| `AllowedHosts` | siempre | No puede ser `*` ni estar vacío. Lista los nombres del servidor separados por `;`. Motivo: el inicio de sesión arma la `redirect_uri` con la cabecera Host. |
+| `Auth__AllowedEmailDomains__0` (`__1`, …) | si `Auth__LoginControl__BaseUrl` está definido | Dominios de correo permitidos (igualdad exacta, sin `@`). Vacío = ninguna identidad de LoginControl entra. |
 
 Además, para operar:
 
 | Variable | Uso |
 |---|---|
 | `ConnectionStrings__Default` | Conexión a PostgreSQL. Es un secreto: variable de entorno o user-secrets. No hay validación de arranque propia. |
-| `Auth__Entra__ClientId` / `Auth__Entra__ClientSecret`, `Auth__Google__ClientId` / `Auth__Google__ClientSecret` | Solo si se usa login federado. Un proveedor sin `ClientId` no se registra y no se exige nada de él. Los `ClientSecret` son secretos. |
-| `Auth__SpaBaseUrl` | Origen de la SPA, destino de las redirecciones del login federado. |
+| `Auth__LoginControl__BaseUrl` / `Auth__LoginControl__ModuleId` / `Auth__LoginControl__ApiKey` | Inicio de sesión central (LoginControl). Fuera de Development `BaseUrl` debe ser https; con `BaseUrl` definido se exigen `ModuleId` y `ApiKey` (secreto). `Auth__LoginControl__DevStub` solo en Development. |
+| `Auth__AdminEmails__0` (`__1`, …) | Correos que reciben el rol ADMIN al entrar; cualquier otro es USUARIO_GENERAL. |
+| `Auth__SpaBaseUrl` | Origen de la SPA, destino de las redirecciones tras el inicio de sesión. |
 | `Storage__LocalPath` | Carpeta de documentos. Relativa se resuelve contra el directorio de la aplicación; fuera de cualquier carpeta servida públicamente. |
 
 ## 2. Proxy inverso e IP real

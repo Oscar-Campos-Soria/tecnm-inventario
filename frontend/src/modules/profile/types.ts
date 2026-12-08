@@ -1,10 +1,4 @@
-// GET /api/profile (cualquier usuario con sesión).
-
-export interface ExternalLoginItem {
-  provider: string
-  email: string
-  linkedAt: string
-}
+// GET /api/auth/profile (cualquier usuario con sesión).
 
 export interface Profile {
   userId: number
@@ -13,5 +7,10 @@ export interface Profile {
   firstName: string
   lastName: string
   roleName: string
-  externalLogins: ExternalLoginItem[]
+}
+
+// POST /api/cli/codes (solo ADMIN): el código se muestra una sola vez.
+export interface CliCode {
+  code: string
+  expiresAt: string
 }

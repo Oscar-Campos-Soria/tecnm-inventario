@@ -22,7 +22,7 @@ const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS']
 
 // Rutas que no deben disparar el refresh automático ante un 401
 // (son las que abren, renuevan o cierran la sesión).
-const NO_REFRESH_PATHS = ['/api/auth/login', '/api/auth/refresh', '/api/auth/logout']
+const NO_REFRESH_PATHS = ['/api/auth/refresh', '/api/auth/logout']
 
 /** Perfil de la sesión (GET /api/auth/me); no incluye el token. */
 export interface AuthSession {
@@ -34,8 +34,6 @@ export interface AuthSession {
   roleCode: string
   roleName: string
   permissions: string[]
-  // false = aún no ha visto la pantalla informativa de primer ingreso (alta por SSO de profesor/personal).
-  welcomeSeen: boolean
 }
 
 export interface DownloadedFile {
@@ -174,7 +172,6 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     })
 
   const response = await doFetch()
-  if (path === '/api/auth/login' && response.ok) sessionLostNotified = false
   if (response.status !== 401 || NO_REFRESH_PATHS.includes(path)) {
     return response
   }

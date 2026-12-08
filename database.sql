@@ -87,7 +87,8 @@ CREATE TABLE IF NOT EXISTS role_permissions (
 );
 
 -- FIX 5: un usuario = un solo rol, vía FK simple NOT NULL.
--- El catálogo roles sí admite que el admin cree tantos roles como quiera.
+-- Solo dos roles (ADMIN, USUARIO_GENERAL); el rol lo fija la API en cada login por LoginControl
+-- según Auth:AdminEmails (specs/auth.spec.md).
 CREATE TABLE IF NOT EXISTS app_users (
   user_id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   username       varchar(60) NOT NULL UNIQUE,
@@ -99,10 +100,10 @@ CREATE TABLE IF NOT EXISTS app_users (
   role_id        bigint NOT NULL REFERENCES roles(role_id),
   status         varchar(20) NOT NULL DEFAULT 'activo'
                    CHECK (status IN ('activo','inactivo','suspendido')),
-  -- 'password' (login propio) o 'sso' (LoginControl, sin contraseña). scripts/add-sso-auth-source.sql
-  -- lleva lo mismo a bases existentes.
+  -- 'sso' (LoginControl, sin contraseña): toda cuenta real. 'password' queda en el CHECK solo por
+  -- compatibilidad; scripts/solo-logincontrol.sql pasa las existentes a 'sso'.
   auth_source    varchar(16) NOT NULL DEFAULT 'password',
-  -- false = aún debe ver la pantalla informativa de primer ingreso.
+  -- Sin uso (la pantalla de bienvenida se eliminó); se conserva mientras la API la mapee.
   welcome_seen   boolean NOT NULL DEFAULT true,
   created_at     timestamptz NOT NULL DEFAULT now(),
   created_by     bigint REFERENCES app_users(user_id),
@@ -119,7 +120,8 @@ CREATE TABLE IF NOT EXISTS app_users (
   )
 );
 
--- Permisos delegados: extra a los del rol, con vencimiento opcional (scripts/add-user-permission-grants.sql).
+-- Permisos delegados (scripts/add-user-permission-grants.sql): ya no se conceden y la tabla queda vacía;
+-- se conserva mientras la API la lea.
 CREATE TABLE IF NOT EXISTS user_permission_grants (
   user_permission_grant_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   user_id        bigint NOT NULL REFERENCES app_users(user_id),
@@ -862,10 +864,8 @@ GROUP BY l.location_id, l.code, l.name;
 -- ============================================================
 
 INSERT INTO roles (code, name, description) VALUES
-  ('ADMIN', 'Administrador', 'Control total del sistema'),
-  ('TECNICO', 'Técnico', 'Atiende incidentes y mantenimientos'),
-  ('RESPONSABLE_AREA', 'Responsable de Área', 'Resguardante de equipo asignado'),
-  ('USUARIO_GENERAL', 'Usuario General', 'Consulta y reporte de fallas')
+  ('ADMIN', 'Administrador', 'Control total del sistema (correo en Auth:AdminEmails)'),
+  ('USUARIO_GENERAL', 'Usuario General', 'Levanta tickets y consulta sus equipos')
 ON CONFLICT (code) DO NOTHING;
 
 -- Máquina de estados de activos (sección 4 de la especificación)
@@ -886,14 +886,14 @@ ON CONFLICT (code) DO NOTHING;
 
 -- Usuario técnico del sistema, para las FK created_by/updated_by iniciales.
 -- Inactivo: firma procesos automáticos, nadie inicia sesión con él.
-INSERT INTO app_users (username, email, password_hash, first_name, last_name, role_id, status)
-SELECT 'system', 'system@localhost', 'SYSTEM_ACCOUNT_NO_LOGIN', 'Sistema', 'Automático',
-       r.role_id, 'inactivo'
+INSERT INTO app_users (username, email, password_hash, first_name, last_name, role_id, status, auth_source)
+SELECT 'system', 'system@localhost', NULL, 'Sistema', 'Automático',
+       r.role_id, 'inactivo', 'sso'
 FROM roles r WHERE r.code = 'ADMIN'
 ON CONFLICT (username) DO NOTHING;
 
 -- ============================================================
--- 18. SESIONES Y LOGIN FEDERADO (scripts/add-auth-sessions.sql)
+-- 18. SESIONES Y VÍNCULO CON LOGINCONTROL (scripts/add-auth-sessions.sql)
 -- ============================================================
 
 -- Refresh tokens: solo se guarda el SHA-256 del token (nunca el valor).
@@ -909,13 +909,19 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
   revoked_at        timestamptz,
   replaced_by_id    bigint REFERENCES refresh_tokens(refresh_token_id),
   created_ip        inet,
-  user_agent        varchar(512)
+  user_agent        varchar(512),
+  -- Sesión central de LoginControl (scripts/add-central-session.sql); NULL si no viene de allí.
+  central_user_id             uuid,
+  central_session_id          uuid,
+  central_session_expires_at  timestamptz
 );
 CREATE INDEX IF NOT EXISTS ix_refresh_tokens_family ON refresh_tokens(family_id);
 CREATE INDEX IF NOT EXISTS ix_refresh_tokens_user ON refresh_tokens(user_id);
+CREATE INDEX IF NOT EXISTS ix_refresh_tokens_central_session
+  ON refresh_tokens(central_session_id) WHERE central_session_id IS NOT NULL;
 
--- Identidad externa vinculada a un usuario existente (sin auto-alta).
--- subject = claim "oid" (Entra) o "sub" (Google).
+-- Identidad de LoginControl vinculada a un usuario (subject = UUID del usuario en LoginControl).
+-- 'microsoft' y 'google' quedan en el CHECK solo por compatibilidad (login directo eliminado).
 CREATE TABLE IF NOT EXISTS user_external_logins (
   user_external_login_id  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   user_id                 bigint NOT NULL REFERENCES app_users(user_id),
@@ -1019,3 +1025,17 @@ FOR EACH ROW EXECUTE FUNCTION touch_version();
 -- ============================================================
 -- FIN DEL ESQUEMA
 -- ============================================================
+
+-- ============================================================
+-- 19. CÓDIGOS DE UN SOLO USO PARA LA CLI (scripts/add-cli-auth-codes.sql)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS cli_auth_codes (
+  cli_auth_code_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id          bigint NOT NULL REFERENCES app_users(user_id),
+  code_hash        char(64) NOT NULL UNIQUE,
+  expires_at       timestamptz NOT NULL,
+  used_at          timestamptz,
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_cli_auth_codes_user ON cli_auth_codes(user_id);

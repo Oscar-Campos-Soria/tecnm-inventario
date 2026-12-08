@@ -1,4 +1,3 @@
-using TecnmInventario.Api.Common.Authorization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +10,6 @@ namespace TecnmInventario.Api.Features.Auth.Shared;
 
 public sealed class AuthSessionIssuer : IAuthSessionIssuer
 {
-    private readonly IRolePermissionService _rolePermissions;
     private readonly TecnmInventarioDbContext _context;
     private readonly IJwtTokenGenerator _tokenGenerator;
     private readonly IAuthCookieWriter _cookies;
@@ -25,10 +23,8 @@ public sealed class AuthSessionIssuer : IAuthSessionIssuer
         IAuthCookieWriter cookies,
         ICurrentUserService currentUser,
         IHttpContextAccessor httpContextAccessor,
-        IOptions<AuthOptions> options,
-        IRolePermissionService rolePermissions)
+        IOptions<AuthOptions> options)
     {
-        _rolePermissions = rolePermissions;
         _context = context;
         _tokenGenerator = tokenGenerator;
         _cookies = cookies;
@@ -41,7 +37,10 @@ public sealed class AuthSessionIssuer : IAuthSessionIssuer
     public static string HashToken(string rawToken) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken))).ToLowerInvariant();
 
-    public async Task<IssuedSession> IssueAsync(AppUser user, Guid? familyId, CancellationToken cancellationToken)
+    public Task<IssuedSession> IssueAsync(AppUser user, Guid? familyId, CancellationToken cancellationToken)
+        => IssueAsync(user, familyId, null, cancellationToken);
+
+    public async Task<IssuedSession> IssueAsync(AppUser user, Guid? familyId, CentralSession? central, CancellationToken cancellationToken)
     {
         var rawRefresh = Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         var refreshExpiresAt = DateTime.UtcNow.AddDays(_options.RefreshTokenDays);
@@ -55,13 +54,16 @@ public sealed class AuthSessionIssuer : IAuthSessionIssuer
             ExpiresAt = refreshExpiresAt,
             CreatedAt = DateTime.UtcNow,
             CreatedIp = _currentUser.IpAddress,
-            UserAgent = string.IsNullOrEmpty(userAgent) ? null : userAgent[..Math.Min(userAgent.Length, 512)]
+            UserAgent = string.IsNullOrEmpty(userAgent) ? null : userAgent[..Math.Min(userAgent.Length, 512)],
+            CentralUserId = central?.UserId,
+            CentralSessionId = central?.SessionId,
+            CentralSessionExpiresAt = central?.ExpiresAt.UtcDateTime
         };
 
         _context.RefreshTokens.Add(refreshToken);
         await _context.SaveChangesAsync(cancellationToken);
 
-        var (accessToken, accessExpiresAt) = _tokenGenerator.GenerateToken(user);
+        var (accessToken, accessExpiresAt) = _tokenGenerator.GenerateToken(user, central);
 
         return new IssuedSession(
             refreshToken,
@@ -78,15 +80,10 @@ public sealed class AuthSessionIssuer : IAuthSessionIssuer
     public async Task<AuthUserResponse> BuildProfileAsync(AppUser user, CancellationToken cancellationToken)
     {
         // H3: Where explícito sobre Permission (ver RolePermissionService).
-        var permissions = await _context.Roles
+        var permissions = (await _context.Roles
             .Where(r => r.RoleId == user.RoleId && !r.IsDeleted)
             .SelectMany(r => r.Permissions.Where(p => !p.IsDeleted).Select(p => p.Code))
-            .ToListAsync(cancellationToken);
-        // Más las delegaciones vigentes: el menú y los botones las reflejan en la siguiente sesión o renovación.
-        permissions = permissions
-            .Union(await _rolePermissions.GetDelegatedPermissionsAsync(user.UserId, cancellationToken))
-            .OrderBy(code => code, StringComparer.Ordinal)
-            .ToList();
+            .ToListAsync(cancellationToken)).OrderBy(code => code, StringComparer.Ordinal).ToList();
 
         return new AuthUserResponse(
             user.UserId,
@@ -96,8 +93,7 @@ public sealed class AuthSessionIssuer : IAuthSessionIssuer
             user.LastName,
             user.Role.Code,
             user.Role.Name,
-            permissions,
-            user.WelcomeSeen);
+            permissions);
     }
 
     private static string Base64UrlEncode(byte[] bytes) =>

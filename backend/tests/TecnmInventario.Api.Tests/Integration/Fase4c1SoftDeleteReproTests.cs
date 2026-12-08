@@ -447,7 +447,7 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
         OVERRIDING SYSTEM VALUE
         SELECT 2, 'tec_sd4c2', 'tec-sd4c2@test.local', 'NO_LOGIN',
                'Técnico', 'SD4C2', r.role_id, 'activo'
-        FROM inventario.roles r WHERE r.code = 'TECNICO'
+        FROM inventario.roles r WHERE r.code = 'ADMIN'
         ON CONFLICT (user_id) DO NOTHING;
 
         SELECT setval(

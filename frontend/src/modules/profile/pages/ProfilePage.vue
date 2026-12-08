@@ -1,79 +1,74 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue'
+import { onUnmounted, ref } from 'vue'
 import { ApiError } from '../../../shared/api/http'
 import UiButton from '../../../shared/components/UiButton.vue'
 import UiLoading from '../../../shared/components/UiLoading.vue'
-import { formatDate } from '../../../shared/utils/format'
+import { useAuth } from '../../../shared/hooks/useAuth'
 import { profileApi } from '../api'
-import type { ExternalLoginItem, Profile } from '../types'
-import { confirmDialog } from '../../../shared/hooks/useConfirm'
+import type { Profile } from '../types'
 
-const PROVIDER_NAMES: Record<string, string> = { microsoft: 'Microsoft (cuenta institucional)', google: 'Google' }
-
+const { hasPermission } = useAuth()
 const profile = ref<Profile | null>(null)
 const loadError = ref('')
-const ids = { current: useId(), next: useId(), confirm: useId(), rules: useId() }
-const form = ref({ current: '', next: '', confirm: '' })
-const saving = ref(false)
-const passwordError = ref('')
-const passwordDone = ref('')
-const linkError = ref('')
 
-function load() {
-  profileApi
-    .get()
-    .then((p) => (profile.value = p))
-    .catch((err) => (loadError.value = err instanceof ApiError ? err.message : 'No se pudo cargar tu perfil.'))
-}
-load()
+profileApi
+  .get()
+  .then((p) => (profile.value = p))
+  .catch((err) => (loadError.value = err instanceof ApiError ? err.message : 'No se pudo cargar tu perfil.'))
 
-async function changePassword() {
-  const f = form.value
-  passwordDone.value = ''
-  if (!f.current) return void (passwordError.value = 'Escribe tu contraseña actual.')
-  if (f.next.length < 8) return void (passwordError.value = 'La contraseña nueva debe tener al menos 8 caracteres.')
-  if (f.next !== f.confirm) return void (passwordError.value = 'La confirmación no coincide con la contraseña nueva.')
-  if (f.next === f.current) return void (passwordError.value = 'La contraseña nueva debe ser distinta de la actual.')
-  saving.value = true
-  passwordError.value = ''
+// Código de un solo uso para la CLI `tecnm` (solo ADMIN): cuenta regresiva y copiar.
+const cliCode = ref('')
+const secondsLeft = ref(0)
+const cliError = ref('')
+const copied = ref(false)
+const generating = ref(false)
+let timer: ReturnType<typeof setInterval> | undefined
+
+onUnmounted(() => clearInterval(timer))
+
+async function generateCliCode() {
+  generating.value = true
+  cliError.value = ''
+  copied.value = false
   try {
-    const r = await profileApi.changePassword(f.current, f.next)
-    form.value = { current: '', next: '', confirm: '' }
-    passwordDone.value =
-      r.otherSessionsClosed > 0
-        ? `Contraseña cambiada. Cerramos tu sesión en ${r.otherSessionsClosed} ${r.otherSessionsClosed === 1 ? 'otro equipo' : 'otros equipos'}.`
-        : 'Contraseña cambiada.'
+    const r = await profileApi.createCliCode()
+    cliCode.value = r.code
+    const expires = new Date(r.expiresAt).getTime()
+    clearInterval(timer)
+    const tick = () => {
+      secondsLeft.value = Math.max(0, Math.round((expires - Date.now()) / 1000))
+      if (secondsLeft.value === 0) {
+        clearInterval(timer)
+        cliCode.value = ''
+      }
+    }
+    tick()
+    timer = setInterval(tick, 1000)
   } catch (err) {
-    passwordError.value = err instanceof ApiError ? err.message : 'No se pudo cambiar la contraseña.'
+    cliError.value = err instanceof ApiError ? err.message : 'No se pudo generar el código.'
   } finally {
-    saving.value = false
+    generating.value = false
   }
 }
 
-async function unlink(l: ExternalLoginItem) {
-  const name = PROVIDER_NAMES[l.provider] ?? l.provider
-  if (!await confirmDialog(`¿Desvincular ${name}? Ya no podrás entrar con ese botón; tu contraseña sigue funcionando.`)) return
-  linkError.value = ''
+async function copyCode() {
   try {
-    await profileApi.unlink(l.provider)
-    load()
-  } catch (err) {
-    linkError.value = err instanceof ApiError ? err.message : 'No se pudo desvincular la cuenta.'
+    await navigator.clipboard.writeText(cliCode.value)
+    copied.value = true
+  } catch {
+    cliError.value = 'No se pudo copiar; selecciónalo y cópialo a mano.'
   }
 }
-
-const field = 'min-h-[44px] w-full rounded-md border border-border bg-background px-3 text-foreground'
-const label = 'mb-1 block text-sm font-medium text-foreground'
 </script>
 
 <template>
   <div class="max-w-2xl space-y-4">
     <header>
       <h1 class="font-display text-2xl font-semibold text-foreground">Mi perfil</h1>
-      <p class="mt-1 text-sm text-muted-foreground">Tu cuenta, tu contraseña y las cuentas con las que puedes entrar.</p>
+      <p class="mt-1 text-sm text-muted-foreground">Tu cuenta institucional (LoginControl).</p>
     </header>
 
-    <p v-if="loadError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ loadError }}</p>
+    <p v-if="loadError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ loadError }}</p>
     <UiLoading v-else-if="!profile">Cargando perfil…</UiLoading>
 
     <template v-else>
@@ -85,50 +80,23 @@ const label = 'mb-1 block text-sm font-medium text-foreground'
           <dt class="text-muted-foreground">Correo</dt><dd class="break-all text-foreground">{{ profile.email }}</dd>
           <dt class="text-muted-foreground">Rol</dt><dd class="text-foreground">{{ profile.roleName }}</dd>
         </dl>
-        <p class="mt-3 text-xs text-muted-foreground">Para corregir tu nombre o correo, pídelo a un administrador.</p>
+        <p class="mt-3 text-xs text-muted-foreground">Tus datos y tu rol vienen de LoginControl y de la lista de administradores del servidor.</p>
       </section>
 
-      <section aria-labelledby="contrasena" class="rounded-lg border border-border bg-card p-5">
-        <h2 id="contrasena" class="mb-3 font-display text-base font-semibold text-foreground">Cambiar contraseña</h2>
-        <form novalidate class="space-y-3" @submit.prevent="changePassword">
-          <div>
-            <label :for="ids.current" :class="label">Contraseña actual</label>
-            <input :id="ids.current" v-model="form.current" type="password" autocomplete="current-password" :class="field" />
-          </div>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label :for="ids.next" :class="label">Contraseña nueva</label>
-              <input :id="ids.next" v-model="form.next" type="password" autocomplete="new-password" :aria-describedby="ids.rules" :class="field" />
-            </div>
-            <div>
-              <label :for="ids.confirm" :class="label">Repite la nueva</label>
-              <input :id="ids.confirm" v-model="form.confirm" type="password" autocomplete="new-password" :class="field" />
-            </div>
-          </div>
-          <p :id="ids.rules" class="text-xs text-muted-foreground">Mínimo 8 caracteres. Al cambiarla se cierran tus sesiones en otros equipos.</p>
-          <p v-if="passwordError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ passwordError }}</p>
-          <p v-if="passwordDone" role="status" class="rounded-md bg-success/10 px-3 py-2 text-sm text-success">{{ passwordDone }}</p>
-          <div class="flex justify-end">
-            <UiButton type="submit" variant="primary" :disabled="saving">{{ saving ? 'Guardando…' : 'Cambiar contraseña' }}</UiButton>
-          </div>
-        </form>
-      </section>
-
-      <section aria-labelledby="vinculos" class="rounded-lg border border-border bg-card p-5">
-        <h2 id="vinculos" class="mb-3 font-display text-base font-semibold text-foreground">Cuentas vinculadas</h2>
-        <p v-if="linkError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ linkError }}</p>
-        <p v-if="profile.externalLogins.length === 0" class="text-sm text-muted-foreground">
-          No tienes cuentas de Microsoft ni Google vinculadas. Se vinculan la primera vez que entras con ellas usando este mismo correo.
+      <section v-if="hasPermission('users.view')" aria-labelledby="cli" class="rounded-lg border border-border bg-card p-5">
+        <h2 id="cli" class="mb-1 font-display text-base font-semibold text-foreground">Código para la CLI</h2>
+        <p class="mb-3 text-sm text-muted-foreground">
+          La CLI <code>tecnm</code> pide este código para acciones de administrador (por ejemplo las API keys de la IA). Sirve una sola vez y vence en 5 minutos.
         </p>
-        <ul v-else class="space-y-2">
-          <li v-for="l in profile.externalLogins" :key="l.provider" class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2.5 text-sm">
-            <div>
-              <p class="font-medium text-foreground">{{ PROVIDER_NAMES[l.provider] ?? l.provider }}</p>
-              <p class="text-xs text-muted-foreground">{{ l.email }}. Vinculada el {{ formatDate(l.linkedAt) }}</p>
-            </div>
-            <UiButton @click="unlink(l)">Desvincular</UiButton>
-          </li>
-        </ul>
+        <p v-if="cliError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ cliError }}</p>
+        <div v-if="cliCode" class="mb-3 flex flex-wrap items-center gap-3">
+          <output class="rounded-md bg-muted px-4 py-2 font-mono text-xl tracking-widest text-foreground">{{ cliCode }}</output>
+          <UiButton @click="copyCode">{{ copied ? 'Copiado' : 'Copiar' }}</UiButton>
+          <span class="text-sm text-muted-foreground" role="timer">Vence en {{ secondsLeft }} s</span>
+        </div>
+        <UiButton variant="primary" :disabled="generating" @click="generateCliCode">
+          {{ generating ? 'Generando…' : cliCode ? 'Generar otro' : 'Generar código para la CLI' }}
+        </UiButton>
       </section>
     </template>
   </div>

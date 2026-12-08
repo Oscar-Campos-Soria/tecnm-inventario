@@ -6,11 +6,17 @@
     1. Revisa Docker y Docker Compose.
     2. Compila tecnm.exe dentro de un contenedor del SDK de .NET (el servidor solo necesita Docker y Git).
     3. Agrega el CLI al PATH del usuario y define TECNM_ROOT.
-    4. Ejecuta "tecnm install" (y, si hay una persona, ofrece crear el primer administrador).
+    4. Ejecuta "tecnm install" (pide los correos de los administradores y los dominios permitidos: todos entran por LoginControl).
     Se puede volver a ejecutar: recompila el CLI y la instalación se salta lo que ya existe.
 
 .PARAMETER HostName
     IP o nombre con el que entrarán los usuarios (sin https:// ni puerto). Por omisión, la IP detectada.
+
+.PARAMETER AdminEmails
+    Correos que entran como ADMIN, separados por comas (solo la primera instalación; se pregunta si falta).
+
+.PARAMETER Domains
+    Dominios de correo institucional permitidos, separados por comas (solo la primera instalación; se pregunta si falta).
 
 .PARAMETER SoloCli
     Solo compila y registra el comando tecnm (para actualizar el CLI sin tocar el sistema).
@@ -25,6 +31,8 @@
 [CmdletBinding()]
 param(
     [string]$HostName,
+    [string]$AdminEmails,
+    [string]$Domains,
     [switch]$SoloCli
 )
 
@@ -75,24 +83,15 @@ if ($SoloCli) { Ok 'Listo: solo se actualizó el CLI.'; exit 0 }
 Step 'Instalando el sistema'
 $installArgs = @('install')
 if ($HostName) { $installArgs += @('--host', $HostName) }
+$interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+if (-not (Test-Path (Join-Path $PSScriptRoot '.env.prod'))) {
+    if ($interactive -and -not $Domains) { $Domains = Read-Host 'Dominios de correo institucional permitidos (separados por comas, p. ej. monclova.tecnm.mx)' }
+    if ($interactive -and -not $AdminEmails) { $AdminEmails = Read-Host 'Correos de los administradores (separados por comas; entran por LoginControl)' }
+    if ($AdminEmails) { $installArgs += @('--admin-emails', $AdminEmails) }
+    if ($Domains) { $installArgs += @('--domains', $Domains) }
+}
 & $Exe @installArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-$interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
-if ($interactive) {
-    $answer = Read-Host '¿Crear ahora el primer administrador? (s/n) [s]'
-    if ($answer -eq '' -or $answer -match '^[sS]') {
-        $user = Read-Host 'Usuario [admin]'
-        if (-not $user) { $user = 'admin' }
-        $email = Read-Host 'Correo'
-        # La contraseña la pide tecnm sin mostrarla; nunca pasa como argumento.
-        & $Exe admin --user $user --email $email --password-stdin
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    }
-}
-else {
-    Write-Host 'Crea el administrador con: tecnm admin --user <usuario> --email <correo> --password-stdin'
-}
 
 if ($interactive -and (-not $HostName -or $HostName -in @('localhost', '127.0.0.1'))) {
     # Con CA propia el navegador avisa hasta que este equipo confíe en ella; en localhost se puede resolver aquí.

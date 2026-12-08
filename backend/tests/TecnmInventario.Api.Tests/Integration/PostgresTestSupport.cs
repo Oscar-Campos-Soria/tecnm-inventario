@@ -151,11 +151,19 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
         "add-incidents-permissions.sql",
         "seed-users-view-permission.sql",
         "add-auth-sessions.sql",
-        "add-users-manage-permission.sql",
         "add-app-users-lower-indexes.sql",
         "add-maintenance-workflow.sql",
         "add-maintenance-permissions.sql",
-        "add-sso-auth-source.sql"
+        "add-sso-auth-source.sql",
+        "add-tickets.sql",
+        "add-admin-permissions.sql",
+        "add-locations-view-permission.sql",
+        "add-assistant-permission.sql",
+        "add-assistant-ticket-permission.sql",
+        "add-inventory-counts.sql",
+        "add-central-session.sql",
+        "add-cli-auth-codes.sql",
+        "solo-logincontrol.sql"
     };
 
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -276,13 +284,14 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
                 }
 
                 var sql = await File.ReadAllTextAsync(path);
-                await using var transaction = await connection.BeginTransactionAsync();
+                // Un script con su propio BEGIN/COMMIT (solo-logincontrol.sql) corre sin la transacción del fixture.
+                await using var transaction = sql.Contains("BEGIN;") ? null : await connection.BeginTransactionAsync();
                 await using var command = new NpgsqlCommand(sql, connection, transaction)
                 {
                     CommandTimeout = 120
                 };
                 await command.ExecuteNonQueryAsync();
-                await transaction.CommitAsync();
+                if (transaction is not null) await transaction.CommitAsync();
             }
         }
 

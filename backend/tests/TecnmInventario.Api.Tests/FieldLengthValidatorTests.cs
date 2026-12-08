@@ -3,14 +3,12 @@ using Microsoft.AspNetCore.Http;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Features.Assets.CreateAsset;
-using TecnmInventario.Api.Features.Auth.Register;
 using TecnmInventario.Api.Features.Documents;
 using TecnmInventario.Api.Features.Documents.UploadDocument;
 using TecnmInventario.Api.Features.Procurement.Acquisitions.CreateAcquisition;
 using TecnmInventario.Api.Features.Procurement.Suppliers.CreateSupplier;
 using TecnmInventario.Api.Features.Procurement.Suppliers.UpdateSupplier;
 using TecnmInventario.Api.Features.Procurement.Warranties.CreateAssetWarranty;
-using TecnmInventario.Api.Features.Roles.CreateRole;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -93,57 +91,6 @@ public class FieldLengthValidatorTests
             AssetTypeId: 1, ManufacturerId: null, ModelId: null, CurrentLocationId: null,
             SerialNumber: null, Hostname: null, Notes: null));
         AssertHasError(overLimit, nameof(CreateAssetCommand.InventoryCode));
-    }
-
-    [Fact]
-    public async Task CreateRole_alinea_code_y_name_con_las_columnas()
-    {
-        using var context = CreateContext();
-        var validator = new CreateRoleValidator(context);
-
-        var atLimit = await validator.ValidateAsync(new CreateRoleCommand(
-            new string('A', DbFieldLengths.Roles.Code),
-            new string('N', DbFieldLengths.Roles.Name),
-            Description: null));
-        AssertNoError(atLimit, nameof(CreateRoleCommand.Code));
-        AssertNoError(atLimit, nameof(CreateRoleCommand.Name));
-
-        var overLimit = await validator.ValidateAsync(new CreateRoleCommand(
-            new string('A', DbFieldLengths.Roles.Code + 1),
-            new string('N', DbFieldLengths.Roles.Name + 1),
-            Description: null));
-        AssertHasError(overLimit, nameof(CreateRoleCommand.Code));
-        AssertHasError(overLimit, nameof(CreateRoleCommand.Name));
-    }
-
-    [Fact]
-    public async Task Register_alinea_username_email_y_nombres_con_las_columnas()
-    {
-        using var context = CreateContext();
-        var validator = new RegisterValidator(context);
-
-        var atLimit = await validator.ValidateAsync(new RegisterCommand(
-            Username: new string('u', DbFieldLengths.Users.Username),
-            Email: $"{new string('e', 60)}@test.local",
-            Password: "password123",
-            FirstName: new string('F', DbFieldLengths.Users.FirstName),
-            LastName: new string('L', DbFieldLengths.Users.LastName),
-            RoleCode: "ADMIN"));
-        AssertNoError(atLimit, nameof(RegisterCommand.Username));
-        AssertNoError(atLimit, nameof(RegisterCommand.FirstName));
-        AssertNoError(atLimit, nameof(RegisterCommand.LastName));
-
-        var overLimit = await validator.ValidateAsync(new RegisterCommand(
-            Username: new string('u', DbFieldLengths.Users.Username + 1),
-            Email: $"{new string('e', DbFieldLengths.Users.Email)}@test.local",
-            Password: "password123",
-            FirstName: new string('F', DbFieldLengths.Users.FirstName + 1),
-            LastName: new string('L', DbFieldLengths.Users.LastName + 1),
-            RoleCode: "ADMIN"));
-        AssertHasError(overLimit, nameof(RegisterCommand.Username));
-        AssertHasError(overLimit, nameof(RegisterCommand.Email));
-        AssertHasError(overLimit, nameof(RegisterCommand.FirstName));
-        AssertHasError(overLimit, nameof(RegisterCommand.LastName));
     }
 
     [Fact]

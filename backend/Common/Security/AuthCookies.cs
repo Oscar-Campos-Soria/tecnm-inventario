@@ -15,11 +15,4 @@ public static class AuthCookies
     public const string Csrf = "tecnm_csrf";
 
     public const string CsrfHeader = "X-CSRF-Token";
-
-    /// <summary>Esquema cookie temporal donde OIDC deja la identidad externa.</summary>
-    public const string ExternalScheme = "External";
-
-    public const string MicrosoftScheme = "microsoft";
-
-    public const string GoogleScheme = "google";
 }

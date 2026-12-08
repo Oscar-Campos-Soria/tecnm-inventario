@@ -37,39 +37,6 @@ public sealed class Fase53SesionTests : PostgresTestBase
 
     // ── S0: login ──────────────────────────────────────────────────────────
 
-    [DockerFact]
-    public async Task Login_PasswordDeMasDe72BytesDeUsuarioExistente_Autentica()
-    {
-        await using var db = await CreateDatabaseAsync();
-        var longPassword = "Sd53-" + new string('x', 75); // 80 bytes
-        await InsertUserAsync(db, "sd53_larga", password: longPassword);
-        await using var factory = new ApiFactory(db.ConnectionString);
-        using var client = Fase52PerimetroTests.NewClient(factory);
-
-        var response = await PostLoginAsync(client, "sd53_larga", longPassword);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [DockerFact]
-    public async Task Login_MismoIdentificadorConDistintasMayusculas_CompartenContador()
-    {
-        await using var db = await CreateDatabaseAsync();
-        await InsertUserAsync(db, "sd53_juan");
-        await using var factory = new ApiFactory(db.ConnectionString, new Dictionary<string, string?>
-        {
-            ["Security:RateLimiting:AccountMaxFailures"] = "5"
-        });
-        using var client = Fase52PerimetroTests.NewClient(factory);
-
-        foreach (var variant in new[] { "SD53_JUAN", "Sd53_Juan", "sd53_juan", " SD53_juan ", "sD53_JuAn" })
-            Assert.Equal(HttpStatusCode.Unauthorized, (await PostLoginAsync(client, variant, "incorrecta")).StatusCode);
-
-        var locked = await PostLoginAsync(client, "sd53_juan", Password);
-
-        Assert.Equal(HttpStatusCode.TooManyRequests, locked.StatusCode);
-    }
-
     // ── S1: cookies solo después de confirmar ──────────────────────────────
 
     [DockerFact]
@@ -117,8 +84,7 @@ public sealed class Fase53SesionTests : PostgresTestBase
         var cookies = new RecordingCookieWriter(rawToken);
         var issuer = new AuthSessionIssuer(
             context, new FakeTokenGenerator(), cookies, new NoCurrentUser(),
-            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, Options.Create(new AuthOptions()),
-            new RolePermissionService(context, new MemoryCache(new MemoryCacheOptions())));
+            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, Options.Create(new AuthOptions()));
         var handler = new RefreshSessionHandler(
             context, issuer, cookies, Options.Create(new AuthOptions()), NullLogger<RefreshSessionHandler>.Instance);
 
@@ -126,24 +92,6 @@ public sealed class Fase53SesionTests : PostgresTestBase
             () => handler.Handle(new RefreshSessionCommand(), CancellationToken.None).AsTask());
 
         Assert.Equal(0, cookies.Writes);
-    }
-
-    [DockerFact]
-    public async Task Login_FallaElCommit_NoEnviaSetCookie()
-    {
-        await using var db = await CreateDatabaseAsync();
-        await InsertUserAsync(db, "sd53_logincommit");
-        // El login no abre transacción: el fallo se provoca en su SaveChanges.
-        var failure = new FailingSaveChangesInterceptor { Armed = true };
-        await using var factory = new ApiFactory(db.ConnectionString, configureTestServices: services =>
-            services.ConfigureDbContext<TecnmInventarioDbContext>(o => o.AddInterceptors(failure)));
-        using var client = Fase52PerimetroTests.NewClient(factory);
-
-        var response = await PostLoginAsync(client, "sd53_logincommit", Password);
-
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.False(response.Headers.Contains("Set-Cookie"),
-            "Un 500 no debe dejar cookies: " + string.Join(" | ", SetCookies(response)));
     }
 
     // ── S2: CSRF ───────────────────────────────────────────────────────────
@@ -252,11 +200,10 @@ public sealed class Fase53SesionTests : PostgresTestBase
         using var client = Fase52PerimetroTests.NewClient(factory);
         var session = await LoginAsync(client, "sd53_rol");
 
-        // TECNICO también tiene assets.view: sin la comprobación, el claim
-        // ADMIN viejo seguiría abriendo la petición.
+        // Sin la comprobación, el claim ADMIN viejo seguiría abriendo la petición.
         await db.ExecuteAsync($"""
             UPDATE inventario.app_users
-            SET role_id = (SELECT role_id FROM inventario.roles WHERE code = 'TECNICO')
+            SET role_id = (SELECT role_id FROM inventario.roles WHERE code = 'USUARIO_GENERAL')
             WHERE user_id = {userId}
             """);
 
@@ -283,65 +230,6 @@ public sealed class Fase53SesionTests : PostgresTestBase
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(request)).StatusCode);
     }
 
-    // ── S5: Register exige users.manage, no el rol ADMIN ───────────────────
-
-    [DockerFact]
-    public async Task Register_UsuarioSinPermisoUsersManage_Devuelve403()
-    {
-        await using var db = await CreateDatabaseAsync();
-        var roleId = await InsertRoleAsync(db, "SD53_SINPERM");
-        await InsertUserAsync(db, "sd53_sinperm", roleId: roleId);
-        await using var factory = new ApiFactory(db.ConnectionString);
-        using var client = Fase52PerimetroTests.NewClient(factory);
-        var session = await LoginAsync(client, "sd53_sinperm");
-
-        var response = await PostRegisterAsync(client, session, "sd53_nuevo_a");
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-    }
-
-    // Register responde 200 (Ok), no 201: el nombre refleja el código real.
-    [DockerFact]
-    public async Task Register_RolNoAdminConPermisoUsersManage_Devuelve200()
-    {
-        await using var db = await CreateDatabaseAsync();
-        var roleId = await InsertRoleAsync(db, "SD53_GESTOR");
-        var granted = await db.ScalarAsync<long>($"""
-            WITH ins AS (
-                INSERT INTO inventario.role_permissions (role_id, permission_id)
-                SELECT {roleId}, permission_id FROM inventario.permissions WHERE code = 'users.manage'
-                RETURNING 1)
-            SELECT count(*) FROM ins
-            """);
-        Assert.True(granted == 1, "El permiso users.manage no existe en la plantilla de tests.");
-        await InsertUserAsync(db, "sd53_gestor", roleId: roleId);
-        await using var factory = new ApiFactory(db.ConnectionString);
-        using var client = Fase52PerimetroTests.NewClient(factory);
-        var session = await LoginAsync(client, "sd53_gestor");
-
-        var response = await PostRegisterAsync(client, session, "sd53_nuevo_b");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [DockerFact]
-    public async Task Register_AdminSinPermisoUsersManage_Devuelve403()
-    {
-        await using var db = await CreateDatabaseAsync();
-        await db.ExecuteAsync("""
-            DELETE FROM inventario.role_permissions
-            WHERE role_id = (SELECT role_id FROM inventario.roles WHERE code = 'ADMIN')
-              AND permission_id IN (SELECT permission_id FROM inventario.permissions WHERE code = 'users.manage')
-            """);
-        await InsertUserAsync(db, "sd53_admin");
-        await using var factory = new ApiFactory(db.ConnectionString);
-        using var client = Fase52PerimetroTests.NewClient(factory);
-        var session = await LoginAsync(client, "sd53_admin");
-
-        var response = await PostRegisterAsync(client, session, "sd53_nuevo_c");
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-    }
 
     // ── Helpers ────────────────────────────────────────────────────────────
 
@@ -393,24 +281,6 @@ public sealed class Fase53SesionTests : PostgresTestBase
     private static Task<HttpResponseMessage> GetAssetsWithBearerAsync(HttpClient client, Session session)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, "/api/assets");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
-        return client.SendAsync(request);
-    }
-
-    private static Task<HttpResponseMessage> PostRegisterAsync(HttpClient client, Session session, string username)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/register")
-        {
-            Content = JsonContent.Create(new
-            {
-                username,
-                email = $"{username}@test.local",
-                password = "ClaveSegura123!",
-                firstName = "Nombre",
-                lastName = "Apellido",
-                roleCode = "TECNICO"
-            })
-        };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
         return client.SendAsync(request);
     }

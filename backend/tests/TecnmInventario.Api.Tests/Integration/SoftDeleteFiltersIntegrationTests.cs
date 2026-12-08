@@ -59,7 +59,7 @@ public sealed class SoftDeleteFiltersIntegrationTests : PostgresTestBase
         OVERRIDING SYSTEM VALUE
         SELECT 2, 'tec_sd', 'tec-sd@test.local', 'NO_LOGIN',
                'Técnico', 'SD', r.role_id, 'activo'
-        FROM inventario.roles r WHERE r.code = 'TECNICO'
+        FROM inventario.roles r WHERE r.code = 'ADMIN'
         ON CONFLICT (user_id) DO NOTHING;
 
         SELECT setval(

@@ -179,8 +179,8 @@ public sealed class SoftDeleteGuardianTests
             "TicketComment.AuthorId -> AppUser",
             "SoftwareLicenseAssignment.LicenseId -> SoftwareLicense",
             // UserExternalLogin.UserId -> AppUser: navegada por
-            // ExternalLoginCallbackHandler.cs:76-82 (Include(l.User)), protegida
-            // con IgnoreQueryFilters(["SoftDelete"]) añadido en H5 (fase 4d.2).
+            // CentralLoginHandler (Include(l.User)), protegida
+            // con IgnoreQueryFilters(["SoftDelete"]).
             "UserExternalLogin.UserId -> AppUser",
             // UserPermissionGrant -> Permission / AppUser: el INNER JOIN que oculta la
             // delegación es lo buscado. Un permiso borrado no debe otorgar acceso

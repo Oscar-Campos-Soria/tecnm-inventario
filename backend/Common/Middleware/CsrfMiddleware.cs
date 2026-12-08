@@ -13,13 +13,10 @@ namespace TecnmInventario.Api.Common.Middleware;
 /// </summary>
 public class CsrfMiddleware
 {
-    // Login abre la sesión (aún no hay cookie CSRF); las rutas externas son
-    // navegaciones GET/redirecciones del proveedor.
+    // Solo el arnés de pruebas (ApiFactory) abre sesión con POST /api/auth/login; el login real es por LoginControl.
     private static readonly string[] ExemptPrefixes =
     [
-        "/api/auth/login",
-        "/api/auth/external",
-        "/api/auth/signin-"
+        "/api/auth/login"
     ];
 
     private readonly RequestDelegate _next;

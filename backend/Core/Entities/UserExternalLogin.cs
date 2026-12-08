@@ -1,7 +1,7 @@
 namespace TecnmInventario.Api.Core.Entities;
 
 /// <summary>
-/// Identidad de Microsoft Entra o Google vinculada a un app_user
+/// Identidad de LoginControl (provider "logincontrol"; las de Microsoft/Google son heredadas) vinculada a un app_user
 /// (tabla user_external_logins, scripts/add-auth-sessions.sql).
 /// Mapeo manual en TecnmInventarioDbContext.Custom.cs: no es parte del scaffold.
 /// </summary>

@@ -10,6 +10,8 @@ public partial class TecnmInventarioDbContext
     // con estas tablas, excluirlas (-t) o borrar este mapeo para no duplicarlo.
     public virtual DbSet<RefreshToken> RefreshTokens { get; set; }
 
+    public virtual DbSet<CliAuthCode> CliAuthCodes { get; set; }
+
     public virtual DbSet<UserExternalLogin> UserExternalLogins { get; set; }
 
     // Mesa de ayuda (scripts/add-tickets.sql). Mismo criterio que arriba:
@@ -224,6 +226,21 @@ public partial class TecnmInventarioDbContext
                 .OnDelete(DeleteBehavior.ClientSetNull);
         });
 
+        modelBuilder.Entity<CliAuthCode>(entity =>
+        {
+            entity.HasKey(e => e.CliAuthCodeId);
+            entity.ToTable("cli_auth_codes", "inventario");
+
+            entity.HasIndex(e => e.CodeHash).IsUnique();
+
+            entity.Property(e => e.CliAuthCodeId).UseIdentityAlwaysColumn().HasColumnName("cli_auth_code_id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.CodeHash).HasMaxLength(64).IsFixedLength().HasColumnName("code_hash");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.UsedAt).HasColumnName("used_at");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").HasColumnName("created_at");
+        });
+
         modelBuilder.Entity<RefreshToken>(entity =>
         {
             entity.HasKey(e => e.RefreshTokenId);
@@ -241,6 +258,9 @@ public partial class TecnmInventarioDbContext
             entity.Property(e => e.ReplacedById).HasColumnName("replaced_by_id");
             entity.Property(e => e.CreatedIp).HasColumnName("created_ip");
             entity.Property(e => e.UserAgent).HasMaxLength(512).HasColumnName("user_agent");
+            entity.Property(e => e.CentralUserId).HasColumnName("central_user_id");
+            entity.Property(e => e.CentralSessionId).HasColumnName("central_session_id");
+            entity.Property(e => e.CentralSessionExpiresAt).HasColumnName("central_session_expires_at");
 
             entity.HasOne(e => e.User).WithMany()
                 .HasForeignKey(e => e.UserId)

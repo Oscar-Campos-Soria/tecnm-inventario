@@ -1,3 +1,4 @@
+using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 
 namespace TecnmInventario.Api.Features.Auth.Shared;
@@ -14,6 +15,10 @@ public interface IAuthSessionIssuer
     /// <param name="user">Usuario con <c>Role</c> cargado.</param>
     /// <param name="familyId">Familia del refresh rotado; null = sesión nueva.</param>
     Task<IssuedSession> IssueAsync(AppUser user, Guid? familyId, CancellationToken cancellationToken);
+
+    /// <summary>Igual, ligando la sesión central de LoginControl (se hereda al rotar el refresh).</summary>
+    Task<IssuedSession> IssueAsync(AppUser user, Guid? familyId, CentralSession? central, CancellationToken cancellationToken)
+        => IssueAsync(user, familyId, cancellationToken);
 
     Task<AuthUserResponse> BuildProfileAsync(AppUser user, CancellationToken cancellationToken);
 

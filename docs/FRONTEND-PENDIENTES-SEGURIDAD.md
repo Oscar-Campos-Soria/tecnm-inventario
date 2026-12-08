@@ -7,6 +7,10 @@
 > La subida de documentos existe en `shared/components/DocumentList.vue` (por registro) y el alta de
 > usuarios en `modules/users`; la §8 quedó desactualizada. Los códigos y mensajes del
 > backend descritos aquí siguen vigentes.
+>
+> **Obsoleto (solo LoginControl):** ya no existen `POST /api/auth/login`, `POST /api/auth/register`,
+> el login federado (Microsoft/Google) ni los módulos `users` y `roles`; las filas y secciones que
+> los mencionan (§1, §2, §5, §8 y el login externo de §9) se conservan como historial.
 
 Tareas del frontend que se desprenden de los cambios del backend. Los códigos y
 mensajes son **exactos**. Las referencias son a `frontend/src/shared/api/http.ts`
@@ -32,7 +36,7 @@ El detalle de cada caso sigue abajo; las notas "**Resuelto**" indican el cambio.
 
 | Dónde | Respuesta |
 |---|---|
-| `POST /api/auth/login` | `429`, cabecera `Retry-After` (segundos) |
+| `POST /api/auth/login` (eliminado) | `429`, cabecera `Retry-After` (segundos) |
 | `POST /api/auth/refresh` | `429`, cabecera `Retry-After` (segundos) |
 
 Cuerpo (`application/problem+json`, igual en ambos y en los dos tipos de límite):
@@ -78,7 +82,7 @@ exista o no la cuenta); más de 30 refresh por minuto desde una IP.
 | `POST /api/auth/refresh` | "La cuenta no está activa." | Usuario desactivado o borrado (cookies borradas) | **Sesión terminada** |
 | `POST /api/auth/refresh` | "La sesión ya fue renovada o revocada." | Token ya rotado. Fuera de la gracia de 5 s: cookies borradas y familia revocada | **Sesión terminada**. Dentro de la gracia (otra pestaña acaba de rotar): **no** se borran cookies; repetir la petición original con las cookies nuevas (ya lo hace `http.ts:133-136`) |
 | `GET /api/auth/me` | "La cuenta no está activa." | Usuario ya no activo | **Sesión terminada** |
-| `POST /api/auth/login` | "Credenciales inválidas." | Mismo mensaje para usuario inexistente, inactivo, borrado, contraseña incorrecta o ambigüedad | Mostrarlo; **no** redirigir |
+| `POST /api/auth/login` (eliminado) | "Credenciales inválidas." | Mismo mensaje para usuario inexistente, inactivo, borrado, contraseña incorrecta o ambigüedad | Mostrarlo; **no** redirigir |
 
 **Resuelto** en `send()`: un 401 en una petición normal hace **un** refresh (compartido) y **un**
 reintento. Tras un refresh `200` **o** `401` se reintenta la petición (el 401 del refresh puede ser
@@ -134,7 +138,7 @@ Ocurre si la petición supera 5 MB + 64 KB. **Resuelto** en la capa compartida: 
 - `Content-Type` = tipo detectado; `Content-Disposition: attachment` con `filename*` UTF-8
   (`fileNameFrom` lo interpreta).
 
-## 5. Alta de usuarios (`POST /api/auth/register`)
+## 5. Alta de usuarios (`POST /api/auth/register`, eliminado)
 
 Todos los textos de la tabla llegan por `errors` (400) salvo el 409 y el 403. **Resuelto** en la
 capa compartida: se muestra el primer mensaje de campo (los errores de validación del backend
@@ -204,6 +208,6 @@ el tamaño del archivo en el cliente (sección 4).
 
 - **400** "La operación no cumple las reglas del sistema." (`title`: "Error de validación"): un
   trigger de la BD rechazó la operación y su texto técnico no se muestra. Mensaje genérico en la SPA.
-- Login externo: la SPA ya traduce `/login?error=` con `federado_fallido`, `sin_cuenta`,
+- Login externo (obsoleto; hoy solo LoginControl): la SPA traducía `/login?error=` con `federado_fallido`, `sin_cuenta`,
   `dominio_no_permitido` y `cuenta_inactiva`. `dominio_no_permitido` ahora también aparece
-  cuando un correo de Microsoft no está en la lista de dominios permitidos.
+  cuando un correo no está en la lista de dominios permitidos.

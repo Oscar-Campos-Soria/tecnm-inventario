@@ -4,7 +4,11 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using TecnmInventario.Api.Data;
+using TecnmInventario.Api.Features.Auth.Shared;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -98,7 +102,41 @@ public sealed class ApiFactory : WebApplicationFactory<TecnmInventario.Api.Data.
                 context.Connection.RemoteIpAddress = _ip;
                 return nextMiddleware(context);
             });
+            app.UseForwardedHeaders();
+            app.Use(TestLoginAsync);
             next(app);
         };
+
+        /// <summary>
+        /// El login por contraseña ya no existe (se entra solo por LoginControl). Para no depender del
+        /// LoginControl real, los tests abren sesión con POST /api/auth/login {usernameOrEmail}: emite la misma
+        /// sesión (cookies + refresh) que el receptor para un usuario activo; la contraseña no se mira.
+        /// Solo existe en este arnés: la API real responde 404.
+        /// </summary>
+        private static async Task TestLoginAsync(HttpContext context, RequestDelegate next)
+        {
+            if (!HttpMethods.IsPost(context.Request.Method) || !context.Request.Path.Equals("/api/auth/login"))
+            {
+                await next(context);
+                return;
+            }
+
+            using var body = await JsonDocument.ParseAsync(context.Request.Body);
+            var identifier = body.RootElement.GetProperty("usernameOrEmail").GetString()!.Trim().ToLowerInvariant();
+            var services = context.RequestServices;
+            var db = services.GetRequiredService<TecnmInventarioDbContext>();
+            var user = await db.AppUsers.Include(u => u.Role)
+                .FirstOrDefaultAsync(u => u.Status == "activo" && (u.Username == identifier || u.Email == identifier));
+            if (user is null)
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+
+            var issuer = services.GetRequiredService<IAuthSessionIssuer>();
+            var session = await issuer.IssueAsync(user, null, context.RequestAborted);
+            issuer.WriteCookies(session);
+            await context.Response.WriteAsJsonAsync(session.Profile);
+        }
     }
 }

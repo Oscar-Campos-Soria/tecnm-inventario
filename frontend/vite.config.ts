@@ -16,6 +16,11 @@ export default defineConfig({
         target: 'http://localhost:5112',
         changeOrigin: false,
       },
+      // Receptor de LoginControl: debe llegar al backend en el origen de la SPA (cookies y Referrer-Policy).
+      '/auth/remote-login': {
+        target: 'http://localhost:5112',
+        changeOrigin: false,
+      },
     },
   },
 })

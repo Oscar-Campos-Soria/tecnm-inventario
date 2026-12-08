@@ -42,10 +42,10 @@ public class TicketsTests
     private static readonly Dictionary<string, string[]> RolePermissions = new()
     {
         ["ADMIN"] = new[] { "assets.view", "tickets.create", "tickets.manage", "incidents.create", "incidents.resolve", "incidents.view" },
-        ["TECNICO"] = new[] { "assets.view", "tickets.create", "tickets.manage", "incidents.create", "incidents.resolve", "incidents.view" },
+        ["ADMIN_TEC"] = new[] { "assets.view", "tickets.create", "tickets.manage", "incidents.create", "incidents.resolve", "incidents.view" },
         // Rol hipotético que solo reporta incidentes (sin verlos ni resolverlos): prueba la regla del autorizador.
         ["SOLO_REPORTA"] = new[] { "tickets.create", "incidents.create" },
-        // Igual que scripts/restrict-general-user.sql: sin assets.view ni incidents.create.
+        // Igual que el USUARIO_GENERAL real: solo tickets.create (más permisos del asistente que aquí no importan).
         ["USUARIO_GENERAL"] = new[] { "tickets.create" },
     };
 
@@ -149,7 +149,7 @@ public class TicketsTests
 
         context.AddRange(
             new Role { RoleId = 1, Code = "ADMIN", Name = "Admin", CreatedAt = now, UpdatedAt = now, Version = 1 },
-            new Role { RoleId = 2, Code = "TECNICO", Name = "Técnico", CreatedAt = now, UpdatedAt = now, Version = 1 },
+            new Role { RoleId = 2, Code = "ADMIN_TEC", Name = "Técnico", CreatedAt = now, UpdatedAt = now, Version = 1 },
             new Role { RoleId = 4, Code = "USUARIO_GENERAL", Name = "Usuario", CreatedAt = now, UpdatedAt = now, Version = 1 },
             User(AdminId, "admin", 1), User(TechnicianId, "tec", 2),
             User(UserAId, "ana", 4), User(UserBId, "beto", 4), User(SystemId, TicketAutoCloser.SystemUsername, 1),
@@ -179,7 +179,7 @@ public class TicketsTests
     {
         var h = new Harness().As(UserAId, "USUARIO_GENERAL");
         var created = await h.Create();
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
         await h.Assign(created.TicketId, created.Version, TechnicianId);
 
         h.As(UserAId, "USUARIO_GENERAL");
@@ -214,7 +214,7 @@ public class TicketsTests
         Assert.Equal("Solo puedes reportar equipos que tienes asignados.", ex.Message);
         Assert.Empty(h.Context.Tickets);
 
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
         var created = await h.Create(assetId: 10);
         Assert.Equal(10, h.Context.Tickets.Single(t => t.TicketId == created.TicketId).AssetId);
     }
@@ -265,7 +265,7 @@ public class TicketsTests
         await Assert.ThrowsAsync<KeyNotFoundException>(() => h.Get(other.TicketId));
         await Assert.ThrowsAsync<KeyNotFoundException>(() => h.Comment(other.TicketId, "hola"));
 
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
         Assert.Equal(2, (await h.List()).TotalCount);
     }
 
@@ -285,7 +285,7 @@ public class TicketsTests
         h.Context.SaveChanges();
         h.Context.ChangeTracker.Clear();
 
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
         var list = await h.List();
         var item = Assert.Single(list.Items, i => i.TicketId == t.TicketId);
         Assert.Equal("ana", item.RequesterUsername);
@@ -303,7 +303,7 @@ public class TicketsTests
         var t = await h.Create();
         await Assert.ThrowsAsync<ForbiddenAccessException>(() => h.Comment(t.TicketId, "nota", isInternal: true));
 
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
         await h.Comment(t.TicketId, "Pedir pieza a compras", isInternal: true);
         await h.Comment(t.TicketId, "Voy en camino");
         Assert.Equal(2, (await h.Get(t.TicketId)).Comments.Count);
@@ -321,7 +321,7 @@ public class TicketsTests
         var h = new Harness().As(UserAId, "USUARIO_GENERAL");
         var t = await h.Create();
 
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
         var assigned = await h.Assign(t.TicketId, 1, TechnicianId);
         Assert.Equal(TicketStatusCodes.EnAtencion, assigned.Status);
         await h.SetStatus(t.TicketId, 1, TicketStatusCodes.EsperandoUsuario);
@@ -331,7 +331,7 @@ public class TicketsTests
         var reply = await h.Comment(t.TicketId, "Ya lo reinicié y sigue igual");
         Assert.Equal(TicketStatusCodes.EnAtencion, reply.TicketStatus);
 
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
         var resolved = await h.Resolve(t.TicketId, 1);
         Assert.Equal(resolved.ResolvedAt.AddDays(3), resolved.AutoCloseAt);
 
@@ -343,7 +343,7 @@ public class TicketsTests
         Assert.Null(reopened.AutoCloseAt);
         Assert.Contains(reopened.Comments, c => c.Body == "Volvió a fallar");
 
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
         await h.Resolve(t.TicketId, 1);
         h.As(UserAId, "USUARIO_GENERAL");
         await h.SetStatus(t.TicketId, 1, TicketStatusCodes.Cerrado);
@@ -369,7 +369,7 @@ public class TicketsTests
     {
         var h = new Harness().As(UserAId, "USUARIO_GENERAL");
         var t = await h.Create();
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => h.Assign(t.TicketId, 99, TechnicianId));
     }
@@ -379,7 +379,7 @@ public class TicketsTests
     {
         var h = new Harness().As(UserAId, "USUARIO_GENERAL");
         var t = await h.Create();
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
 
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() => h.Assign(t.TicketId, 1, UserBId));
     }
@@ -420,7 +420,7 @@ public class TicketsTests
         await Assert.ThrowsAsync<KeyNotFoundException>(
             () => h.Authorize(DocumentOwnerTypes.Ticket, t.TicketId, DocumentOperation.Read));
 
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
         await h.Authorize(DocumentOwnerTypes.Ticket, t.TicketId, DocumentOperation.Delete, createdBy: UserAId);
 
         h.ForceStatus(t.TicketId, TicketStatusCodes.Cerrado);
@@ -444,7 +444,7 @@ public class TicketsTests
         await Assert.ThrowsAsync<ForbiddenAccessException>(
             () => h.Authorize(DocumentOwnerTypes.Incident, 20, DocumentOperation.Read));
 
-        h.As(TechnicianId, "TECNICO");
+        h.As(TechnicianId, "ADMIN_TEC");
         await h.Authorize(DocumentOwnerTypes.Incident, 20, DocumentOperation.Read);
     }
 

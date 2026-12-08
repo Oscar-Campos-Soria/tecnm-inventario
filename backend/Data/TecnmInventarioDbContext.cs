@@ -241,9 +241,6 @@ public partial class TecnmInventarioDbContext : DbContext
                 .HasMaxLength(16)
                 .HasDefaultValueSql("'password'::character varying")
                 .HasColumnName("auth_source");
-            entity.Property(e => e.WelcomeSeen)
-                .HasDefaultValue(true)
-                .HasColumnName("welcome_seen");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");

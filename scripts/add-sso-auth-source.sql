@@ -1,7 +1,7 @@
 -- Alta automática por LoginControl (specs/alta-automatica-logincontrol.design.md).
 -- Un usuario creado por SSO no tiene contraseña: se distingue con auth_source
--- y se le permite password_hash NULL. welcome_seen controla la pantalla
--- informativa de primer ingreso (profesor/personal). Idempotente.
+-- y se le permite password_hash NULL. welcome_seen controlaba la pantalla de
+-- primer ingreso, ya eliminada (columna sin uso; ver solo-logincontrol.sql). Idempotente.
 
 SET search_path TO inventario;
 

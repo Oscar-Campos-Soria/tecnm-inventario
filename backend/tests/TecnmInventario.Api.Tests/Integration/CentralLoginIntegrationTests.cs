@@ -34,9 +34,13 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
         public Guid Id { get; set; } = Guid.NewGuid();
         public string? GoogleEmail { get; set; }
         public string? MicrosoftEmail { get; set; }
+        public HttpStatusCode ValidateSessionStatus { get; set; } = HttpStatusCode.NoContent;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/validate-session", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(ValidateSessionStatus));
+
             var body = System.Text.Json.JsonSerializer.Serialize(new
             {
                 user = new
@@ -47,7 +51,8 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
                     maternalLastName = (string?)null,
                     googleEmail = GoogleEmail,
                     microsoftEmail = MicrosoftEmail,
-                }
+                },
+                session = new { id = Guid.NewGuid(), expiresAt = DateTimeOffset.UtcNow.AddHours(1) },
             });
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -90,6 +95,23 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
         public required ApiFactory Factory { get; init; }
         public required HttpClient Client { get; init; }
         public required FakeExchange Central { get; init; }
+        public string? AccessCookie { get; private set; }
+        public string? RefreshCookie { get; private set; }
+
+        // Double-submit CSRF: basta con que cookie y cabecera coincidan.
+        public async Task<HttpResponseMessage> RefreshAsync()
+        {
+            var csrf = Guid.NewGuid().ToString("N");
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+            request.Headers.Add("Cookie", $"{RefreshCookie}; tecnm_csrf={csrf}");
+            request.Headers.Add("X-CSRF-Token", csrf);
+            var response = await Client.SendAsync(request);
+            // El refresh rota el token: la siguiente renovación usa el nuevo.
+            if (response.Headers.TryGetValues("Set-Cookie", out var values)
+                && values.FirstOrDefault(v => v.StartsWith("tecnm_rt=", StringComparison.Ordinal)) is { } rt)
+                RefreshCookie = rt.Split(';')[0];
+            return response;
+        }
 
         public async ValueTask DisposeAsync()
         {
@@ -106,6 +128,9 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
                 RETURNING user_id
                 """);
 
+        public Task<string> RoleOfAsync(long userId) => Db.ScalarAsync<string>(
+            $"SELECT r.code FROM inventario.app_users u JOIN inventario.roles r ON r.role_id = u.role_id WHERE u.user_id = {userId}");
+
         public Task<long> LinksAsync() => Db.ScalarAsync<long>(
             $"SELECT count(*) FROM inventario.user_external_logins WHERE provider = '{CentralLoginHandler.Provider}'");
 
@@ -115,23 +140,26 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
         /// <summary>Paso 1 (ticket) y paso 2 (code + state) como lo hace el navegador. Devuelve la redirección final.</summary>
         public async Task<(string Location, bool SessionCookie)> LoginAsync()
         {
-            var step1 = await Client.GetAsync($"/api/auth/central?ticket={Ticket}");
+            var step1 = await Client.GetAsync($"/auth/remote-login?ticket={Ticket}");
             Assert.Equal(HttpStatusCode.Redirect, step1.StatusCode);
             var authorize = step1.Headers.Location!.ToString();
             var state = QueryHelpers.ParseQuery(new Uri(authorize).Query)["state"].ToString();
             var cookie = step1.Headers.GetValues("Set-Cookie").First(c => c.StartsWith(CentralLoginHandler.StateCookie + "=", StringComparison.Ordinal));
             var stateCookie = cookie.Split(';')[0];
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/auth/central?code={Code}&state={Uri.EscapeDataString(state)}");
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/auth/remote-login?code={Code}&state={Uri.EscapeDataString(state)}");
             request.Headers.Add("Cookie", stateCookie);
             var step2 = await Client.SendAsync(request);
             Assert.Equal(HttpStatusCode.Redirect, step2.StatusCode);
-            var session = step2.Headers.TryGetValues("Set-Cookie", out var values) && values.Any(v => v.StartsWith("tecnm_at=", StringComparison.Ordinal));
+            AccessCookie = step2.Headers.TryGetValues("Set-Cookie", out var values)
+                ? values.FirstOrDefault(v => v.StartsWith("tecnm_at=", StringComparison.Ordinal))?.Split(';')[0] : null;
+            RefreshCookie = values?.FirstOrDefault(v => v.StartsWith("tecnm_rt=", StringComparison.Ordinal))?.Split(';')[0];
+            var session = AccessCookie is not null;
             return (step2.Headers.Location!.ToString(), session);
         }
     }
 
-    private async Task<Env> CreateEnvAsync(bool? autoProvision = null, string? raceEmail = null)
+    private async Task<Env> CreateEnvAsync(string? raceEmail = null, string? adminEmail = null)
     {
         var db = await CreateDatabaseAsync();
         var central = new FakeExchange();
@@ -143,11 +171,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
             ["Auth:LoginControl:ModuleId"] = Guid.NewGuid().ToString(),
             ["Auth:LoginControl:ApiKey"] = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
         };
-        // Sin valor = el de la configuración por omisión (debe ser false).
-        if (autoProvision is { } value)
-        {
-            settings["Auth:LoginControl:AutoProvision"] = value ? "true" : "false";
-        }
+        if (adminEmail is not null) settings["Auth:AdminEmails:0"] = adminEmail;
 
         var factory = new ApiFactory(db.ConnectionString, settings, configureTestServices: services =>
         {
@@ -183,18 +207,71 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
 
     // ── Vínculo por correo ─────────────────────────────────────────────────
 
-    [DockerTheory]
-    [InlineData("ADMIN")]
-    [InlineData("TECNICO")]
-    [InlineData("RESPONSABLE_AREA")]
-    public async Task VincularPorCorreo_CuentaConRolMayor_Rechazado_SinVinculo(string role)
+    // El rol lo decide Auth:AdminEmails en cada login: una cuenta con rol mayor se liga y baja a USUARIO_GENERAL.
+    [DockerFact]
+    public async Task VincularPorCorreo_AdminFueraDeAdminEmails_Entra_Y_BajaAUsuarioGeneral()
     {
+        const string role = "ADMIN";
         await using var env = await CreateEnvAsync();
-        await env.InsertUserAsync("cl_alto", $"alto@{Domain}", role);
+        var userId = await env.InsertUserAsync("cl_alto", $"alto@{Domain}", role);
         env.Central.GoogleEmail = $"Alto@{Domain}";
 
-        AssertRejected(await env.LoginAsync());
-        Assert.Equal(0, await env.LinksAsync());
+        var result = await env.LoginAsync();
+
+        Assert.Equal($"{Spa}/", result.Location);
+        Assert.Equal(1, await env.LinksAsync());
+        Assert.Equal("USUARIO_GENERAL", await env.RoleOfAsync(userId));
+        Assert.Equal(1, await env.Db.ScalarAsync<long>(
+            $"SELECT count(*) FROM inventario.audit_log WHERE table_name = 'app_users' AND action = 'UPDATE' AND record_id = {userId}"));
+    }
+
+    [DockerFact]
+    public async Task CorreoEnAdminEmails_SuCuentaEntraComoAdmin()
+    {
+        await using var env = await CreateEnvAsync(adminEmail: $"Jefe@{Domain}");
+        var userId = await env.InsertUserAsync("cl_jefe", $"jefe@{Domain}", "USUARIO_GENERAL");
+        env.Central.MicrosoftEmail = $"jefe@{Domain}";
+
+        Assert.Equal($"{Spa}/", (await env.LoginAsync()).Location);
+        Assert.Equal("ADMIN", await env.RoleOfAsync(userId));
+    }
+
+    // Salir de AdminEmails cierra la sesión al renovar; seguir dentro la renueva normal.
+    [DockerFact]
+    public async Task Refresh_AdminFueraDeAdminEmails_CierraLaSesion()
+    {
+        await using var env = await CreateEnvAsync(adminEmail: $"jefa@{Domain}");
+        var userId = await env.InsertUserAsync("cl_jefa", $"jefa@{Domain}", "USUARIO_GENERAL");
+        env.Central.MicrosoftEmail = $"jefa@{Domain}";
+        Assert.True((await env.LoginAsync()).SessionCookie);
+        Assert.Equal("ADMIN", await env.RoleOfAsync(userId));
+
+        Assert.Equal(HttpStatusCode.OK, (await env.RefreshAsync()).StatusCode);
+
+        // Equivale a quitarla de la lista: ni su cuenta ni su vínculo coinciden ya.
+        await env.Db.ScalarAsync<long>($"WITH u AS (UPDATE inventario.app_users SET email = 'otra@{Domain}' WHERE user_id = {userId} RETURNING 1), " +
+            $"l AS (UPDATE inventario.user_external_logins SET email = 'otra@{Domain}' WHERE user_id = {userId} RETURNING 1) SELECT count(*) FROM u");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await env.RefreshAsync()).StatusCode);
+        Assert.Equal(0, await env.Db.ScalarAsync<long>(
+            $"SELECT count(*) FROM inventario.refresh_tokens WHERE user_id = {userId} AND revoked_at IS NULL"));
+    }
+
+    // Contrato sección 6: validate-session en la petición protegida; 401 central = 401 local.
+    [DockerTheory]
+    [InlineData(HttpStatusCode.NoContent, HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized)]
+    public async Task PeticionProtegida_ValidaLaSesionCentral(HttpStatusCode central, HttpStatusCode expected)
+    {
+        await using var env = await CreateEnvAsync();
+        env.Central.MicrosoftEmail = $"sesion@{Domain}";
+        Assert.True((await env.LoginAsync()).SessionCookie);
+
+        env.Central.ValidateSessionStatus = central;
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/auth/me");
+        request.Headers.Add("Cookie", env.AccessCookie);
+        var me = await env.Client.SendAsync(request);
+
+        Assert.Equal(expected, me.StatusCode);
     }
 
     [DockerFact]
@@ -228,19 +305,9 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
     // ── Alta automática ────────────────────────────────────────────────────
 
     [DockerFact]
-    public async Task SinCuenta_AltaAutomaticaPorOmisionApagada_NoCrea()
+    public async Task SinCuenta_AltaAutomaticaSiempreActiva_CreaUsuarioGeneral()
     {
-        await using var env = await CreateEnvAsync(autoProvision: null);
-        env.Central.MicrosoftEmail = $"nuevo@{Domain}";
-
-        AssertRejected(await env.LoginAsync());
-        Assert.Equal(0, await env.UsersWithEmailAsync($"nuevo@{Domain}"));
-    }
-
-    [DockerFact]
-    public async Task SinCuenta_AltaAutomaticaEncendida_CreaUsuarioGeneral()
-    {
-        await using var env = await CreateEnvAsync(autoProvision: true);
+        await using var env = await CreateEnvAsync();
         env.Central.MicrosoftEmail = $"nuevo@{Domain}";
 
         var result = await env.LoginAsync();
@@ -257,7 +324,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
     [InlineData("activo", true)]
     public async Task CuentaInactivaOBorradaConEseCorreo_Rechazado_SinCrearOtra(string status, bool deleted)
     {
-        await using var env = await CreateEnvAsync(autoProvision: true);
+        await using var env = await CreateEnvAsync();
         await env.InsertUserAsync("cl_baja", $"baja@{Domain}", "USUARIO_GENERAL", status, deleted);
         env.Central.MicrosoftEmail = $"baja@{Domain}";
 
@@ -269,7 +336,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
     [DockerFact]
     public async Task UsernameDeUnaCuentaInactiva_Rechazado_SinCrear()
     {
-        await using var env = await CreateEnvAsync(autoProvision: true);
+        await using var env = await CreateEnvAsync();
         await env.InsertUserAsync("maria", "maria@otro.test", "USUARIO_GENERAL", "inactivo");
         env.Central.MicrosoftEmail = $"maria@{Domain}";
 
@@ -289,7 +356,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
     {
         Assert.True(localPart.Length <= 64);
         var email = $"{localPart}@{Domain}";
-        await using var env = await CreateEnvAsync(autoProvision: true);
+        await using var env = await CreateEnvAsync();
         env.Central.MicrosoftEmail = email;
 
         AssertRejected(await env.LoginAsync());
@@ -302,7 +369,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
     [DockerFact]
     public async Task AltaAutomatica_UsernameDeUnaCuentaBorrada_Rechazado_SinCrear()
     {
-        await using var env = await CreateEnvAsync(autoProvision: true);
+        await using var env = await CreateEnvAsync();
         // Cuenta activa pero borrada (is_deleted): su username sigue ocupando el índice único.
         await env.InsertUserAsync("lucia", "lucia@otro.test", "USUARIO_GENERAL", "activo", deleted: true);
         env.Central.MicrosoftEmail = $"lucia@{Domain}";
@@ -317,7 +384,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
     public async Task AltaAutomatica_UsernameValidoConPuntoGuionYGuionBajo_Crea()
     {
         var email = $"ana.maria_lopez-1@{Domain}";
-        await using var env = await CreateEnvAsync(autoProvision: true);
+        await using var env = await CreateEnvAsync();
         env.Central.MicrosoftEmail = email;
 
         var result = await env.LoginAsync();
@@ -331,7 +398,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
     public async Task CarreraEnElAlta_23505_RechazoLimpio_SinFilasAMedias()
     {
         var email = $"carrera@{Domain}";
-        await using var env = await CreateEnvAsync(autoProvision: true, raceEmail: email);
+        await using var env = await CreateEnvAsync(raceEmail: email);
         env.Central.MicrosoftEmail = email;
 
         AssertRejected(await env.LoginAsync());

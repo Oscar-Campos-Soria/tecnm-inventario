@@ -67,21 +67,7 @@ public static class SecurityStartupValidator
         }
     }
 
-    /// <summary>
-    /// Tenants de Entra que aceptan cuentas de cualquier organización (o
-    /// personales): con ellos la Authority no restringe quién inicia sesión.
-    /// </summary>
-    public static readonly IReadOnlyList<string> MultiTenantEntraIds = new[]
-    {
-        "common",
-        "organizations",
-        "consumers"
-    };
-
-    /// <summary>
-    /// Fuera de Development, un proveedor federado configurado (con ClientId)
-    /// debe estar restringido a la institución. Sin ClientId no se exige nada.
-    /// </summary>
+    /// <summary>Fuera de Development, LoginControl (si está configurado) debe usar https y credenciales completas.</summary>
     public static void ValidateExternalProviders(bool isDevelopment, AuthOptions authOptions)
     {
         if (isDevelopment)
@@ -89,41 +75,22 @@ public static class SecurityStartupValidator
             return;
         }
 
-        if (authOptions.Entra.IsConfigured)
-        {
-            var tenant = authOptions.Entra.TenantId.Trim();
-            if (MultiTenantEntraIds.Any(t => string.Equals(t, tenant, StringComparison.OrdinalIgnoreCase)))
-            {
-                throw new InvalidOperationException(
-                    $"Auth:Entra:TenantId no puede ser '{tenant}' fuera de Development: " +
-                    "aceptaría cuentas de otras organizaciones. Usa el Id del tenant institucional.");
-            }
-
-            if (!authOptions.AllowedEmailDomains.Any(d => !string.IsNullOrWhiteSpace(d)))
-            {
-                throw new InvalidOperationException(
-                    "Auth:AllowedEmailDomains está vacío y Microsoft/Entra está configurado: " +
-                    "define los dominios de correo institucionales (Auth__AllowedEmailDomains__0=...).");
-            }
-        }
-
-        if (authOptions.Google.IsConfigured && string.IsNullOrWhiteSpace(authOptions.Google.HostedDomain))
-        {
-            throw new InvalidOperationException(
-                "Auth:Google:HostedDomain está vacío y Google está configurado: " +
-                "aceptaría cualquier cuenta de Google. Define el dominio de Google Workspace.");
-        }
-
         ValidateLoginControl(authOptions);
     }
 
     /// <summary>
     /// LoginControl con BaseUrl definido cuenta como configurado: el canje viaja con la API key,
-    /// así que exige https, ModuleId y ApiKey; el alta automática exige dominios permitidos.
+    /// así que exige https, ModuleId y ApiKey, y dominios permitidos (el alta es siempre automática).
     /// </summary>
     private static void ValidateLoginControl(AuthOptions authOptions)
     {
         var central = authOptions.LoginControl;
+        if (central.DevStub)
+        {
+            throw new InvalidOperationException(
+                "Auth:LoginControl:DevStub solo puede estar activo en Development: es un LoginControl falso sin autenticación real.");
+        }
+
         if (string.IsNullOrWhiteSpace(central.BaseUrl))
         {
             return;
@@ -149,18 +116,19 @@ public static class SecurityStartupValidator
                 "defínela por variable de entorno o user-secrets.");
         }
 
-        if (central.AutoProvision && !authOptions.AllowedEmailDomains.Any(d => !string.IsNullOrWhiteSpace(d)))
+        // El alta es automática y siempre activa: sin dominios nadie podría entrar por primera vez.
+        if (!authOptions.AllowedEmailDomains.Any(d => !string.IsNullOrWhiteSpace(d)))
         {
             throw new InvalidOperationException(
-                "Auth:AllowedEmailDomains está vacío y Auth:LoginControl:AutoProvision está activo: " +
-                "define los dominios institucionales o apaga el alta automática.");
+                "Auth:AllowedEmailDomains está vacío y Auth:LoginControl:BaseUrl está definido: " +
+                "define los dominios institucionales (Auth__AllowedEmailDomains__0=...).");
         }
     }
 
     /// <summary>
     /// Fuera de Development, AllowedHosts debe listar los nombres reales del
     /// servidor: con "*" (o vacío) se acepta cualquier cabecera Host, y el
-    /// login federado arma la redirect_uri con ella.
+    /// inicio de sesión arma la redirect_uri con ella.
     /// </summary>
     public static void ValidateAllowedHosts(bool isDevelopment, string? allowedHosts)
     {

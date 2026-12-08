@@ -1,15 +1,13 @@
 namespace TecnmInventario.Api.Common.Security;
 
 /// <summary>
-/// Sesión por cookies y proveedores federados (sección "Auth").
-/// Los ClientSecret van en user-secrets, nunca en appsettings.
-/// Un proveedor sin ClientId no se registra ni aparece en el login.
+/// Sesión por cookies y LoginControl (sección "Auth"). La ApiKey va en user-secrets o variables de entorno.
 /// </summary>
 public class AuthOptions
 {
     public const string SectionName = "Auth";
 
-    /// <summary>Origen de la SPA, destino de la redirección tras el login federado.</summary>
+    /// <summary>Origen de la SPA, destino de la redirección tras el inicio de sesión.</summary>
     public string SpaBaseUrl { get; set; } = string.Empty;
 
     public int RefreshTokenDays { get; set; } = 7;
@@ -25,37 +23,35 @@ public class AuthOptions
 
     /// <summary>
     /// Dominios de correo (exactos, sin "@") con los que una identidad de
-    /// Microsoft/Entra puede iniciar sesión o vincularse. Vacío = ninguno.
+    /// LoginControl puede entrar. Vacío = ninguno.
     /// Los valores reales van en user-secrets o variables de entorno.
     /// </summary>
-    public string[] AllowedEmailDomains { get; set; } = [];
+    public string[] AllowedEmailDomains
+    {
+        get => _allowedEmailDomains;
+        set => _allowedEmailDomains = SplitList(value);
+    }
 
-    public EntraOptions Entra { get; set; } = new();
+    private string[] _allowedEmailDomains = [];
 
-    public GoogleOptions Google { get; set; } = new();
+    /// <summary>
+    /// Correos (exactos, en minúsculas) que reciben el rol ADMIN en cada login por LoginControl; cualquier otro
+    /// correo recibe USUARIO_GENERAL. Los valores reales van en variables de entorno, no en appsettings.
+    /// </summary>
+    public string[] AdminEmails
+    {
+        get => _adminEmails;
+        // Acepta también una lista separada por comas (variable ADMIN_EMAILS → Auth__AdminEmails): trim y minúsculas.
+        set => _adminEmails = SplitList(value);
+    }
+
+    private string[] _adminEmails = [];
+
+    private static string[] SplitList(string[] values) => values
+        .SelectMany(v => (v ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        .Select(v => v.ToLowerInvariant()).Distinct().ToArray();
 
     public LoginControlOptions LoginControl { get; set; } = new();
-
-    public sealed class EntraOptions
-    {
-        public string TenantId { get; set; } = string.Empty;
-        public string ClientId { get; set; } = string.Empty;
-        public string ClientSecret { get; set; } = string.Empty;
-
-        public bool IsConfigured =>
-            !string.IsNullOrWhiteSpace(TenantId) && !string.IsNullOrWhiteSpace(ClientId);
-    }
-
-    public sealed class GoogleOptions
-    {
-        public string ClientId { get; set; } = string.Empty;
-        public string ClientSecret { get; set; } = string.Empty;
-
-        /// <summary>Dominio de Google Workspace permitido (claim "hd"); vacío = cualquiera.</summary>
-        public string HostedDomain { get; set; } = string.Empty;
-
-        public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId);
-    }
 
     /// <summary>
     /// Inicio de sesión central del TecNM (LoginControl): el inventario es un módulo receptor.
@@ -68,11 +64,17 @@ public class AuthOptions
         public string ModuleId { get; set; } = string.Empty;
         public string ApiKey { get; set; } = string.Empty;
 
-        /// <summary>Alta automática del primer login como USUARIO_GENERAL. Apagada por omisión; encenderla exige Auth:AllowedEmailDomains.</summary>
-        public bool AutoProvision { get; set; }
+        /// <summary>
+        /// SOLO Development: el propio backend finge ser LoginControl (/api/modules/*) para entrar sin el real.
+        /// SecurityStartupValidator impide arrancar con esto fuera de Development.
+        /// </summary>
+        public bool DevStub { get; set; }
 
-        /// <summary>Regex del correo de alumno (p. ej. ^i\d{8}@monclova\.tecnm\.mx$). Decide SOLO si se muestra la pantalla informativa, nunca el rol. Vacío = todos la ven.</summary>
-        public string StudentEmailPattern { get; set; } = string.Empty;
+        /// <summary>Solo con DevStub: correo que la pantalla de login ofrece para entrar de prueba como ADMIN (debe estar en AdminEmails).</summary>
+        public string DevAdminEmail { get; set; } = string.Empty;
+
+        /// <summary>Solo con DevStub: correo de un dominio permitido que NO está en AdminEmails (entra como USUARIO_GENERAL).</summary>
+        public string DevUserEmail { get; set; } = string.Empty;
 
         public bool IsConfigured =>
             Uri.TryCreate(BaseUrl, UriKind.Absolute, out _) && Guid.TryParse(ModuleId, out _) && !string.IsNullOrWhiteSpace(ApiKey);

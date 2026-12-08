@@ -44,15 +44,15 @@ services:
       Auth__CookieSecure: "true"
       # La API se niega a arrancar con AllowedHosts '*' o vacío: solo acepta el nombre con el que entra la gente.
       AllowedHosts: "${PUBLIC_HOST};localhost"
-      # Login central TecNM (LoginControl). Vacíos = deshabilitado; la URL a registrar es https://<host>:<API_PORT>/api/auth/central.
+      # Login central TecNM (LoginControl), único acceso. Vacíos = nadie entra. La URL del sitio a registrar es
+      # https://<host>:<WEB_PORT>; LoginControl añade /auth/remote-login (nginx la manda a la API).
       Auth__LoginControl__BaseUrl: ${LOGINCONTROL_BASE_URL:-}
       Auth__LoginControl__ModuleId: ${LOGINCONTROL_MODULE_ID:-}
       Auth__LoginControl__ApiKey: ${LOGINCONTROL_API_KEY:-}
-      # Alta automática del primer login como USUARIO_GENERAL (apagada por omisión; solo crea si el dominio
-      # está en AllowedEmailDomains). El patrón decide solo la pantalla informativa (alumno la salta), nunca el rol.
-      Auth__LoginControl__AutoProvision: ${LOGINCONTROL_AUTO_PROVISION:-false}
-      Auth__LoginControl__StudentEmailPattern: ${LOGINCONTROL_STUDENT_EMAIL_PATTERN:-}
-      Auth__AllowedEmailDomains__0: ${ALLOWED_EMAIL_DOMAIN:-}
+      # Correos con rol ADMIN en cada login (los demás entran como USUARIO_GENERAL) y dominios permitidos: listas separadas
+      # por comas en un solo valor (AuthOptions las parte, recorta y pasa a minúsculas).
+      Auth__AdminEmails__0: ${ADMIN_EMAILS:-}
+      Auth__AllowedEmailDomains__0: ${ALLOWED_EMAIL_DOMAINS:-}
       Cors__AllowedOrigins__0: https://${PUBLIC_HOST}:${WEB_PORT:-6010}
       # Solo se cree el X-Forwarded-For que llega desde nginx (red "front").
       ForwardedHeaders__KnownNetworks__0: 172.30.10.0/24

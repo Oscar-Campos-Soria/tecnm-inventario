@@ -16,7 +16,9 @@ public class JwtTokenGenerator : IJwtTokenGenerator
         _options = options.Value;
     }
 
-    public (string Token, DateTime ExpiresAt) GenerateToken(AppUser user)
+    public (string Token, DateTime ExpiresAt) GenerateToken(AppUser user) => GenerateToken(user, null);
+
+    public (string Token, DateTime ExpiresAt) GenerateToken(AppUser user, CentralSession? central)
     {
         var expiresAt = DateTime.UtcNow.AddMinutes(_options.ExpirationMinutes);
 
@@ -28,6 +30,13 @@ public class JwtTokenGenerator : IJwtTokenGenerator
             new(ClaimTypes.Role, user.Role.Code),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
+
+        if (central is not null)
+        {
+            claims.Add(new(CentralSession.UserClaim, central.UserId.ToString()));
+            claims.Add(new(CentralSession.SessionClaim, central.SessionId.ToString()));
+            claims.Add(new(CentralSession.ExpiresClaim, central.ExpiresAt.ToString("O")));
+        }
 
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.Secret));
         var credentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);

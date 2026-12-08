@@ -84,7 +84,7 @@ public sealed class AssetDocumentsIntegrationTests : PostgresTestBase
         Assert.Equal("Compra OC OC-77", all.Single(d => d.FileName == "factura.pdf").OwnerLabel);
         Assert.StartsWith($"Incidente #{incidentId}:", all.Single(d => d.FileName == "foto.pdf").OwnerLabel);
 
-        // Sin acceso a compras (p. ej. TECNICO sin procurement.manage): la factura no sale.
+        // Sin acceso a compras (p. ej. USUARIO_GENERAL sin procurement.manage): la factura no sale.
         var limited = await new GetAssetDocumentsHandler(h.Context, new DenyingAuthorizer(DocumentOwnerTypes.Acquisition))
             .Handle(new GetAssetDocumentsQuery(asset.AssetId), default);
         Assert.DoesNotContain(limited, d => d.OwnerType == DocumentOwnerTypes.Acquisition);

@@ -59,9 +59,10 @@ public class SecurityStartupLoginControlTests
     }
 
     [Fact]
-    public void Arranque_AltaAutomaticaSinDominios_Falla()
+    public void Arranque_SinDominios_Falla()
     {
-        var options = Configured(o => o.AutoProvision = true);
+        // El alta es siempre automática: sin dominios institucionales nadie podría entrar.
+        var options = Configured();
         options.AllowedEmailDomains = [];
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
@@ -71,20 +72,29 @@ public class SecurityStartupLoginControlTests
     }
 
     [Fact]
-    public void Arranque_SinAltaAutomaticaNiDominios_NoFalla()
+    public void Arranque_DevStubFueraDeDevelopment_Falla()
     {
-        // Sin dominios nadie se liga por correo (falla cerrado), pero el vínculo por UUID sigue sirviendo.
-        var options = Configured(o => o.AutoProvision = false);
-        options.AllowedEmailDomains = [];
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            SecurityStartupValidator.ValidateExternalProviders(isDevelopment: false, Configured(o => o.DevStub = true)));
 
-        SecurityStartupValidator.ValidateExternalProviders(isDevelopment: false, options);
+        Assert.Contains("DevStub", exception.Message);
     }
+
+    [Fact]
+    public void Arranque_DevStubFueraDeDevelopment_FallaAunSinBaseUrl()
+        => Assert.Throws<InvalidOperationException>(() =>
+            SecurityStartupValidator.ValidateExternalProviders(isDevelopment: false,
+                new AuthOptions { LoginControl = { DevStub = true } }));
+
+    [Fact]
+    public void Arranque_DevStubEnDevelopment_NoFalla()
+        => SecurityStartupValidator.ValidateExternalProviders(isDevelopment: true, Configured(o => o.DevStub = true));
 
     [Fact]
     public void Arranque_LoginControlHttpEnDevelopment_NoFalla()
         => SecurityStartupValidator.ValidateExternalProviders(isDevelopment: true, Configured(o => o.BaseUrl = "http://localhost:5000"));
 
     [Fact]
-    public void AltaAutomatica_PorOmision_Apagada()
-        => Assert.False(new AuthOptions().LoginControl.AutoProvision);
+    public void DevStub_PorOmision_Apagado()
+        => Assert.False(new AuthOptions().LoginControl.DevStub);
 }

@@ -61,25 +61,14 @@ public sealed class Fase56SeguridadTests : PostgresTestBase
         await using var env = await Env.CreateAsync(this);
         var token = await env.CreateRestrictedUserTokenAsync("SD56_SINPERM", "sd56_sinperm");
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/register")
-        {
-            Content = JsonContent.Create(new
-            {
-                username = "sd56_nuevo",
-                email = "sd56_nuevo@test.local",
-                password = "ClaveSegura123!",
-                firstName = "Nombre",
-                lastName = "Apellido",
-                roleCode = "TECNICO"
-            })
-        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/cli/codes");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var response = await env.Client.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.DoesNotContain("SD56_SINPERM", body);
-        Assert.DoesNotContain("users.manage", body);
+        Assert.DoesNotContain("users.view", body);
         Assert.Equal(GenericForbidden, JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString());
     }
 

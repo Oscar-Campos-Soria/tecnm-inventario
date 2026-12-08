@@ -3,11 +3,13 @@
 #   1. Revisa Docker y Docker Compose.
 #   2. Compila tecnm dentro de un contenedor del SDK de .NET (el servidor solo necesita Docker y Git).
 #   3. Crea el lanzador /usr/local/bin/tecnm (o ~/.local/bin/tecnm sin sudo) con TECNM_ROOT.
-#   4. Ejecuta "tecnm install" (y, si hay una persona, ofrece crear el primer administrador).
+#   4. Ejecuta "tecnm install" (pide los correos de los administradores y los dominios permitidos: todos entran por LoginControl).
 # Se puede volver a ejecutar: recompila el CLI y la instalación se salta lo que ya existe.
 #
-# Uso: database/instalar.sh [--host IP] [--solo-cli]
+# Uso: database/instalar.sh [--host IP] [--admin-emails A,B] [--domains D] [--solo-cli]
 #   --host IP     IP o nombre con el que entrarán los usuarios (por omisión, la IP detectada)
+#   --admin-emails  correos que entran como ADMIN, separados por comas (primera instalación; se pregunta si falta)
+#   --domains       dominios de correo permitidos, separados por comas (primera instalación; se pregunta si falta)
 #   --solo-cli    solo compila y registra el comando tecnm (actualizar el CLI sin tocar el sistema)
 set -euo pipefail
 
@@ -20,13 +22,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="$ROOT/backend/tools/TecnmCli/dist"
 EXE="$DIST/tecnm"
 HOST_NAME=""
+ADMIN_EMAILS=""
+DOMAINS=""
 SOLO_CLI=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --host) [ $# -ge 2 ] || fail "--host necesita un valor." 2; HOST_NAME="$2"; shift 2 ;;
+    --admin-emails) [ $# -ge 2 ] || fail "--admin-emails necesita un valor." 2; ADMIN_EMAILS="$2"; shift 2 ;;
+    --domains) [ $# -ge 2 ] || fail "--domains necesita un valor." 2; DOMAINS="$2"; shift 2 ;;
     --solo-cli) SOLO_CLI=1; shift ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) fail "Opción desconocida: $1 (usa --help)." 2 ;;
   esac
 done
@@ -73,19 +79,17 @@ ok "Lanzador en $TARGET"
 if [ "$SOLO_CLI" -eq 1 ]; then ok "Listo: solo se actualizó el CLI."; exit 0; fi
 
 step "Instalando el sistema"
-if [ -n "$HOST_NAME" ]; then "$TARGET" install --host "$HOST_NAME"; else "$TARGET" install; fi
-
-if [ -t 0 ] && [ -t 1 ]; then
-  read -r -p "¿Crear ahora el primer administrador? (s/n) [s]: " answer
-  if [ -z "$answer" ] || [ "${answer#[sS]}" != "$answer" ]; then
-    read -r -p "Usuario [admin]: " user; user="${user:-admin}"
-    read -r -p "Correo: " email
-    # La contraseña la pide tecnm sin mostrarla; nunca pasa como argumento.
-    "$TARGET" admin --user "$user" --email "$email" --password-stdin
+ARGS=(install)
+[ -n "$HOST_NAME" ] && ARGS+=(--host "$HOST_NAME")
+if [ ! -f "$ROOT/database/.env.prod" ]; then
+  if [ -t 0 ] && [ -t 1 ]; then
+    [ -n "$DOMAINS" ] || read -r -p "Dominios de correo institucional permitidos (separados por comas, p. ej. monclova.tecnm.mx): " DOMAINS
+    [ -n "$ADMIN_EMAILS" ] || read -r -p "Correos de los administradores (separados por comas; entran por LoginControl): " ADMIN_EMAILS
   fi
-else
-  echo "Crea el administrador con: echo '<contraseña>' | tecnm admin --user <usuario> --email <correo> --password-stdin"
+  [ -n "$ADMIN_EMAILS" ] && ARGS+=(--admin-emails "$ADMIN_EMAILS")
+  [ -n "$DOMAINS" ] && ARGS+=(--domains "$DOMAINS")
 fi
+"$TARGET" "${ARGS[@]}"
 
 step "Listo"
 echo 'Escribe "tecnm" para abrir el menú, o "tecnm status" para ver el estado.'

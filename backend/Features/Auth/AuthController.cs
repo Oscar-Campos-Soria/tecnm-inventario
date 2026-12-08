@@ -1,19 +1,14 @@
 using Mediator;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Features.Auth.CentralLogin;
-using TecnmInventario.Api.Features.Auth.ExternalLogin;
 using TecnmInventario.Api.Features.Auth.GetMe;
 using TecnmInventario.Api.Features.Auth.GetProviders;
-using TecnmInventario.Api.Features.Auth.Login;
 using TecnmInventario.Api.Features.Auth.Logout;
 using TecnmInventario.Api.Features.Auth.Refresh;
-using TecnmInventario.Api.Features.Auth.Register;
 using TecnmInventario.Api.Features.Auth.Shared;
-using TecnmInventario.Api.Features.Auth.WelcomeSeen;
 
 namespace TecnmInventario.Api.Features.Auth;
 
@@ -30,17 +25,6 @@ public class AuthController : ControllerBase
     public AuthController(IMediator mediator)
     {
         _mediator = mediator;
-    }
-
-    [HttpPost("login")]
-    [AllowAnonymous]
-    [EnableRateLimiting(RateLimitPolicies.Login)]
-    public async Task<ActionResult<AuthUserResponse>> Login(
-        LoginCommand command,
-        CancellationToken cancellationToken)
-    {
-        var result = await _mediator.Send(command, cancellationToken);
-        return Ok(result);
     }
 
     [HttpPost("refresh")]
@@ -69,14 +53,6 @@ public class AuthController : ControllerBase
         return Ok(result);
     }
 
-    // El usuario ya vio la pantalla informativa de primer ingreso; no volver a mostrarla.
-    [HttpPost("welcome-seen")]
-    public async Task<IActionResult> WelcomeSeen(CancellationToken cancellationToken)
-    {
-        await _mediator.Send(new MarkWelcomeSeenCommand(), cancellationToken);
-        return NoContent();
-    }
-
     [HttpGet("providers")]
     [AllowAnonymous]
     public async Task<ActionResult<GetProvidersResponse>> Providers(CancellationToken cancellationToken)
@@ -85,29 +61,9 @@ public class AuthController : ControllerBase
         return Ok(result);
     }
 
-    [HttpGet("external/{provider}")]
-    [AllowAnonymous]
-    public async Task<IActionResult> ExternalLogin(
-        string provider,
-        [FromQuery] string? returnUrl,
-        CancellationToken cancellationToken)
-    {
-        var result = await _mediator.Send(new StartExternalLoginQuery(provider, returnUrl), cancellationToken);
-        return Challenge(new AuthenticationProperties { RedirectUri = result.CallbackUri }, result.Scheme);
-    }
-
-    [HttpGet("external/callback")]
-    [AllowAnonymous]
-    public async Task<IActionResult> ExternalCallback(
-        [FromQuery] string? returnUrl,
-        CancellationToken cancellationToken)
-    {
-        var result = await _mediator.Send(new ExternalLoginCallbackCommand(returnUrl), cancellationToken);
-        return Redirect(result.RedirectUrl);
-    }
-
-    // URL de recepción registrada en LoginControl: ?ticket= (paso 1) o ?code=&state= (paso 2).
-    [HttpGet("central")]
+    // Ruta fija que LoginControl resuelve sobre la URL del sitio: ?ticket= (paso 1) o ?code=&state= (paso 2).
+    // El "/" inicial la saca del prefijo api/auth: nginx y el proxy de Vite la mandan a la API en el origen de la SPA.
+    [HttpGet("/auth/remote-login")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.Login)]
     public async Task<IActionResult> CentralLogin(
@@ -118,15 +74,5 @@ public class AuthController : ControllerBase
     {
         var result = await _mediator.Send(new CentralLoginCommand(ticket, code, state), cancellationToken);
         return Redirect(result.RedirectUrl);
-    }
-
-    [HttpPost("register")]
-    [Authorize(Policy = "users.manage")]
-    public async Task<ActionResult<RegisterResponse>> Register(
-        RegisterCommand command,
-        CancellationToken cancellationToken)
-    {
-        var result = await _mediator.Send(command, cancellationToken);
-        return Ok(result);
     }
 }

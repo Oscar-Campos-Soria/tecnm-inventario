@@ -53,65 +53,6 @@ public sealed class Fase54IndicesUnicidadTests : PostgresTestBase
         Assert.Equal(EmailIndex, ex.ConstraintName);
     }
 
-    // Por HTTP y con la carrera real: el validador comprueba la unicidad ANTES
-    // de insertar, así que una carrera entre dos altas solo la frena el índice.
-    // El interceptor (solo de test) inserta la fila rival justo antes del INSERT
-    // de Register para llegar a la restricción de la BD.
-    [DockerTheory]
-    [InlineData("username", "Ya existe un usuario con ese nombre.")]
-    [InlineData("email", "Ya existe un usuario con ese correo.")]
-    public async Task Violacion23505DeIndiceLower_SeTraduceA409(string column, string expectedDetail)
-    {
-        await using var db = await CreateDatabaseAsync();
-        await InsertRawUserAsync(db, "sd54_admin", "sd54-admin@test.local", Hash(Password));
-
-        var race = new RivalInsertInterceptor(db.ConnectionString);
-        await using var factory = new ApiFactory(db.ConnectionString, configureTestServices: services =>
-            services.ConfigureDbContext<TecnmInventarioDbContext>(o => o.AddInterceptors(race)));
-        using var client = Fase52PerimetroTests.NewClient(factory);
-        var token = await LoginAsync(client, "sd54_admin");
-
-        // Rival con la misma identidad en OTRAS mayúsculas (los UNIQUE antiguos no lo ven).
-        race.Arm(column == "username"
-            ? ("SD54_CARRERA", "sd54-rival1@test.local")
-            : ("sd54_rival2", "SD54-Carrera@Test.Local"));
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/register")
-        {
-            Content = JsonContent.Create(new
-            {
-                username = "sd54_carrera",
-                email = "sd54-carrera@test.local",
-                password = "ClaveSegura123!",
-                firstName = "Nombre",
-                lastName = "Apellido",
-                roleCode = "TECNICO"
-            })
-        };
-        if (column == "email")
-        {
-            request.Content = JsonContent.Create(new
-            {
-                username = "sd54_carrera2",
-                email = "sd54-carrera@test.local",
-                password = "ClaveSegura123!",
-                firstName = "Nombre",
-                lastName = "Apellido",
-                roleCode = "TECNICO"
-            });
-        }
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-        var response = await client.SendAsync(request);
-        var body = await response.Content.ReadAsStringAsync();
-
-        Assert.True(race.Fired, "El interceptor no llegó a insertar la fila rival.");
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal(expectedDetail, JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString());
-        foreach (var leak in new[] { "ux_app_users", "duplicate key", "23505", "violates", "Npgsql", "inventario." })
-            Assert.DoesNotContain(leak, body, StringComparison.OrdinalIgnoreCase);
-    }
-
     [DockerFact]
     public async Task ScriptIndices_EsIdempotente()
     {
@@ -155,51 +96,6 @@ public sealed class Fase54IndicesUnicidadTests : PostgresTestBase
 
     // Inserta una fila rival por otra conexión justo antes del primer INSERT de
     // un AppUser (simula otra alta concurrente). Solo existe en tests.
-    private sealed class RivalInsertInterceptor : SaveChangesInterceptor
-    {
-        private readonly string _connectionString;
-        private readonly object _gate = new();
-        private (string Username, string Email)? _rival;
-
-        public RivalInsertInterceptor(string connectionString) => _connectionString = connectionString;
-
-        public bool Fired { get; private set; }
-
-        public void Arm((string Username, string Email) rival)
-        {
-            lock (_gate) _rival = rival;
-        }
-
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            (string Username, string Email)? rival;
-            lock (_gate)
-            {
-                var adding = eventData.Context!.ChangeTracker.Entries<AppUser>().Any(e => e.State == EntityState.Added);
-                rival = adding ? _rival : null;
-                if (rival is not null) _rival = null;
-            }
-
-            if (rival is { } r)
-            {
-                await using var connection = new NpgsqlConnection(_connectionString);
-                await connection.OpenAsync(cancellationToken);
-                await using var command = new NpgsqlCommand("""
-                    INSERT INTO inventario.app_users
-                        (username, email, password_hash, first_name, last_name, role_id, status)
-                    SELECT @u, @e, 'NO_LOGIN', 'Rival', 'Carrera', role_id, 'activo'
-                    FROM inventario.roles WHERE code = 'TECNICO'
-                    """, connection);
-                command.Parameters.AddWithValue("u", r.Username);
-                command.Parameters.AddWithValue("e", r.Email);
-                await command.ExecuteNonQueryAsync(cancellationToken);
-                Fired = true;
-            }
-
-            return result;
-        }
-    }
 }
 
 /// <summary>[Theory] que se omite sin Docker igual que <see cref="DockerFactAttribute"/>.</summary>

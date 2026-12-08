@@ -11,7 +11,7 @@ public partial class AppUser
 
     public string Email { get; set; } = null!;
 
-    // Null para cuentas de SSO (auth_source='sso'); el login por contraseña las rechaza.
+    // Null para cuentas de SSO (auth_source='sso'); no inician sesión con contraseña (ya no existe).
     public string? PasswordHash { get; set; }
 
     public string FirstName { get; set; } = null!;
@@ -22,11 +22,8 @@ public partial class AppUser
 
     public string Status { get; set; } = null!;
 
-    // 'password' (login propio) o 'sso' (alta por LoginControl, sin contraseña).
+    // 'sso' (alta por LoginControl, sin contraseña); 'password' es solo legado y el default por compatibilidad con la BD.
     public string AuthSource { get; set; } = "password";
-
-    // false = aún debe ver la pantalla informativa de primer ingreso (profesor/personal).
-    public bool WelcomeSeen { get; set; } = true;
 
     public DateTime CreatedAt { get; set; }
 
