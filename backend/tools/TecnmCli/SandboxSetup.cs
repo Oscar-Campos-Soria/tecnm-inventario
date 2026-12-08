@@ -63,8 +63,9 @@ internal static class SandboxSetup
 
     private static bool EnsureSchema(string root, Dictionary<string, string> env)
     {
-        if (Query(env, "SELECT to_regclass('inventario.assets') IS NOT NULL;").EndsWith('t')) return true;
-        Ui.Title("Preparando la BD de desarrollo (primera vez)");
+        // Siempre (son idempotentes, como en Update): una BD de una versión anterior recibe las migraciones nuevas.
+        var first = !Query(env, "SELECT to_regclass('inventario.assets') IS NOT NULL;").EndsWith('t');
+        Ui.Title(first ? "Preparando la BD de desarrollo (primera vez)" : "Aplicando migraciones a la BD de desarrollo");
         var scripts = SqlScripts.ProductionOrder(File.ReadAllText(Path.Combine(root, "scripts", "README.md"))).Concat(DevScripts);
         foreach (var script in scripts)
         {

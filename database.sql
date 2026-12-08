@@ -917,6 +917,10 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
 );
 CREATE INDEX IF NOT EXISTS ix_refresh_tokens_family ON refresh_tokens(family_id);
 CREATE INDEX IF NOT EXISTS ix_refresh_tokens_user ON refresh_tokens(user_id);
+-- Una BD anterior ya tiene la tabla sin estas columnas (CREATE TABLE IF NOT EXISTS no las agrega).
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS central_user_id uuid;
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS central_session_id uuid;
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS central_session_expires_at timestamptz;
 CREATE INDEX IF NOT EXISTS ix_refresh_tokens_central_session
   ON refresh_tokens(central_session_id) WHERE central_session_id IS NOT NULL;
 
