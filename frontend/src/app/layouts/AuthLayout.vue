@@ -24,7 +24,7 @@ const HISTORY = [
     <aside class="relative hidden overflow-hidden bg-sidebar text-sidebar-foreground md:flex md:flex-col md:justify-between md:gap-10 md:p-10 lg:p-14">
       <div class="flex items-center gap-3">
         <BrandMark inverted />
-        <span class="font-display text-lg font-semibold">TecNM Inventario</span>
+        <span class="font-display text-lg font-semibold">TecNM Tickets and Inv</span>
       </div>
 
       <!-- Etiqueta de inventario: el objeto que lleva cada activo, imprimiendo su historia. -->

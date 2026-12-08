@@ -75,7 +75,7 @@ async function handleLogout() {
     <header class="fixed inset-x-0 top-0 z-20 flex items-center justify-between bg-sidebar px-4 py-2.5 md:hidden">
       <span class="flex items-center gap-2 font-display text-base font-semibold text-sidebar-foreground">
         <BrandMark size="h-7 w-7" inverted />
-        TecNM Inventario
+        TecNM Tickets and Inv
       </span>
       <span class="flex items-center">
         <ThemeToggle on-sidebar />
@@ -104,7 +104,7 @@ async function handleLogout() {
     >
       <div class="flex items-center gap-3 px-5 pb-3 pt-5">
         <BrandMark inverted />
-        <span class="font-display text-base font-semibold">TecNM Inventario</span>
+        <span class="font-display text-base font-semibold">TecNM Tickets and Inv</span>
       </div>
 
       <!-- Sin barra de desplazamiento visible: cortaría la pestaña activa (se desplaza igual). -->

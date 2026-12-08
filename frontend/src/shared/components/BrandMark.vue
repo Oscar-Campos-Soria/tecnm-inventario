@@ -17,7 +17,7 @@ const ink = computed(() => (props.inverted ? 'var(--color-primary)' : 'var(--col
 </script>
 
 <template>
-  <svg viewBox="0 0 32 32" :class="size" role="img" aria-label="TecNM Inventario">
+  <svg viewBox="0 0 32 32" :class="size" role="img" aria-label="TecNM Tickets and Inv">
     <rect width="32" height="32" rx="7" :fill="fill" />
     <circle cx="23.5" cy="8.5" r="2.25" :fill="ink" />
     <path d="M8 15h12M8 19.5h16M8 24h9" :stroke="ink" stroke-width="2.25" stroke-linecap="round" />
