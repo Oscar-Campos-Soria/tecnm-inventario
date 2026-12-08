@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isDark, nextMode, parseMode } from './theme.ts'
+import { isDark, parseMode, toggledMode } from './theme.ts'
 
 test('parseMode: valores guardados inválidos o ausentes caen en automático', () => {
   assert.equal(parseMode(null), 'auto')
@@ -16,8 +16,9 @@ test('isDark: automático sigue al sistema; claro y oscuro lo ignoran', () => {
   assert.equal(isDark('dark', false), true)
 })
 
-test('nextMode recorre los tres modos', () => {
-  assert.equal(nextMode('auto'), 'light')
-  assert.equal(nextMode('light'), 'dark')
-  assert.equal(nextMode('dark'), 'auto')
+test('toggledMode siempre cambia lo que se ve', () => {
+  assert.equal(toggledMode('auto', false), 'dark')
+  assert.equal(toggledMode('auto', true), 'light')
+  assert.equal(toggledMode('light', true), 'dark')
+  assert.equal(toggledMode('dark', false), 'light')
 })

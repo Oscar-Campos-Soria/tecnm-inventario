@@ -1,5 +1,5 @@
-import { ref } from 'vue'
-import { isDark, parseMode, THEME_KEY, type ThemeMode } from '../utils/theme'
+import { computed, ref } from 'vue'
+import { isDark, parseMode, THEME_KEY, toggledMode, type ThemeMode } from '../utils/theme'
 
 // Tema global: Automático (sigue prefers-color-scheme en vivo) / Claro / Oscuro, guardado en localStorage.
 // index.html aplica la clase antes de pintar; aquí solo se mantiene sincronizada.
@@ -14,14 +14,18 @@ function stored(): ThemeMode {
 }
 
 const mode = ref<ThemeMode>(stored())
+const systemDark = ref(media.matches)
+const dark = computed(() => isDark(mode.value, systemDark.value))
 
 function apply() {
-  const dark = isDark(mode.value, media.matches)
-  document.documentElement.classList.toggle('dark', dark)
-  document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+  document.documentElement.classList.toggle('dark', dark.value)
+  document.documentElement.style.colorScheme = dark.value ? 'dark' : 'light'
 }
 
-media.addEventListener('change', apply)
+media.addEventListener('change', () => {
+  systemDark.value = media.matches
+  apply()
+})
 apply()
 
 export function useTheme() {
@@ -34,5 +38,6 @@ export function useTheme() {
     }
     apply()
   }
-  return { mode, setMode }
+  const toggle = () => setMode(toggledMode(mode.value, systemDark.value))
+  return { mode, dark, setMode, toggle }
 }

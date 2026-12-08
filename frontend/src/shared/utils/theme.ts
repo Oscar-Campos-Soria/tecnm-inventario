@@ -12,7 +12,7 @@ export function isDark(mode: ThemeMode, systemDark: boolean): boolean {
   return mode === 'dark' || (mode === 'auto' && systemDark)
 }
 
-/** Siguiente modo del selector: Automático -> Claro -> Oscuro. */
-export function nextMode(mode: ThemeMode): ThemeMode {
-  return mode === 'auto' ? 'light' : mode === 'light' ? 'dark' : 'auto'
+/** Interruptor: lo contrario de lo que se ve ahora (desde automático, el primer clic siempre cambia la pantalla). */
+export function toggledMode(mode: ThemeMode, systemDark: boolean): ThemeMode {
+  return isDark(mode, systemDark) ? 'light' : 'dark'
 }
