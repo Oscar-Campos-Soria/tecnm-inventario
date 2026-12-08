@@ -15,7 +15,11 @@ public sealed class AiOptions
     /// <summary>Gateway OpenAI compatible (OmniRoute, servicio "omniroute"). Vacío = asistente apagado.</summary>
     public string BaseUrl { get; set; } = "";
 
-    /// <summary>Clave del gateway (Bearer). No va en appsettings: user-secrets o IA_API_KEY en .env.prod.</summary>
+    /// <summary>
+    /// Clave del gateway (Bearer). No va en appsettings: user-secrets o IA_API_KEY en .env.prod.
+    /// Acepta varias separadas por coma ("k1,k2"): las peticiones se reparten entre ellas y, si una responde 429/5xx
+    /// o no contesta, se reintenta con la otra.
+    /// </summary>
     public string ApiKey { get; set; } = "";
 
     /// <summary>Modelo o combo que se pide; el gateway decide el proveedor y lo cambia si uno falla.</summary>
@@ -36,8 +40,9 @@ public sealed record AiToolCall(string Id, string Name, string Arguments);
 /// Message es el mensaje del asistente tal cual, para agregarlo al historial antes de los resultados.
 /// Truncated: se acabó max_tokens (el modelo entró en bucle); la respuesta no sirve.
 /// Tokens: prompt + respuesta (usage del proveedor), para los logs.
+/// Model: el modelo que de verdad atendió (campo "model" de la respuesta del gateway); null si no vino.
 /// </summary>
-public sealed record AiChatReply(string? Content, IReadOnlyList<AiToolCall> ToolCalls, JsonObject Message, bool Truncated = false, int Tokens = 0);
+public sealed record AiChatReply(string? Content, IReadOnlyList<AiToolCall> ToolCalls, JsonObject Message, bool Truncated = false, int Tokens = 0, string? Model = null);
 
 /// <summary>IA por un gateway compatible con OpenAI (OmniRoute). Sin SDK: HttpClient.</summary>
 public interface IAiClient
@@ -67,6 +72,9 @@ public sealed class AiClient : IAiClient
     private readonly ILogger<AiClient> _logger;
     private readonly string _model;
     private readonly bool _configured;
+    private readonly string[] _keys;
+    // Compartido por todas las instancias (el cliente tipado es transitorio): un solo turno de reparto.
+    private static int _nextKey;
 
     public AiClient(HttpClient http, IOptions<AiOptions> options, IMemoryCache cache, ILogger<AiClient> logger)
     {
@@ -76,7 +84,40 @@ public sealed class AiClient : IAiClient
         _model = options.Value.Model;
         _configured = Uri.TryCreate(options.Value.BaseUrl, UriKind.Absolute, out var baseUri);
         if (_configured) _http.BaseAddress = baseUri;
-        if (options.Value.ApiKey is { Length: > 0 } key) _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        _keys = ParseKeys(options.Value.ApiKey);
+    }
+
+    /// <summary>"k1, k2" -> ["k1","k2"]. Nunca se registran las claves.</summary>
+    public static string[] ParseKeys(string? raw) =>
+        (raw ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToArray();
+
+    /// <summary>
+    /// Envía con round-robin atómico entre las claves; ante 429, 5xx o timeout reintenta con la siguiente.
+    /// shortcut: sin "enfriamiento" de la clave caída; cada petición vuelve a intentar en orden. Añadirlo si 429 es frecuente.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendKeyedAsync(Func<HttpRequestMessage> build, CancellationToken ct)
+    {
+        var count = Math.Max(_keys.Length, 1);
+        var start = (int)((uint)Interlocked.Increment(ref _nextKey) % (uint)count);
+        for (var attempt = 0; ; attempt++)
+        {
+            var index = (start + attempt) % count;
+            var last = attempt == count - 1;
+            using var request = build();
+            if (_keys.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _keys[index]);
+            try
+            {
+                var response = await _http.SendAsync(request, ct);
+                var status = (int)response.StatusCode;
+                if (last || (status != 429 && status < 500)) return response;
+                response.Dispose();
+                _logger.LogWarning("IA: la clave #{Key} recibió {Status}; se reintenta con otra", index + 1, status);
+            }
+            catch (Exception ex) when (!last && !ct.IsCancellationRequested && ex is HttpRequestException or TaskCanceledException)
+            {
+                _logger.LogWarning("IA: la clave #{Key} falló ({Error}); se reintenta con otra", index + 1, ex.GetType().Name);
+            }
+        }
     }
 
     public async Task<bool> IsAvailableAsync(CancellationToken ct)
@@ -89,7 +130,8 @@ public sealed class AiClient : IAiClient
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(3));
             // Estándar OpenAI: responde solo si el gateway está arriba y acepta la clave.
-            healthy = (await _http.GetAsync("v1/models", timeout.Token)).IsSuccessStatusCode;
+            using var response = await SendKeyedAsync(() => new HttpRequestMessage(HttpMethod.Get, "v1/models"), timeout.Token);
+            healthy = response.IsSuccessStatusCode;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -171,7 +213,7 @@ public sealed class AiClient : IAiClient
             if (requireTool) body["tool_choice"] = "required";
         }
 
-        var (message, truncated, tokens) = await SendAsync(body, ct);
+        var (message, truncated, tokens, model) = await SendAsync(body, ct);
         var calls = (message["tool_calls"] as JsonArray ?? [])
             .OfType<JsonObject>()
             .Select(c => new AiToolCall(
@@ -180,11 +222,11 @@ public sealed class AiClient : IAiClient
                 c["function"]?["arguments"]?.GetValue<string>() ?? "{}"))
             .ToList();
         var content = message["content"]?.GetValue<string>();
-        return new AiChatReply(string.IsNullOrWhiteSpace(content) ? null : content, calls, message, truncated, tokens);
+        return new AiChatReply(string.IsNullOrWhiteSpace(content) ? null : content, calls, message, truncated, tokens, model);
     }
 
     /// <summary>POST a chat/completions; devuelve el mensaje del asistente (choices[0].message).</summary>
-    private async Task<(JsonObject Message, bool Truncated, int Tokens)> SendAsync(JsonObject body, CancellationToken ct)
+    private async Task<(JsonObject Message, bool Truncated, int Tokens, string? Model)> SendAsync(JsonObject body, CancellationToken ct)
     {
         if (!_configured) throw new AiUnavailableException("El asistente IA no está configurado.");
         body["model"] = _model;
@@ -193,7 +235,7 @@ public sealed class AiClient : IAiClient
         HttpResponseMessage response;
         try
         {
-            response = await _http.PostAsJsonAsync("v1/chat/completions", body, ct);
+            response = await SendKeyedAsync(() => new HttpRequestMessage(HttpMethod.Post, "v1/chat/completions") { Content = JsonContent.Create(body) }, ct);
         }
         catch (HttpRequestException)
         {
@@ -212,7 +254,8 @@ public sealed class AiClient : IAiClient
         var choice = json?["choices"]?[0];
         return (choice?["message"] as JsonObject ?? throw new AiUnavailableException("Respuesta inesperada del asistente IA."),
             choice?["finish_reason"]?.GetValue<string>() == "length",
-            json?["usage"]?["total_tokens"]?.GetValue<int>() ?? 0);
+            json?["usage"]?["total_tokens"]?.GetValue<int>() ?? 0,
+            json?["model"]?.GetValue<string>());
     }
 }
 

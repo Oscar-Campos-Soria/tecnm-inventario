@@ -55,11 +55,11 @@ rendimiento.
 1. BD de desarrollo y OmniRoute arriba (`docker compose --profile ia up -d` en `database/`).
 2. API apuntando al proxy: `Ia__BaseUrl=http://localhost:8091 dotnet run` (puerto 5112). El proxy solo existe mientras
    corre la evaluación; fuera de ella el asistente responde "no disponible".
-3. Usuarios activos de cada rol (los datos ZZ-IA de AGENTS.md):
+3. Entrada por LoginControl (simulador `DevStub` de la API de desarrollo, p. ej. `tecnm sandbox`): los correos de `Auth:AdminEmails` entran como ADMIN y el resto como USUARIO_GENERAL (sin contraseñas). El correo `zz_ia_usuario@test.local` debe tener asignada la ZZ-IA-08 (datos ZZ-IA de AGENTS.md):
 
 ```bash
 TECNM_EVAL_API=http://localhost:5112/api \
-TECNM_EVAL_ADMIN=zz_ia_admin:<contraseña> TECNM_EVAL_USUARIO=zz_ia_usuario:<contraseña> TECNM_EVAL_TECNICO=zz_tk_tecnico:<contraseña> \
+TECNM_EVAL_ADMIN=zz_ia_admin@test.local TECNM_EVAL_USUARIO=zz_ia_usuario@test.local \
 TECNM_EVAL_SPLITS=dev,val TECNM_EVAL_VARIANTS=1 TECNM_EVAL_OUT=<carpeta> TECNM_EVAL_LABEL="nombre" \
 dotnet test backend/TecnmInventario.slnx --filter "Category=EvalEngine" --logger "console;verbosity=detailed"
 ```

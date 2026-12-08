@@ -13,14 +13,14 @@ public class ManualIndexTests
     [InlineData("¿Cuál es la diferencia entre un ticket y un incidente?", "Diferencia entre ticket e incidente")]
     [InlineData("¿Cómo registro equipos nuevos?", "Dar de alta activos")]
     [InlineData("imprimir etiquetas con QR", "Etiquetas con código QR")]
-    [InlineData("¿qué puede hacer un técnico?", "Roles y qué puede hacer cada uno")]
-    [InlineData("cambiar mi contraseña", "Mi perfil y contraseña")]
+    [InlineData("¿qué puede hacer un administrador?", "Roles y qué puede hacer cada uno")]
+    [InlineData("cambiar mi contraseña", "Mi perfil e inicio de sesión")]
     [InlineData("¿cómo muevo un equipo a otro laboratorio?", "Mover un activo de ubicación")]
     [InlineData("programar mantenimiento preventivo", "Programar un mantenimiento")]
     [InlineData("conteo físico del inventario", "Levantamiento físico (conteo de inventario)")]
     // Frases tal como las mandó el modelo en la evaluación.
     [InlineData("cómo registrar un equipo nuevo en el sistema", "Dar de alta activos")]
-    [InlineData("qué puede hacer un técnico en el sistema", "Roles y qué puede hacer cada uno")]
+    [InlineData("qué puede hacer un administrador en el sistema", "Roles y qué puede hacer cada uno")]
     [InlineData("cómo dar de baja un equipo", "Dar de baja un equipo")]
     public void La_pregunta_trae_su_seccion_primero(string question, string expectedSection)
     {

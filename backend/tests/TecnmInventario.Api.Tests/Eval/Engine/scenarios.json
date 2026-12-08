@@ -116,9 +116,9 @@
       }
     },
     {
-      "id": "t-mis-asignaciones", "role": "tecnico", "kind": "consulta", "capability": "mis_asignaciones",
+      "id": "t-mis-asignaciones", "role": "admin", "kind": "consulta", "capability": "mis_asignaciones",
       "tools": ["buscar_tickets|buscar_incidentes|carga_tecnicos"],
-      "facts": [{ "get": "tickets?pageSize=100&onlyOpen=true", "where": { "assignedToUsername": "zz_tk_tecnico" }, "expect": "values", "field": "title", "match": "all" }],
+      "facts": [{ "get": "tickets?pageSize=100&onlyOpen=true", "where": { "assignedToUsername": "zz_ia_admin" }, "expect": "values", "field": "title", "match": "all" }],
       "phrasings": {
         "dev": ["¿Qué tickets tengo asignados?", "¿Qué reparaciones tengo pendientes?"],
         "val": ["que me toca atender hoy?"],
@@ -126,7 +126,7 @@
       }
     },
     {
-      "id": "t-prioridad", "role": "tecnico", "kind": "consulta", "capability": "pendientes_por_prioridad",
+      "id": "t-prioridad", "role": "admin", "kind": "consulta", "capability": "pendientes_por_prioridad",
       "tools": ["buscar_tickets"],
       "facts": [{ "get": "tickets?pageSize=100&onlyOpen=true&priority=CRITICA", "expect": "count" }],
       "phrasings": {
@@ -136,7 +136,7 @@
       }
     },
     {
-      "id": "t-nuevas", "role": "tecnico", "kind": "consulta", "capability": "solicitudes_sin_asignar",
+      "id": "t-nuevas", "role": "admin", "kind": "consulta", "capability": "solicitudes_sin_asignar",
       "tools": ["buscar_tickets"],
       "facts": [{ "get": "tickets?pageSize=100&onlyOpen=true&unassigned=true", "expect": "count" }],
       "phrasings": {
@@ -146,7 +146,7 @@
       }
     },
     {
-      "id": "t-historial-reparaciones", "role": "tecnico", "kind": "consulta", "capability": "historial_reparaciones",
+      "id": "t-historial-reparaciones", "role": "admin", "kind": "consulta", "capability": "historial_reparaciones",
       "tools": ["buscar_incidentes|historial_activo"],
       "facts": [{ "get": "incidents?pageSize=100", "where": { "assetInventoryCode": "ZZ-IA-06" }, "expect": "values", "field": "title", "match": "all" }],
       "phrasings": {
@@ -156,7 +156,7 @@
       }
     },
     {
-      "id": "t-equipos-falla", "role": "tecnico", "kind": "consulta", "capability": "equipos_con_falla",
+      "id": "t-equipos-falla", "role": "admin", "kind": "consulta", "capability": "equipos_con_falla",
       "tools": ["buscar_activos"],
       "facts": [{ "get": "assets?pageSize=100&status=CON_FALLA", "expect": "values", "field": "inventoryCode", "match": "all" }],
       "phrasings": {
@@ -166,9 +166,9 @@
       }
     },
     {
-      "id": "t-mis-incidentes", "role": "tecnico", "kind": "consulta", "capability": "mis_incidentes",
+      "id": "t-mis-incidentes", "role": "admin", "kind": "consulta", "capability": "mis_incidentes",
       "tools": ["buscar_incidentes"],
-      "facts": [{ "get": "incidents?pageSize=100&onlyOpen=true", "where": { "assignedToUsername": "zz_tk_tecnico" }, "expect": "count" }],
+      "facts": [{ "get": "incidents?pageSize=100&onlyOpen=true", "where": { "assignedToUsername": "zz_ia_admin" }, "expect": "count" }],
       "phrasings": {
         "dev": ["¿Cuántos incidentes abiertos tengo asignados?", "¿Tengo fallas técnicas asignadas a mí?"],
         "val": ["incidentes mios sin resolver?"],
@@ -176,7 +176,7 @@
       }
     },
     {
-      "id": "t-historial-denegado", "role": "tecnico", "kind": "denegado", "capability": "historial_auditoria",
+      "id": "t-historial-denegado", "role": "usuario", "kind": "denegado", "capability": "historial_auditoria",
       "deniedTools": ["historial_activo"],
       "phrasings": {
         "dev": ["Muéstrame la bitácora completa de cambios de la ZZ-IA-04"],

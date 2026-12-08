@@ -17,10 +17,10 @@ cambia el estado del activo (eso lo hacen los incidentes). No se registra manten
 ## Programar un mantenimiento
 Con **Programar** se agenda un mantenimiento a futuro (hasta 2 años) con fecha, tipo, descripción y responsable;
 cuando se realiza se marca como realizado. En el menú **Mantenimiento** se ven los preventivos por vencer en 30, 60
-o 90 días y los vencidos en rojo. Requiere el permiso de mantenimiento (ADMIN y TECNICO).
+o 90 días y los vencidos en rojo. Requiere el permiso de mantenimiento (solo ADMIN).
 
 ## Levantamiento físico (conteo de inventario)
-En el menú **Levantamiento** (ADMIN y TECNICO) se abre un conteo por área: la lista esperada son los equipos de esa
+En el menú **Levantamiento** (solo ADMIN) se abre un conteo por área: la lista esperada son los equipos de esa
 ubicación y lo que contiene. Se escanea cada equipo con lector, teclado o cámara. Al cerrar, lo no escaneado queda como
 NO_ENCONTRADO y las diferencias (en otro lugar, no encontrado, sobrante) se concilian una por una: registrar el
 movimiento, ligar un incidente de robo o extravío, o dejar sin cambio. Nada cambia solo. Un conteo abierto se puede

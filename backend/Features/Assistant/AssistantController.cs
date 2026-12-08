@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TecnmInventario.Api.Features.Assistant.AskAssistant;
 using TecnmInventario.Api.Features.Assistant.EndConversation;
+using TecnmInventario.Api.Features.Assistant.GetBriefing;
 using TecnmInventario.Api.Features.Assistant.GetAssistantStatus;
 using TecnmInventario.Api.Features.Assistant.GetCapabilities;
 
@@ -23,6 +24,11 @@ public class AssistantController : ControllerBase
     [HttpGet("status")]
     public async Task<ActionResult<GetAssistantStatusResponse>> Status(CancellationToken cancellationToken)
         => Ok(await _mediator.Send(new GetAssistantStatusQuery(), cancellationToken));
+
+    // Resumen proactivo y número del botón para quien atiende tickets (la pantalla lo consulta cada ~60 s).
+    [HttpGet("briefing")]
+    public async Task<ActionResult<GetBriefingResponse>> Briefing(CancellationToken cancellationToken)
+        => Ok(await _mediator.Send(new GetBriefingQuery(), cancellationToken));
 
     [HttpGet("capabilities")]
     public async Task<ActionResult<IReadOnlyList<CapabilityResponse>>> Capabilities(CancellationToken cancellationToken)

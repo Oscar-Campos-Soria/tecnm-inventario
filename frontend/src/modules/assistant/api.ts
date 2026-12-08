@@ -1,5 +1,6 @@
 import { http } from '../../shared/api/http'
-import type { AskResponse, AssistantStatus, IncidentDraft, TicketDraft } from './types'
+import type { AskResponse, MyAsset, AssistantStatus, Briefing, IncidentDraft, TicketDraft } from './types'
+import { toCreatePayload } from './ticketWizard'
 
 export const assistantApi = {
   status() {
@@ -11,12 +12,15 @@ export const assistantApi = {
   },
   // Crea el borrador de proponer_ticket solo cuando el usuario lo confirma (mismo POST que la pantalla Tickets).
   createTicket(draft: TicketDraft) {
-    return http.post<{ ticketId: number }>('/api/tickets', {
-      categoryId: draft.categoria_id,
-      title: draft.titulo,
-      description: draft.descripcion ?? undefined,
-      assetId: draft.activo_id ?? undefined,
-    })
+    return http.post<{ ticketId: number }>('/api/tickets', toCreatePayload(draft))
+  },
+  // Equipos asignados al usuario con sus datos (marca, modelo, serie, ubicación) para el ticket guiado.
+  myAssets() {
+    return http.get<MyAsset[]>('/api/assets/mine')
+  },
+  // Resumen para quien atiende tickets (tickets.manage); 403 para los demás.
+  briefing() {
+    return http.get<Briefing>('/api/assistant/briefing')
   },
   // Crea el borrador de proponer_incidente solo al confirmar (mismo POST que la pantalla Incidentes).
   createIncident(draft: IncidentDraft) {

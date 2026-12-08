@@ -43,11 +43,12 @@ function cell(value: unknown): string {
     <details
       v-for="(step, i) in steps"
       :key="i"
-      class="group rounded-md border border-border bg-background text-xs open:bg-card"
+      :style="{ '--i': i }"
+      class="tecsito-stagger group rounded-md border border-border bg-background text-xs open:bg-card"
     >
       <summary class="flex min-h-[36px] cursor-pointer list-none items-center gap-2 px-2.5 py-1.5 text-secondary hover:text-primary">
         <svg aria-hidden="true" viewBox="0 0 24 24" class="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" /></svg>
-        <span v-if="step.error" class="text-destructive">{{ step.error }}</span>
+        <span v-if="step.error" class="text-destructive-ink">{{ step.error }}</span>
         <span v-else>{{ step.summary }}</span>
       </summary>
       <div v-if="!step.error && step.data" class="border-t border-border px-2.5 py-2">
@@ -77,3 +78,20 @@ function cell(value: unknown): string {
     </details>
   </div>
 </template>
+
+<style scoped>
+/* Aparecen uno tras otro (--i). Sin movimiento si la persona lo pidió. */
+@media (prefers-reduced-motion: no-preference) {
+  .tecsito-stagger {
+    animation: tecsito-in 280ms ease-out both;
+    animation-delay: calc(var(--i, 0) * 90ms);
+  }
+}
+
+@keyframes tecsito-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+</style>

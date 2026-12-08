@@ -34,7 +34,7 @@ public static partial class TextToolCalls
                 ["function"] = new JsonObject { ["name"] = c.Name, ["arguments"] = c.Arguments },
             }).ToArray()),
         };
-        return new AiChatReply(null, calls, message);
+        return new AiChatReply(null, calls, message, reply.Truncated, reply.Tokens, reply.Model);
     }
 
     [GeneratedRegex(@"<function=(?<name>[^>]+)>(?<body>.*?)</function>", RegexOptions.Singleline)]

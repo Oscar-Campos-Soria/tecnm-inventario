@@ -43,7 +43,7 @@ async function create() {
     <p v-if="state === 'draft' || state === 'sending'" class="mt-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-foreground">
       Al reportarlo, el equipo {{ draft.equipo }} quedará <strong>con falla</strong> hasta que se resuelva.
     </p>
-    <p v-if="error" role="alert" class="mt-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="mt-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
     <p v-if="state === 'created'" role="status" class="mt-3 text-sm text-foreground">
       Incidente reportado.
@@ -58,6 +58,6 @@ async function create() {
       </UiButton>
       <UiButton :disabled="state === 'sending'" @click="state = 'discarded'">Descartar</UiButton>
     </div>
-    <p v-if="state === 'draft'" class="mt-2 text-xs text-muted-foreground">¿Algo no cuadra? Pídele al asistente que lo cambie.</p>
+    <p v-if="state === 'draft'" class="mt-2 text-xs text-muted-foreground">¿Algo no cuadra? Pídele a Tecsito que lo cambie.</p>
   </div>
 </template>

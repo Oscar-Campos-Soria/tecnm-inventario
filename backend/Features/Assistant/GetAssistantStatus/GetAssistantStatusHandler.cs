@@ -12,8 +12,12 @@ public sealed class GetAssistantStatusHandler : IQueryHandler<GetAssistantStatus
     private readonly AssistantOrchestrator _orchestrator;
     private readonly ICurrentUserService _currentUser;
 
-    public GetAssistantStatusHandler(IAiClient ai, AssistantOrchestrator orchestrator, ICurrentUserService currentUser)
+    private readonly string _model;
+
+    public GetAssistantStatusHandler(IAiClient ai, AssistantOrchestrator orchestrator, ICurrentUserService currentUser,
+        Microsoft.Extensions.Options.IOptions<AiOptions> options)
     {
+        _model = options.Value.Model;
         _ai = ai;
         _orchestrator = orchestrator;
         _currentUser = currentUser;
@@ -23,6 +27,6 @@ public sealed class GetAssistantStatusHandler : IQueryHandler<GetAssistantStatus
     {
         var role = _currentUser.RoleCode ?? throw new ForbiddenAccessException("Sesión no válida.");
         var tools = await _orchestrator.AllowedToolsAsync(role, cancellationToken, _currentUser.UserId);
-        return new GetAssistantStatusResponse(await _ai.IsAvailableAsync(cancellationToken), tools.Select(t => t.Name).ToList());
+        return new GetAssistantStatusResponse(await _ai.IsAvailableAsync(cancellationToken), tools.Select(t => t.Name).ToList(), _model);
     }
 }

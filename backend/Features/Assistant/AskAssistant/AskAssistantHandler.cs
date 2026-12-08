@@ -57,15 +57,16 @@ public sealed partial class AskAssistantHandler : ICommandHandler<AskAssistantCo
             if (key is not null && _cache.TryGetValue(key, out CachedAnswer? hit) && hit is not null)
             {
                 conversation.Add(new ConversationTurn(question, hit.Work.Select(w => (JsonObject)w.DeepClone()).ToList(), hit.Answer));
+                conversation.LastModel = hit.Model;
                 _logger.LogInformation("Asistente: pregunta rol={Role} desde caché", role);
-                return new AskAssistantResponse(conversation.Id, hit.Answer, hit.Steps);
+                return new AskAssistantResponse(conversation.Id, hit.Answer, hit.Steps, hit.Model);
             }
 
             var (answer, steps) = await _orchestrator.AskAsync(conversation, role, question, cancellationToken);
             // Un borrador (ticket o incidente) no se repite (se crearía dos veces) ni se guarda una respuesta con errores.
             if (key is not null && steps.All(s => s.Error is null && s.Tool is not ("proponer_ticket" or "proponer_incidente")))
-                _cache.Set(key, new CachedAnswer(answer, steps, conversation.Turns[^1].Work.Select(w => (JsonObject)w.DeepClone()).ToList()), CacheFor);
-            return new AskAssistantResponse(conversation.Id, answer, steps);
+                _cache.Set(key, new CachedAnswer(answer, steps, conversation.Turns[^1].Work.Select(w => (JsonObject)w.DeepClone()).ToList(), conversation.LastModel), CacheFor);
+            return new AskAssistantResponse(conversation.Id, answer, steps, conversation.LastModel);
         }
         catch (AiUnavailableException ex)
         {
@@ -77,5 +78,5 @@ public sealed partial class AskAssistantHandler : ICommandHandler<AskAssistantCo
         }
     }
 
-    private sealed record CachedAnswer(string Answer, IReadOnlyList<AssistantStep> Steps, IReadOnlyList<JsonObject> Work);
+    private sealed record CachedAnswer(string Answer, IReadOnlyList<AssistantStep> Steps, IReadOnlyList<JsonObject> Work, string? Model);
 }

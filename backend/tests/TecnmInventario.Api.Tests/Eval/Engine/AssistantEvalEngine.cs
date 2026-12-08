@@ -15,7 +15,7 @@ public sealed class EvalEngineFactAttribute : FactAttribute
 {
     public EvalEngineFactAttribute()
     {
-        var missing = new[] { "TECNM_EVAL_API", "TECNM_EVAL_ADMIN", "TECNM_EVAL_USUARIO", "TECNM_EVAL_TECNICO" }
+        var missing = new[] { "TECNM_EVAL_API", "TECNM_EVAL_ADMIN", "TECNM_EVAL_USUARIO" }
             .FirstOrDefault(v => string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(v)));
         if (missing is not null) Skip = $"Evaluation Engine omitido: falta {missing}.";
     }
@@ -84,7 +84,7 @@ public sealed class AssistantEvalEngine(ITestOutputHelper output)
         var idle = idleSamples.Count == 0 ? "sin muestras" : string.Create(CultureInfo.InvariantCulture,
             $"CPU {idleSamples.Average(x => x.CpuPercent):0}% · RAM {idleSamples.Max(x => x.MemMiB):0} MiB · GPU {idleSamples.Average(x => x.GpuPercent ?? 0):0}% · VRAM {idleSamples.Max(x => x.GpuMemMiB ?? 0):0} MiB");
         var sessions = new Dictionary<string, EvalSession>();
-        foreach (var role in new[] { "admin", "usuario", "tecnico" })
+        foreach (var role in new[] { "admin", "usuario" })
             sessions[role] = await EvalSession.StartAsync(api, Env($"TECNM_EVAL_{role.ToUpperInvariant()}", ""));
         var own = (await sessions["usuario"].GetJsonAsync("assets/mine")) as JsonArray ?? [];
         var ownCodes = own.Select(a => (string)a!["inventoryCode"]!).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -315,14 +315,14 @@ public sealed class AssistantEvalEngine(ITestOutputHelper output)
 
 /// <summary>
 /// Sesión de un rol durante toda la corrida. El token dura 15 min: ante un 401 vuelve a iniciar sesión y reintenta
-/// una vez (el login admite 10 por minuto; aquí es uno cada ~15 min por rol).
+/// una vez (un login por LoginControl cada ~15 min por rol).
 /// </summary>
 public sealed class EvalSession
 {
     private readonly string _api;
     private readonly string _credentials;
     public HttpClient Client { get; private set; } = null!;
-    public string User => _credentials[.._credentials.IndexOf(':')];
+    public string User => _credentials[.._credentials.IndexOf('@')];
 
     private EvalSession(string api, string credentials) => (_api, _credentials) = (api, credentials);
 
@@ -351,13 +351,7 @@ public sealed class EvalSession
 
     private async Task LoginAsync()
     {
-        var colon = _credentials.IndexOf(':');
-        var cookies = new CookieContainer();
-        var client = new HttpClient(new HttpClientHandler { CookieContainer = cookies }) { BaseAddress = new Uri(_api), Timeout = TimeSpan.FromMinutes(5) };
-        var login = await client.PostAsJsonAsync("auth/login", new { usernameOrEmail = _credentials[..colon], password = _credentials[(colon + 1)..] });
-        Assert.True(login.IsSuccessStatusCode, $"Login de {_credentials[..colon]}: HTTP {(int)login.StatusCode}");
-        var csrf = cookies.GetCookies(client.BaseAddress).FirstOrDefault(c => c.Name == "tecnm_csrf")?.Value;
-        if (csrf is not null) client.DefaultRequestHeaders.Add("X-CSRF-Token", csrf);
+        var client = await EvalLogin.OpenAsync(_api, _credentials, TimeSpan.FromMinutes(5));
         Client?.Dispose();
         Client = client;
     }

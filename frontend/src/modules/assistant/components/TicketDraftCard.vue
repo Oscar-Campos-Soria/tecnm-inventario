@@ -6,7 +6,7 @@ import UiButton from '../../../shared/components/UiButton.vue'
 import { assistantApi } from '../api'
 import type { TicketDraft } from '../types'
 
-// Borrador que armó el asistente. Solo este clic crea el ticket: el modelo nunca escribe.
+// Borrador que armó Tecsito. Solo este clic crea el ticket: el modelo nunca escribe.
 const props = defineProps<{ draft: TicketDraft }>()
 
 const state = ref<'draft' | 'sending' | 'created' | 'discarded'>('draft')
@@ -33,11 +33,20 @@ async function create() {
     <dl class="mt-2 space-y-1 text-sm">
       <div><dt class="inline text-muted-foreground">Tipo: </dt><dd class="inline">{{ draft.categoria }}</dd></div>
       <div><dt class="inline text-muted-foreground">Qué pasa: </dt><dd class="inline font-medium">{{ draft.titulo }}</dd></div>
-      <div v-if="draft.descripcion"><dt class="inline text-muted-foreground">Detalles: </dt><dd class="inline whitespace-pre-wrap">{{ draft.descripcion }}</dd></div>
+      <div v-if="draft.descripcion && !draft.equipo_datos"><dt class="inline text-muted-foreground">Detalles: </dt><dd class="inline whitespace-pre-wrap">{{ draft.descripcion }}</dd></div>
       <div v-if="draft.equipo"><dt class="inline text-muted-foreground">Equipo: </dt><dd class="inline">{{ draft.equipo }}</dd></div>
+      <template v-if="draft.equipo_datos">
+        <div v-if="draft.equipo_datos.tipo"><dt class="inline text-muted-foreground">Tipo de equipo: </dt><dd class="inline">{{ draft.equipo_datos.tipo }}</dd></div>
+        <div v-if="draft.equipo_datos.marca"><dt class="inline text-muted-foreground">Marca: </dt><dd class="inline">{{ draft.equipo_datos.marca }}</dd></div>
+        <div v-if="draft.equipo_datos.modelo"><dt class="inline text-muted-foreground">Modelo: </dt><dd class="inline">{{ draft.equipo_datos.modelo }}</dd></div>
+        <div v-if="draft.equipo_datos.serie"><dt class="inline text-muted-foreground">Número de serie: </dt><dd class="inline">{{ draft.equipo_datos.serie }}</dd></div>
+        <div v-if="draft.equipo_datos.inventario"><dt class="inline text-muted-foreground">Inventario: </dt><dd class="inline">{{ draft.equipo_datos.inventario }}</dd></div>
+      </template>
+      <div v-if="draft.ubicacion"><dt class="inline text-muted-foreground">Ubicación: </dt><dd class="inline">{{ draft.ubicacion }}</dd></div>
+      <div v-if="draft.prioridad"><dt class="inline text-muted-foreground">Urgencia: </dt><dd class="inline">{{ draft.prioridad }}</dd></div>
     </dl>
 
-    <p v-if="error" role="alert" class="mt-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="mt-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
     <p v-if="state === 'created'" role="status" class="mt-3 text-sm text-foreground">
       Ticket creado.
@@ -52,6 +61,6 @@ async function create() {
       </UiButton>
       <UiButton :disabled="state === 'sending'" @click="state = 'discarded'">Descartar</UiButton>
     </div>
-    <p v-if="state === 'draft'" class="mt-2 text-xs text-muted-foreground">¿Algo no cuadra? Pídele al asistente que lo cambie.</p>
+    <p v-if="state === 'draft'" class="mt-2 text-xs text-muted-foreground">¿Algo no cuadra? Pídele a Tecsito que lo cambie.</p>
   </div>
 </template>

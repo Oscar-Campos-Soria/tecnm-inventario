@@ -15,6 +15,8 @@ public sealed class Conversation(long userId, DateTime now)
     public long UserId { get; } = userId;
     public DateTime LastUsed { get; set; } = now;
     public List<ConversationTurn> Turns { get; } = [];
+    /// <summary>Modelo que atendió la última respuesta (campo "model" del gateway); null si no vino.</summary>
+    public string? LastModel { get; set; }
     public SemaphoreSlim Lock { get; } = new(1, 1);
 
     public void Add(ConversationTurn turn)

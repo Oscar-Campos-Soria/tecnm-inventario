@@ -1,16 +1,13 @@
-# El sistema, roles y el asistente
+# El sistema, roles y Tecsito
 
 ## Roles y qué puede hacer cada uno
-**ADMIN** (Administrador): control total, incluye usuarios, roles, bajas, carga masiva, historial y reportes.
-**TECNICO** (Técnico): da de alta, mueve y asigna activos; atiende incidentes, tickets y mantenimientos y hace
-levantamientos físicos.
-**RESPONSABLE_AREA** (Responsable de Área): resguardante del equipo de su área; consulta activos, incidentes y
-reportes, y levanta tickets. **USUARIO_GENERAL** (Usuario General): consulta activos y levanta y da seguimiento a sus
-propios tickets; no ve incidentes. Lo que ves en el menú depende de los permisos de tu rol; los cambia un
-administrador en **Roles**.
+Hay dos roles. **ADMIN** (Administrador): control total; da de alta, mueve y asigna activos, atiende incidentes,
+tickets y mantenimientos, hace levantamientos, bajas, carga masiva, historial y reportes.
+**USUARIO_GENERAL** (alumnos y maestros): ve sus equipos asignados y las ubicaciones, levanta y da seguimiento a sus
+propios tickets y usa a Tecsito; no ve incidentes. Lo que ves en el menú depende de tu rol.
 
 ## Reportes
-En el menú **Reportes** (ADMIN y RESPONSABLE_AREA) se descargan reportes del inventario en Excel o PDF, hasta 10,000
+En el menú **Reportes** (solo ADMIN) se descargan reportes del inventario en Excel o PDF, hasta 10,000
 filas.
 
 ## Historial y auditoría
@@ -18,13 +15,13 @@ Cada alta, cambio y borrado queda registrado con quién y cuándo. Un ADMIN ve l
 activo y la bitácora completa en el menú **Historial**. Nada se borra físicamente: los borrados son lógicos y quedan
 auditados.
 
-## Mi perfil y contraseña
-En tu perfil (clic en tu nombre al pie del menú) puedes cambiar tu contraseña (tu sesión actual se conserva) y desvincular el inicio de sesión con
-Microsoft o Google. Tras 10 intentos fallidos de inicio de sesión en un minuto hay que esperar.
+## Mi perfil e inicio de sesión
+Se entra con el inicio de sesión central del TecNM (LoginControl); aquí no hay contraseña propia. Para cambiar tu contraseña o tus cuentas vinculadas, hazlo en LoginControl: este sistema no las cambia. En tu perfil (clic en tu nombre al pie del menú) ves tus datos de cuenta (usuario, correo, nombre y rol) en solo lectura.
 
-## Qué puede hacer el asistente IA
-El asistente responde preguntas con datos actuales del sistema: busca activos (por tipo, estado, marca, ubicación,
+## Qué puede hacer Tecsito
+Tecsito, el asistente del sistema, responde preguntas con datos actuales del sistema: busca activos (por tipo, estado, marca, ubicación,
 código, serie u hostname), muestra la ficha y el historial de un activo, incidentes, tickets, mantenimientos próximos
 y el resumen del inventario, y explica cómo se hacen las cosas con este manual. Solo consulta: no crea, modifica ni
-borra nada; eso se hace en las pantallas. Ve lo mismo que tu rol puede ver en pantalla. Recuerda la conversación para
+borra nada por su cuenta. Para pedir ayuda te guía paso a paso (qué pasa, qué equipo, dónde está, qué tan urgente)
+y, solo cuando tú confirmas, levanta el ticket. Ve lo mismo que tu rol puede ver en pantalla. Recuerda la conversación para
 preguntas de seguimiento durante 24 horas.

@@ -1,0 +1,162 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using TecnmInventario.Api.Common.Ai;
+using TecnmInventario.Api.Common.Authorization;
+using TecnmInventario.Api.Common.Errors;
+using TecnmInventario.Api.Common.Security;
+using TecnmInventario.Api.Core.Entities;
+using TecnmInventario.Api.Features.Assistant.GetBriefing;
+using TecnmInventario.Api.Features.Assistant.Shared;
+
+namespace TecnmInventario.Api.Tests;
+
+/// <summary>Tecsito: reparto y failover de las API keys, modelo que respondió, ticket guiado y resumen del admin.</summary>
+public class TecsitoTests
+{
+    private const string Ok = """{"model":"nvidia/nemotron","choices":[{"message":{"role":"assistant","content":"hola"}}]}""";
+
+    private sealed class KeyedHandler(Func<string, HttpStatusCode> statusFor) : HttpMessageHandler
+    {
+        public List<string> Keys { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var key = request.Headers.Authorization!.Parameter!;
+            Keys.Add(key);
+            var status = statusFor(key);
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(status == HttpStatusCode.OK ? Ok : "{}") });
+        }
+    }
+
+    private static AiClient Client(KeyedHandler handler, string keys) =>
+        new(new HttpClient(handler), Options.Create(new AiOptions { BaseUrl = "http://ia/", ApiKey = keys }),
+            new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
+            NullLogger<AiClient>.Instance);
+
+    private static Task<AiChatReply> Chat(AiClient c) =>
+        c.ChatAsync(new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "x" }), null, CancellationToken.None);
+
+    [Fact]
+    public void ApiKey_acepta_una_o_varias_separadas_por_coma()
+    {
+        Assert.Equal(["a"], AiClient.ParseKeys("a"));
+        Assert.Equal(["a", "b"], AiClient.ParseKeys(" a , b,,a"));
+        Assert.Empty(AiClient.ParseKeys(""));
+    }
+
+    [Fact]
+    public async Task Las_peticiones_se_reparten_entre_las_dos_keys()
+    {
+        var handler = new KeyedHandler(_ => HttpStatusCode.OK);
+        var client = Client(handler, "k1,k2");
+
+        for (var i = 0; i < 6; i++) await Chat(client);
+
+        Assert.Equal(3, handler.Keys.Count(k => k == "k1"));
+        Assert.Equal(3, handler.Keys.Count(k => k == "k2"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    public async Task Si_una_key_responde_429_o_5xx_se_reintenta_con_la_otra(HttpStatusCode failure)
+    {
+        var handler = new KeyedHandler(k => k == "mala" ? failure : HttpStatusCode.OK);
+        var client = Client(handler, "mala,buena");
+
+        // Sin importar con cuál empiece el reparto, siempre contesta la buena.
+        for (var i = 0; i < 4; i++) Assert.Equal("hola", (await Chat(client)).Content);
+        Assert.Contains("mala", handler.Keys);
+        Assert.Contains("buena", handler.Keys);
+    }
+
+    [Fact]
+    public async Task Si_las_dos_keys_fallan_es_asistente_no_disponible_y_una_sola_key_no_reintenta()
+    {
+        var both = new KeyedHandler(_ => HttpStatusCode.TooManyRequests);
+        await Assert.ThrowsAsync<AiUnavailableException>(() => Chat(Client(both, "k1,k2")));
+        Assert.Equal(2, both.Keys.Count);
+
+        var single = new KeyedHandler(_ => HttpStatusCode.InternalServerError);
+        await Assert.ThrowsAsync<AiUnavailableException>(() => Chat(Client(single, "solo")));
+        Assert.Single(single.Keys);
+    }
+
+    [Fact]
+    public async Task La_respuesta_trae_el_modelo_real_del_gateway()
+    {
+        var reply = await Chat(Client(new KeyedHandler(_ => HttpStatusCode.OK), "k1"));
+        Assert.Equal("nvidia/nemotron", reply.Model);
+    }
+
+    [Fact]
+    public async Task Proponer_ticket_solo_arma_el_borrador_y_no_escribe_nada()
+    {
+        var db = TestDb.Create();
+        var now = DateTime.UtcNow;
+        db.TicketCategories.Add(new TicketCategory { TicketCategoryId = 1, Code = "RED", Name = "Red", CreatedAt = now, UpdatedAt = now, Version = 1 });
+        db.SaveChanges();
+        var catalog = await AiCatalog.LoadAsync(db, CancellationToken.None);
+        // Mediator nulo: cualquier intento de enviar CreateTicket explotaría.
+        var ctx = new ToolContext(null!, db, catalog, now, new HashSet<string>());
+
+        var result = await new ProposeTicketTool().ExecuteAsync(
+            new ToolArgs(new JsonObject { ["categoria"] = "RED", ["titulo"] = "Sin internet" }), ctx, CancellationToken.None);
+
+        Assert.Equal("Sin internet", (string)result.Data["borrador"]!["titulo"]!);
+        Assert.Empty(db.Tickets);
+    }
+
+    private sealed class Perms(bool manager) : IRolePermissionService
+    {
+        public Task<bool> HasPermissionAsync(string roleCode, string permissionCode, CancellationToken ct) =>
+            Task.FromResult(manager);
+        public void InvalidateCache(string roleCode) { }
+    }
+
+    private sealed class Me(string role) : ICurrentUserService
+    {
+        public long? UserId => 1;
+        public string? Username => "admin";
+        public string? RoleCode => role;
+        public System.Net.IPAddress? IpAddress => null;
+    }
+
+    [Fact]
+    public async Task Resumen_del_admin_cuenta_sin_asignar_y_los_creados_con_tecsito()
+    {
+        var db = TestDb.Create();
+        var now = DateTime.UtcNow;
+        db.AddRange(
+            new Role { RoleId = 1, Code = "ADMIN", Name = "Admin", CreatedAt = now, UpdatedAt = now, Version = 1 },
+            new AppUser { UserId = 3, Username = "ana", Email = "ana@test.local", PasswordHash = "x", FirstName = "Ana", LastName = "Prueba", RoleId = 1, Status = "activo", CreatedAt = now, UpdatedAt = now, Version = 1 });
+        Ticket T(long id, string? description, long? assigned = null, string status = "ABIERTO", int minutesAgo = 0) => new()
+        {
+            TicketId = id, RequesterId = 3, AssignedTo = assigned, TicketCategoryId = 1, IncidentPriorityId = 1, Status = status,
+            Title = $"t{id}", Description = description, CreatedAt = now.AddMinutes(-minutesAgo), UpdatedAt = now, Version = 1,
+        };
+        db.AddRange(
+            T(1, $"no prende\n{GetBriefingHandler.TicketTag}", minutesAgo: 5),
+            T(2, "otro", minutesAgo: 30),
+            T(3, $"asignado {GetBriefingHandler.TicketTag}", assigned: 3),
+            T(4, $"cerrado {GetBriefingHandler.TicketTag}", status: "CERRADO"));
+        db.SaveChanges();
+
+        var response = await new GetBriefingHandler(db, new Me("ADMIN"), new Perms(true)).Handle(new GetBriefingQuery(), CancellationToken.None);
+
+        Assert.Equal(2, response.Unassigned);
+        Assert.Equal(1, response.FromTecsito);
+        Assert.Equal([1L, 2L], response.Latest.Select(t => t.TicketId));
+        Assert.True(response.Latest[0].FromTecsito);
+        Assert.Equal("Ana Prueba", response.Latest[0].RequesterName);
+    }
+
+    [Fact]
+    public async Task Resumen_del_admin_se_niega_a_quien_no_atiende_tickets()
+    {
+        var handler = new GetBriefingHandler(TestDb.Create(), new Me("USUARIO_GENERAL"), new Perms(false));
+        await Assert.ThrowsAsync<ForbiddenAccessException>(async () => await handler.Handle(new GetBriefingQuery(), CancellationToken.None));
+    }
+}

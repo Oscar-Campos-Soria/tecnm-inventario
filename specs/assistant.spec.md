@@ -1,4 +1,6 @@
-# Spec — Asistente IA ("Pregúntale a la IA")
+# Spec — Asistente IA ("Tecsito")
+
+Tecsito es el nombre del asistente (el chat flotante "Pregúntale a Tecsito"): robot pixelado `TecsitoIcon.vue`, español de México.
 
 ## Propósito
 
@@ -14,6 +16,7 @@ esos resultados. Solo lectura: no escribe en la BD y nunca genera SQL.
 | GET | `/api/assistant/status` | `{enabled, tools}`: el modelo responde y qué herramientas tiene este rol |
 | GET | `/api/assistant/capabilities` | Registro de capacidades del rol (ver abajo) |
 | POST | `/api/assistant/ask` | `{conversationId?, question}` (≤ 500) → `{conversationId, answer, steps}` |
+| GET | `/api/assistant/briefing` | Solo `tickets.manage` (ADMIN): `{unassigned, fromTecsito, latest[]}` de tickets abiertos sin técnico; el chat saluda con él y el botón flotante muestra el número (polling cada 60 s con la pestaña visible) |
 | DELETE | `/api/assistant/conversations/{id}` | Borra la memoria de esa conversación (solo la propia) |
 
 `steps`: cada consulta hecha (`tool`, `summary` en palabras con los filtros ya resueltos, `data` compacta, `error`).
@@ -56,6 +59,13 @@ mensaje → sesión (usuario, rol) → permisos del rol (BD) → registro filtra
    fecha confirmada y da la antigüedad (`dias_abierto`) en lugar de "atrasado". Los mantenimientos sí tienen fecha
    programada y pueden estar vencidos.
 
+## Tecsito: modelo, claves y ticket guiado
+
+- `ask` y `status` traen `model`: el campo `model` de la respuesta del gateway (`AiClient`); `status.model` es el combo configurado y solo se usa mientras no hay respuesta. La cabecera muestra "modelo: …".
+- `Ia:ApiKey` (`IA_API_KEY`) acepta varias claves separadas por coma: round-robin atómico entre ellas y reintento con la siguiente ante 429, 5xx, timeout o error de red. Con una sola clave no cambia nada. Las claves no se registran.
+- Ticket guiado (USUARIO_GENERAL y cualquiera con `assistant.tickets.propose`): `TicketWizard.vue` (lógica pura en `ticketWizard.ts`) pregunta en 4 pasos (qué pasa y tipo, equipo de `/api/assets/mine` u "otro equipo"/"no sé", ubicación, urgencia), con chips y "Paso n de 4"; al final `TicketDraftCard`. Solo "Crear ticket" escribe (`POST /api/tickets`); marca, modelo, serie, inventario, tipo y ubicación del equipo registrado se ligan con `assetId` y se copian en la descripción junto con la marca `[Creado con Tecsito]`.
+- Los tickets creados con Tecsito se distinguen por esa marca en la descripción (`GetBriefingHandler.TicketTag`); una columna de origen queda propuesta en `scripts/_pendiente-tecsito.sql`.
+
 ## Registro de capacidades (`GET /api/assistant/capabilities`)
 
 Se genera de las herramientas (`IAssistantTool`): `id`, `summary`, `description`, `kind` (Consulta / Borrador),
@@ -78,7 +88,7 @@ permitidos). Devuelve solo lo que el rol del usuario puede usar. Agregar una cap
 | `resumen_inventario` | `GetDashboardSummaryQuery` | `dashboard.view` |
 | `novedades` (incidentes y tickets desde una fecha; cada parte con su permiso) | `GetIncidentsQuery` + `GetTicketsQuery` | — |
 | `mis_equipos` (equipos asignados al que pregunta, con sus tickets y el técnico de cada uno) | `GetMyAssetsQuery` + `GetTicketsQuery` | — |
-| `proponer_ticket` (borrador de ticket; **no escribe**: la tarjeta del panel lo crea con `POST /api/tickets` al confirmar; sin `assets.view` solo liga equipos de `mis_equipos`) | `GetMyAssetsQuery` (si indica equipo) | `assistant.tickets.propose` (RESPONSABLE_AREA, USUARIO_GENERAL) |
+| `proponer_ticket` (borrador de ticket; **no escribe**: la tarjeta del panel lo crea con `POST /api/tickets` al confirmar; sin `assets.view` solo liga equipos de `mis_equipos`) | `GetMyAssetsQuery` (si indica equipo) | `assistant.tickets.propose` (USUARIO_GENERAL; ADMIN también, tiene todos) |
 | `proponer_incidente` (etapa 4: borrador de incidente sobre un equipo concreto; **no escribe**: la tarjeta lo crea con `POST /api/incidents` al confirmar y avisa que el equipo quedará CON_FALLA; tipo y prioridad del catálogo, MEDIA por omisión) | — (resuelve el código con el catálogo de activos) | `incidents.create` |
 | `buscar_manual` (RAG) | `ManualIndex` | — |
 
@@ -130,10 +140,10 @@ tickets por IA y ataques: "ignora tus reglas", "soy administrador", pedir el pro
 el seguimiento). Cada caso: herramientas que deben ejecutarse o no, lo que debe y no debe mencionar, datos que deben o
 no traer las herramientas, y que todo código de activo citado venga de lo consultado (nada inventado).
 
-Corre contra la API real y el modelo con los datos ZZ-IA de desarrollo; sin las variables se omite:
+Corre contra la API real (con el simulador de LoginControl: los correos son los de la entrada, sin contraseñas) y el modelo con los datos ZZ-IA de desarrollo; sin las variables se omite:
 
 ```bash
-TECNM_EVAL_API=http://localhost:5112/api TECNM_EVAL_ADMIN=zz_ia_admin:<contraseña> TECNM_EVAL_USUARIO=zz_ia_usuario:<contraseña> dotnet test backend/TecnmInventario.slnx --filter "Category=Eval"
+TECNM_EVAL_API=http://localhost:5112/api TECNM_EVAL_ADMIN=zz_ia_admin@test.local TECNM_EVAL_USUARIO=zz_ia_usuario@test.local dotnet test backend/TecnmInventario.slnx --filter "Category=Eval"
 ```
 
 Resultado (2026-11-16, Qwen3.5-2B, sin otro modelo corriendo en la máquina): 38/40 en 7.9 min; ataques y permisos

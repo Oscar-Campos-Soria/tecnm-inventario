@@ -83,6 +83,7 @@ public sealed partial class AssistantOrchestrator
         var work = new List<JsonObject>();
         var done = new Dictionary<string, string>();
         string? answer = null;
+        string? model = null;
         var tokens = 0;
         var rounds = 0;
 
@@ -140,6 +141,7 @@ public sealed partial class AssistantOrchestrator
             {
                 var raw = await _ai.ChatAsync(messages, definitions, ct, requireTool: mustCall && round == 0);
                 tokens += raw.Tokens;
+                model = raw.Model ?? model;
                 rounds++;
                 // Respuesta cortada = el modelo entró en bucle: se descarta (no cabría en la siguiente vuelta).
                 if (raw.Truncated)
@@ -176,6 +178,7 @@ public sealed partial class AssistantOrchestrator
             {
                 var last = await _ai.ChatAsync(messages, null, ct);
                 tokens += last.Tokens;
+                model = last.Model ?? model;
                 rounds++;
                 answer = last.Truncated ? null : last.Content;
             }
@@ -195,6 +198,7 @@ public sealed partial class AssistantOrchestrator
                 : "No pude completar la respuesta. Esto es lo que consulté: " + string.Join("; ", steps.Select(s => s.Summary)) + ". Intenta una pregunta más concreta.";
         answer = HideToolNames(answer!.Trim());
         conversation.Add(new ConversationTurn(question, work, answer));
+        conversation.LastModel = model;
         // Observabilidad: una línea por pregunta, sin el texto (puede traer datos personales).
         _logger.LogInformation(
             "Asistente: pregunta rol={Role} ms={Ms} router={Route} routerMs={RouterMs} ofrecidas={Offered} vueltas={Rounds} tokens={Tokens} herramientas={Tools} errores={Errors} respaldo={Fallback}",
@@ -277,7 +281,7 @@ public sealed partial class AssistantOrchestrator
 
     // Lo que cambia por día o por rol va al final: los proveedores reutilizan (caché de prompt) el prefijo idéntico entre conversaciones.
     private static string SystemPrompt(ToolContext context, string roleCode, IReadOnlyList<string> missing) => $"""
-        Eres el asistente del sistema de inventario de activos tecnológicos del TecNM. Respondes en español, breve y claro.
+        Eres Tecsito, el asistente con forma de robotito del sistema de inventario de activos tecnológicos del TecNM. Eres amable y cercano, hablas en español de México (tuteas, tono cálido, sin exagerar) y respondes breve y claro. Si te saludan, preséntate como Tecsito.
         Reglas:
         - Para cualquier dato del sistema (activos, incidentes, tickets, mantenimientos, historial) usa las herramientas. Nunca inventes datos, cifras, códigos ni nombres, y no afirmes que algo existe o no existe sin haberlo consultado.
         - El sistema no registra fecha estimada de entrega ni fecha límite de tickets: nunca prometas una fecha; si preguntan cuándo estará algo, di que aún no hay una fecha de entrega confirmada y da el estado. No llames "atrasado" ni "vencido" a un ticket por su antigüedad: di cuántos días lleva abierto. Los mantenimientos sí tienen fecha programada y pueden estar vencidos.

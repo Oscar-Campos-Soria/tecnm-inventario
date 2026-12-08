@@ -1,0 +1,9 @@
+-- PENDIENTE (opcional) — Tecsito. NO se ejecuta ni se registra todavía; el sistema funciona sin esto.
+-- Hoy los tickets creados con Tecsito se distinguen por la marca "[Creado con Tecsito]" al final de la descripción
+-- (backend: GetBriefingHandler.TicketTag; frontend: assistant/ticketWizard.ts). Los datos del equipo (marca, modelo,
+-- serie, tipo, ubicación) van ligados por asset_id/location_id y, además, en la descripción.
+-- Si se decide una columna de origen, sería esto (y habría que mapearla en Ticket, CreateTicketCommand y el DbContext):
+--
+-- ALTER TABLE inventario.tickets
+--     ADD COLUMN IF NOT EXISTS source varchar(20) NOT NULL DEFAULT 'WEB'
+--     CONSTRAINT ck_tickets_source CHECK (source IN ('WEB', 'TECSITO'));

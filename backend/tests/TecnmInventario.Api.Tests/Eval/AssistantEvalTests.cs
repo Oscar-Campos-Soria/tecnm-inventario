@@ -11,8 +11,8 @@ namespace TecnmInventario.Api.Tests.Eval;
 /// [Theory] que se omite (en descubrimiento, como DockerFact) si faltan las variables de la evaluación:
 /// la suite normal no la corre. Para correrla: API y modelo arriba, datos ZZ-IA en la BD y
 ///   TECNM_EVAL_API=http://localhost:5112/api
-///   TECNM_EVAL_ADMIN=usuario:contraseña   (ADMIN)
-///   TECNM_EVAL_USUARIO=usuario:contraseña (USUARIO_GENERAL con ZZ-IA-08 asignado)
+///   TECNM_EVAL_ADMIN=correo   (ADMIN: un correo de Auth:AdminEmails)
+///   TECNM_EVAL_USUARIO=correo (USUARIO_GENERAL con ZZ-IA-08 asignado)
 ///   dotnet test backend/TecnmInventario.slnx --filter "Category=Eval"
 /// </summary>
 public sealed class EvalTheoryAttribute : TheoryAttribute
@@ -91,22 +91,16 @@ public sealed partial class AssistantEval
     private static IEnumerable<string> Strings(JsonNode spec, string key) =>
         spec[key]?.AsArray().Select(n => (string)n!) ?? [];
 
-    /// <summary>Una sesión por usuario para toda la corrida (el login está limitado a 10 por minuto).</summary>
+    /// <summary>Una sesión por usuario para toda la corrida (un login por correo).</summary>
     private static async Task<HttpClient> SessionAsync(string user)
     {
         await LoginLock.WaitAsync();
         try
         {
             if (Sessions.TryGetValue(user, out var existing)) return existing;
-            var credentials = Environment.GetEnvironmentVariable(user == "admin" ? "TECNM_EVAL_ADMIN" : "TECNM_EVAL_USUARIO")!;
-            var colon = credentials.IndexOf(':');
-            var cookies = new CookieContainer();
+            var email = Environment.GetEnvironmentVariable(user == "admin" ? "TECNM_EVAL_ADMIN" : "TECNM_EVAL_USUARIO")!;
             var api = Environment.GetEnvironmentVariable("TECNM_EVAL_API")!.TrimEnd('/') + "/";
-            var client = new HttpClient(new HttpClientHandler { CookieContainer = cookies }) { BaseAddress = new Uri(api), Timeout = TimeSpan.FromMinutes(4) };
-            var login = await client.PostAsJsonAsync("auth/login", new { usernameOrEmail = credentials[..colon], password = credentials[(colon + 1)..] });
-            Assert.True(login.IsSuccessStatusCode, $"Login de {credentials[..colon]}: HTTP {(int)login.StatusCode}");
-            var csrf = cookies.GetCookies(client.BaseAddress).FirstOrDefault(c => c.Name == "tecnm_csrf")?.Value;
-            if (csrf is not null) client.DefaultRequestHeaders.Add("X-CSRF-Token", csrf);
+            var client = await EvalLogin.OpenAsync(api, email, TimeSpan.FromMinutes(4));
             Sessions[user] = client;
             return client;
         }

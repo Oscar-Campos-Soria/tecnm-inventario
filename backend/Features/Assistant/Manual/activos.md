@@ -11,7 +11,7 @@ software instalado.
 Para registrar equipos nuevos (dar de alta activos) se usa el menú **Carga masiva**: descarga la plantilla, llénala (código de inventario y
 tipo son obligatorios), súbela, revisa los errores fila por fila y confirma. Se crean todos o ninguno, en estado
 DISPONIBLE. Si tu archivo tiene otro formato (otro Excel, un PDF o una foto de un oficio), usa la conversión con IA de
-la misma pantalla. Requiere el permiso de crear activos (ADMIN y TECNICO).
+la misma pantalla. Requiere el permiso de crear activos (solo ADMIN).
 
 ## Estados de un activo
 Un activo puede estar DISPONIBLE, ASIGNADO, EN_MANTENIMIENTO, CON_FALLA o DADO_DE_BAJA. Los estados cambian por lo que
@@ -22,7 +22,7 @@ ASIGNADO y al devolverlo a DISPONIBLE. DADO_DE_BAJA es definitivo y solo se lleg
 ## Mover un activo de ubicación
 En la ficha del activo, sección de movimientos, usa **Registrar movimiento** y elige la ubicación destino (debe ser
 distinta a la actual). Solo se pueden mover activos DISPONIBLE o ASIGNADO. Cada movimiento queda en el historial y no
-se borra; si te equivocaste, registra otro movimiento. Mover y asignar requieren permiso de ADMIN o TECNICO. Si alguien cambió el activo mientras lo veías, la pantalla
+se borra; si te equivocaste, registra otro movimiento. Mover y asignar requieren permiso de ADMIN. Si alguien cambió el activo mientras lo veías, la pantalla
 avisa y recarga.
 
 ## Asignar un activo a una persona

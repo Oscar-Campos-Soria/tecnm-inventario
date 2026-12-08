@@ -76,7 +76,7 @@ public sealed class ManualIndex
         ["equipo"] = "activo", ["equipos"] = "activos", ["muevo"] = "mover", ["movimiento"] = "mover", ["cambio"] = "mover",
         ["registro"] = "registrar", ["registre"] = "registrar", ["nuevo"] = "alta", ["nuevos"] = "alta", ["agregar"] = "alta",
         ["doy"] = "dar", ["asigno"] = "asignar", ["presto"] = "asignar", ["password"] = "contrasena",
-        ["tecnico"] = "roles", ["tecnicos"] = "roles", ["administrador"] = "roles", ["responsable"] = "roles", ["rol"] = "roles",
+        ["administrador"] = "roles", ["rol"] = "roles", ["tecsito"] = "asistente",
     };
 
     // shortcut: raíz aproximada para español (dar/doy/da no se unen); suficiente para un manual chico.
