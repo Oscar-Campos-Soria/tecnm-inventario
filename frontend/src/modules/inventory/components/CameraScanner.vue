@@ -79,6 +79,6 @@ onBeforeUnmount(stop)
       {{ active ? 'Apagar cámara' : 'Escanear con la cámara' }}
     </button>
     <video v-if="active" ref="video" class="mt-2 w-full max-w-sm rounded-md border border-border" muted playsinline aria-label="Vista de la cámara" />
-    <p v-if="error" role="alert" class="mt-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="mt-2 text-sm text-destructive-ink">{{ error }}</p>
   </div>
 </template>

@@ -162,7 +162,7 @@ async function release(a: LicenseAssignment) {
       <p v-if="license.notes" class="rounded-md bg-muted px-3 py-2 text-secondary">{{ license.notes }}</p>
 
       <p v-if="notice" role="status" class="rounded-md bg-success/10 px-3 py-2 text-success">{{ notice }}</p>
-      <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-destructive">{{ error }}</p>
+      <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-destructive-ink">{{ error }}</p>
 
       <div>
         <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1" role="radiogroup" aria-label="Asignar a">
@@ -218,7 +218,7 @@ async function release(a: LicenseAssignment) {
         <ul v-else class="divide-y divide-border rounded-md border border-border">
           <li v-for="a in active" :key="a.licenseAssignmentId" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
             <div>
-              <RouterLink v-if="a.assetId !== null" :to="`/assets/${a.assetId}`" class="font-medium text-accent hover:underline">{{ a.inventoryCode }}</RouterLink>
+              <RouterLink v-if="a.assetId !== null" :to="`/assets/${a.assetId}`" class="font-medium text-accent-ink hover:underline">{{ a.inventoryCode }}</RouterLink>
               <span v-else class="font-medium text-foreground">{{ a.userFullName }}</span>
               <p class="text-xs text-muted-foreground">
                 <template v-if="a.assetId !== null">{{ [a.hostname, a.locationName].filter(Boolean).join(', ') || 'Sin hostname ni ubicación' }}</template>
@@ -242,6 +242,6 @@ async function release(a: LicenseAssignment) {
         </ul>
       </div>
     </div>
-    <p v-else-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-else-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
   </UiModal>
 </template>

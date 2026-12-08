@@ -126,7 +126,7 @@ const fieldClass = 'w-full rounded-md border border-border bg-background px-3 py
   <section v-if="canResolve || canDelete" aria-labelledby="acciones-incidente" class="space-y-5 rounded-lg border border-border bg-card p-5">
     <h2 id="acciones-incidente" class="font-display text-base font-semibold text-foreground">Atención técnica</h2>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
     <div v-if="canResolve && isOpen">
       <label :for="assignFieldId" class="mb-1 block text-sm font-medium text-foreground">Técnico asignado</label>

@@ -92,7 +92,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
   <section aria-labelledby="atencion" class="space-y-5 rounded-lg border border-border bg-card p-5">
     <h2 id="atencion" class="font-display text-base font-semibold text-foreground">Atención</h2>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
     <div v-if="isOpen">
       <label :for="assignFieldId" class="mb-1 block text-sm font-medium text-foreground">Técnico</label>
@@ -110,7 +110,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
       <button
         v-if="ticket.assignedTo !== myId"
         type="button"
-        class="mt-1 min-h-[44px] cursor-pointer text-sm font-medium text-accent underline-offset-2 hover:underline disabled:opacity-50"
+        class="mt-1 min-h-[44px] cursor-pointer text-sm font-medium text-accent-ink underline-offset-2 hover:underline disabled:opacity-50"
         :disabled="busy !== null"
         @click="assign(myId)"
       >

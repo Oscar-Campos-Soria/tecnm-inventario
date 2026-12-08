@@ -52,7 +52,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
     <label :for="inputId" class="mb-1 block text-sm font-medium text-foreground">{{ label ?? 'Equipo' }}</label>
     <p v-if="model" class="flex min-h-[44px] items-center justify-between rounded-md border border-border px-3 text-sm">
       <span class="font-medium text-foreground">{{ model.inventoryCode }}</span>
-      <button type="button" class="cursor-pointer text-accent hover:underline" @click="model = null">Cambiar</button>
+      <button type="button" class="cursor-pointer text-accent-ink hover:underline" @click="model = null">Cambiar</button>
     </p>
     <div v-else class="relative">
       <input :id="inputId" v-model="search" type="search" autocomplete="off" placeholder="Buscar por código, serie o hostname" :class="field" />

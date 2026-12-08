@@ -1,6 +1,6 @@
 # Módulo software
 
-Ruta `/software` (permiso `software.manage`: ADMIN y TECNICO). Menú "Software", orden 65. Dos pestañas:
+Ruta `/software` (permiso `software.manage`: solo ADMIN). Menú "Software", orden 65. Dos pestañas:
 
 - **Licencias** (por omisión): búsqueda por programa y filtro "solo las que vencen en 30 días".
   Cada fila muestra el uso (`UsageBar`: "3 de 10 en uso", en naranja cuando ya no hay lugares;

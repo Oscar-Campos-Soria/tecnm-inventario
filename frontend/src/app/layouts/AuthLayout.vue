@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ThemeToggle from '../../shared/components/ThemeToggle.vue'
 import BrandMark from '../../shared/components/BrandMark.vue'
 
 /**
@@ -20,7 +21,7 @@ const HISTORY = [
 
 <template>
   <div class="grid min-h-screen bg-card md:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
-    <aside class="relative hidden overflow-hidden bg-sidebar text-on-primary md:flex md:flex-col md:justify-between md:gap-10 md:p-10 lg:p-14">
+    <aside class="relative hidden overflow-hidden bg-sidebar text-sidebar-foreground md:flex md:flex-col md:justify-between md:gap-10 md:p-10 lg:p-14">
       <div class="flex items-center gap-3">
         <BrandMark inverted />
         <span class="font-display text-lg font-semibold">TecNM Inventario</span>
@@ -53,7 +54,8 @@ const HISTORY = [
       </div>
     </aside>
 
-    <main class="flex items-center justify-center px-4 py-10 sm:px-8">
+    <main class="relative flex items-center justify-center px-4 py-10 sm:px-8">
+      <div class="absolute right-3 top-3"><ThemeToggle /></div>
       <div class="page-enter w-full max-w-sm">
         <slot />
       </div>

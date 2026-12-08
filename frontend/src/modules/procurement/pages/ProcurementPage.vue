@@ -26,7 +26,7 @@ const TABS = [
         role="tab"
         :aria-selected="tab === t.id"
         :aria-controls="`panel-${t.id}`"
-        :class="['min-h-[44px] cursor-pointer border-b-2 px-4 text-sm font-medium transition-colors', tab === t.id ? 'border-accent text-accent' : 'border-transparent text-secondary hover:text-foreground']"
+        :class="['min-h-[44px] cursor-pointer border-b-2 px-4 text-sm font-medium transition-colors', tab === t.id ? 'border-accent text-accent-ink' : 'border-transparent text-secondary hover:text-foreground']"
         @click="tab = t.id"
       >
         {{ t.label }}

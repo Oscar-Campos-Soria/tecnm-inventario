@@ -200,7 +200,7 @@ const inputClass = 'min-h-[44px] w-full rounded-md border border-border bg-backg
               'flex min-h-[44px] cursor-pointer flex-col rounded-lg border px-3 py-2 text-sm transition-colors duration-150 has-focus-visible:ring-2 has-focus-visible:ring-ring',
               priority === option.code
                 ? option.code === 'CRITICA'
-                  ? 'border-destructive bg-destructive/5 text-destructive'
+                  ? 'border-destructive bg-destructive/5 text-destructive-ink'
                   : option.code === 'ALTA'
                     ? 'border-priority-high bg-priority-high/5 text-priority-high'
                     : 'border-accent bg-accent/5 text-primary'
@@ -254,7 +254,7 @@ const inputClass = 'min-h-[44px] w-full rounded-md border border-border bg-backg
         </label>
       </div>
 
-      <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+      <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
       <div class="flex justify-end gap-2">
         <UiButton :disabled="submitting" @click="emit('close')">Cancelar</UiButton>

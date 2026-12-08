@@ -4,11 +4,22 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      // Aplica el tema antes de pintar (sin destello blanco). Misma lógica que shared/hooks/useTheme.ts.
+      try {
+        var m = localStorage.getItem('tecnm-theme')
+        if (m === 'dark' || (m !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark')
+          document.documentElement.style.colorScheme = 'dark'
+        }
+      } catch (e) {}
+    </script>
     <title>TecNM Assets Management</title>
+    <style>:root.dark .boot{color:#a3aed0!important;background:#0d111d!important}</style>
   </head>
   <body>
     <div id="root">
-      <p role="status" style="display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;font-family:system-ui,sans-serif;font-size:14px;color:#4b587a;background:#f4f6fc">Cargando sesión…</p>
+      <p role="status" style="display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;font-family:system-ui,sans-serif;font-size:14px;color:#4b587a;background:#f4f6fc" class="boot">Cargando sesión…</p>
     </div>
     <script type="module" src="/src/app/main.ts"></script>
   </body>

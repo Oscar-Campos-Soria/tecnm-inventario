@@ -1,6 +1,9 @@
 @import url('https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..115,400..800&display=swap');
 @import "tailwindcss";
 
+/* Modo oscuro por clase (.dark en <html>, la pone useTheme / el script de index.html). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * Tokens de diseño: cobalto institucional (TecNM) y un color por estado del equipo.
  * El color vivo pertenece a los estados (state-*) y a lo que se puede hacer (accent);
@@ -39,6 +42,9 @@
   --color-priority-high: #c03f00;
   --color-on-destructive: #ffffff;
   --color-ring: #2457ff;
+  /* Acento para texto/iconos (en oscuro se aclara; el acento de relleno no llega a 4.5:1 sobre fondo oscuro). */
+  --color-accent-ink: #2457ff;
+  --color-destructive-ink: #cf1740;
 
   --color-state-available: #00a07a;
   --color-state-assigned: #2457ff;
@@ -49,6 +55,41 @@
   --ease-firm: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   --default-border-color: var(--color-border);
+}
+
+:root {
+  color-scheme: light;
+}
+
+/*
+ * Paleta oscura: grises azulados casi negros, texto claro y los mismos acentos TecNM
+ * aclarados donde se usan como texto. Solo en pantalla: la impresión siempre sale en claro.
+ */
+@media screen {
+  :root.dark {
+    color-scheme: dark;
+    --color-primary: #9db4ff;
+    --color-on-primary: #0c1a47;
+    --color-secondary: #b4c3f5;
+    --color-accent-ink: #8ea8ff;
+    --color-accent-hover: #3f6aff;
+    --color-success: #3ddba8;
+    --color-warning: #f2b84b;
+    --color-background: #0d111d;
+    --color-foreground: #e6eaf7;
+    --color-card: #151a2b;
+    --color-card-foreground: #e6eaf7;
+    --color-muted: #1e2543;
+    --color-muted-foreground: #a3aed0;
+    --color-border: #2a3355;
+    --color-sidebar: #090d19;
+    --color-sidebar-foreground: #e6eaf7;
+    --color-sidebar-muted: #9aa6cc;
+    --color-sidebar-hover: #19213a;
+    --color-destructive-ink: #ff8099;
+    --color-priority-high: #ff935c;
+    --color-ring: #8ea8ff;
+  }
 }
 
 @layer base {
@@ -122,35 +163,35 @@
   .chip-success {
     --chip-mark: var(--color-state-available);
     --chip-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M6 0a6 6 0 100 12A6 6 0 006 0zm3.4 4.6L5.4 8.8 2.7 6.2l1-1 1.7 1.6 3-3.2z'/%3E%3C/svg%3E");
-    background-color: color-mix(in srgb, var(--color-state-available) 13%, white);
+    background-color: color-mix(in srgb, var(--color-state-available) 13%, var(--color-card));
     color: color-mix(in srgb, var(--color-success) 85%, black);
   }
 
   .chip-info {
     --chip-mark: var(--color-state-assigned);
     --chip-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='5'/%3E%3C/svg%3E");
-    background-color: color-mix(in srgb, var(--color-state-assigned) 11%, white);
+    background-color: color-mix(in srgb, var(--color-state-assigned) 11%, var(--color-card));
     color: var(--color-accent-hover);
   }
 
   .chip-warning {
     --chip-mark: var(--color-state-maintenance);
     --chip-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 1a5 5 0 010 10z'/%3E%3Cpath fill-rule='evenodd' d='M6 0a6 6 0 100 12A6 6 0 006 0zm0 1.5a4.5 4.5 0 110 9 4.5 4.5 0 010-9z'/%3E%3C/svg%3E");
-    background-color: color-mix(in srgb, var(--color-state-maintenance) 20%, white);
+    background-color: color-mix(in srgb, var(--color-state-maintenance) 20%, var(--color-card));
     color: color-mix(in srgb, var(--color-warning) 88%, black);
   }
 
   .chip-danger {
     --chip-mark: var(--color-state-fault);
     --chip-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M6 .5l6 11H0zM5.3 4.4v3.4h1.4V4.4zm0 4.3v1.4h1.4V8.7z'/%3E%3C/svg%3E");
-    background-color: color-mix(in srgb, var(--color-state-fault) 11%, white);
+    background-color: color-mix(in srgb, var(--color-state-fault) 11%, var(--color-card));
     color: color-mix(in srgb, var(--color-destructive) 90%, black);
   }
 
   .chip-alert {
     --chip-mark: var(--color-priority-high);
     --chip-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 0l6 6-6 6-6-6z'/%3E%3C/svg%3E");
-    background-color: color-mix(in srgb, var(--color-priority-high) 11%, white);
+    background-color: color-mix(in srgb, var(--color-priority-high) 11%, var(--color-card));
     color: color-mix(in srgb, var(--color-priority-high) 90%, black);
   }
 
@@ -160,6 +201,12 @@
     background-color: var(--color-muted);
     color: var(--color-muted-foreground);
   }
+
+  :root.dark .chip-success { color: var(--color-success); }
+  :root.dark .chip-info { color: var(--color-accent-ink); }
+  :root.dark .chip-warning { color: var(--color-warning); }
+  :root.dark .chip-danger { color: var(--color-destructive-ink); }
+  :root.dark .chip-alert { color: var(--color-priority-high); }
 
   /* Dato (tipo, prioridad), no estado: sin símbolo. */
   .chip-plain {
@@ -172,7 +219,7 @@
     background: linear-gradient(
         100deg,
         var(--color-muted) 35%,
-        color-mix(in srgb, var(--color-muted) 40%, white) 50%,
+        color-mix(in srgb, var(--color-muted) 40%, var(--color-card)) 50%,
         var(--color-muted) 65%
       )
       0 0 / 300% 100%;
@@ -316,4 +363,9 @@ dialog.ui-modal[open]::backdrop {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Impresión siempre en claro y sin chrome de la app. */
+@media print {
+  aside, header.fixed, .tecsito-launcher { display: none !important; }
 }

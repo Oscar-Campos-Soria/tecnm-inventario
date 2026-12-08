@@ -74,7 +74,7 @@ const buttonClass =
     <h2 id="documentos" class="mb-1 font-display text-base font-semibold text-foreground">Documentos</h2>
     <p class="mb-3 text-sm text-muted-foreground">Fotos, facturas y actas de este equipo. Se adjuntan desde cada incidente, mantenimiento, compra o ticket.</p>
 
-    <p v-if="error" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
     <UiLoading v-if="items === null && !error">Cargando documentos…</UiLoading>
     <p v-else-if="items !== null && items.length === 0" class="text-sm text-muted-foreground">Este equipo aún no tiene archivos.</p>
 

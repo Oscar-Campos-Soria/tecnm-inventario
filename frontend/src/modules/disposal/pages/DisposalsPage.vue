@@ -79,7 +79,7 @@ watch(
       </select>
     </div>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
     <UiLoading v-if="!result && !error">Cargando bajas…</UiLoading>
 
     <div v-else-if="result && result.items.length === 0" class="rounded-lg border border-dashed border-border p-8 text-center">

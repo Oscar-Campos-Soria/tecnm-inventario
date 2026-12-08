@@ -10,7 +10,7 @@ import { assetsApi } from '../api'
 import type { AssetSoftwareItem, SoftwareOption } from '../types'
 import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
-// Programas instalados en el equipo (software.manage: ADMIN y TECNICO).
+// Programas instalados en el equipo (software.manage: solo ADMIN).
 const props = defineProps<{ assetId: number; disposed: boolean }>()
 
 const { hasPermission } = useAuth()
@@ -96,9 +96,9 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
       <h2 id="software-instalado" class="font-display text-base font-semibold text-foreground">Software instalado</h2>
       <UiButton v-if="!disposed" @click="openForm">Registrar instalación</UiButton>
     </div>
-    <p v-if="listError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ listError }}</p>
+    <p v-if="listError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ listError }}</p>
     <p v-if="notice" role="status" class="mb-3 rounded-md bg-muted px-3 py-2 text-sm text-secondary">
-      {{ notice }} <RouterLink to="/software" class="font-medium text-accent hover:underline">Ir a Software</RouterLink>
+      {{ notice }} <RouterLink to="/software" class="font-medium text-accent-ink hover:underline">Ir a Software</RouterLink>
     </p>
     <UiLoading v-if="!items && !listError">Cargando software…</UiLoading>
     <template v-else-if="items">
@@ -143,7 +143,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
             <option v-for="s in catalog" :key="s.softwareId" :value="String(s.softwareId)">{{ s.vendor ? `${s.name} (${s.vendor})` : s.name }}</option>
           </select>
           <p class="mt-1 text-xs text-muted-foreground">
-            ¿No aparece? Regístralo en <RouterLink to="/software" class="text-accent hover:underline">Software</RouterLink>. Si ya estaba instalado con otra versión, esta la reemplaza.
+            ¿No aparece? Regístralo en <RouterLink to="/software" class="text-accent-ink hover:underline">Software</RouterLink>. Si ya estaba instalado con otra versión, esta la reemplaza.
           </p>
         </div>
         <div class="grid gap-3 sm:grid-cols-2">
@@ -156,7 +156,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
             <input :id="ids.date" v-model="form.date" type="date" :max="todayIso()" :class="field" />
           </div>
         </div>
-        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
         <div class="flex justify-end gap-2">
           <UiButton :disabled="saving" @click="open = false">Cancelar</UiButton>
           <UiButton type="submit" variant="primary" :disabled="saving">{{ saving ? 'Guardando…' : 'Registrar instalación' }}</UiButton>

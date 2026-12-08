@@ -87,7 +87,7 @@ const period = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric'
                 i === 0 ? 'bg-accent text-on-accent hover:bg-accent-hover' : 'bg-card ring-1 ring-border hover:ring-accent',
               ]"
             >
-              <span :class="['mt-0.5', i === 0 ? '' : 'text-accent']"><NavIcon :paths="s.icon" /></span>
+              <span :class="['mt-0.5', i === 0 ? '' : 'text-accent-ink']"><NavIcon :paths="s.icon" /></span>
               <span>
                 <span :class="['block font-semibold', i === 0 ? '' : 'text-foreground']">{{ s.title }}</span>
                 <span :class="['mt-0.5 block text-sm leading-snug', i === 0 ? 'text-on-accent/90' : 'text-muted-foreground']">{{ s.text }}</span>

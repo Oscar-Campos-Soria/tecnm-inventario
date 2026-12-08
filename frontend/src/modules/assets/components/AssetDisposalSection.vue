@@ -140,7 +140,7 @@ async function downloadAct() {
       <h2 id="baja-formal" class="font-display text-base font-semibold text-foreground">Baja formal</h2>
       <UiButton v-if="disposal" :disabled="downloading" @click="downloadAct">{{ downloading ? 'Generando…' : 'Descargar acta (PDF)' }}</UiButton>
     </div>
-    <p v-if="actError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ actError }}</p>
+    <p v-if="actError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ actError }}</p>
     <UiLoading v-if="!disposal">Cargando datos de la baja…</UiLoading>
     <dl v-else class="grid gap-x-8 gap-y-3 sm:grid-cols-2">
       <UiField label="Folio del acta" :value="disposal.folio" />
@@ -197,14 +197,14 @@ async function downloadAct() {
         </div>
         <p class="text-sm text-muted-foreground">Después podrás adjuntar el acta firmada en PDF.</p>
         <p v-if="checkingMaintenance" class="text-sm text-muted-foreground">Revisando mantenimientos del equipo…</p>
-        <p v-if="maintenance?.blocked" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <p v-if="maintenance?.blocked" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {{ maintenance.blockMessage }}
           <RouterLink :to="`/maintenance/${maintenance.inProgressId}`" class="ml-1 font-medium underline underline-offset-2">Ver mantenimiento en curso</RouterLink>
         </p>
         <p v-if="maintenance?.scheduledMessage" role="status" class="rounded-md bg-warning/10 px-3 py-2 text-sm text-foreground">
           {{ maintenance.scheduledMessage }}
         </p>
-        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
         <div class="flex justify-end gap-2">
           <UiButton :disabled="saving" @click="open = false">Cancelar</UiButton>
           <UiButton type="submit" variant="danger" :disabled="saving || checkingMaintenance || maintenance?.blocked === true">{{ saving ? 'Registrando…' : 'Confirmar baja' }}</UiButton>

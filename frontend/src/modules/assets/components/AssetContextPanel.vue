@@ -51,7 +51,7 @@ watch(
 <template>
   <section aria-labelledby="contexto-equipo" class="rounded-lg border border-border bg-card p-5">
     <h2 id="contexto-equipo" class="mb-3 font-display text-base font-semibold text-foreground">El equipo</h2>
-    <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="text-sm text-destructive-ink">{{ error }}</p>
     <p v-else-if="!asset" class="text-sm text-muted-foreground">Cargando…</p>
     <template v-else>
       <div class="flex flex-wrap items-center gap-2">
@@ -62,6 +62,10 @@ watch(
         <div v-if="asset.manufacturerName || asset.modelName">
           <dt class="text-muted-foreground">Modelo</dt>
           <dd class="text-foreground">{{ [asset.manufacturerName, asset.modelName].filter(Boolean).join(' ') }}</dd>
+        </div>
+        <div v-if="asset.serialNumber">
+          <dt class="text-muted-foreground">Número de serie</dt>
+          <dd class="text-foreground">{{ asset.serialNumber }}</dd>
         </div>
         <div>
           <dt class="text-muted-foreground">Ubicación</dt>

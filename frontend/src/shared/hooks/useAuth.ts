@@ -45,12 +45,6 @@ export function loadSession(): Promise<void> {
   return loadPromise
 }
 
-async function login(usernameOrEmail: string, password: string): Promise<AuthSession> {
-  const profile = await authApi.login(usernameOrEmail, password)
-  session.value = profile
-  return profile
-}
-
 async function logout(): Promise<void> {
   try {
     await authApi.logout()
@@ -63,24 +57,11 @@ function hasPermission(permission: string): boolean {
   return session.value?.permissions.includes(permission) ?? false
 }
 
-// Guarda en el servidor que ya vio la pantalla de bienvenida y lo refleja en memoria.
-async function markWelcomeSeen(): Promise<void> {
-  if (!session.value || session.value.welcomeSeen) return
-  session.value = { ...session.value, welcomeSeen: true }
-  try {
-    await authApi.markWelcomeSeen()
-  } catch {
-    // Si falla, reaparece en el próximo /me; no es crítico.
-  }
-}
-
 export function useAuth() {
   return {
     session: readonly(session),
     isLoading: readonly(isLoading),
-    login,
     logout,
     hasPermission,
-    markWelcomeSeen,
   }
 }

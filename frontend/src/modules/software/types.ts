@@ -1,4 +1,4 @@
-// Programas, licencias y asignaciones a equipos (software.manage: ADMIN y TECNICO).
+// Programas, licencias y asignaciones a equipos (software.manage: solo ADMIN).
 
 export interface PagedResult<T> {
   items: T[]

@@ -36,7 +36,7 @@ watch(
       <h2 id="activos-ubicacion" class="font-display text-base font-semibold text-foreground">Activos aquí</h2>
       <span v-if="result" class="text-sm text-muted-foreground">{{ result.totalCount }} (incluye sub-ubicaciones)</span>
     </div>
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
     <UiLoading v-else-if="!result">Cargando…</UiLoading>
     <p v-else-if="result.items.length === 0" class="text-sm text-muted-foreground">No hay activos registrados en esta ubicación.</p>
     <ul v-else class="divide-y divide-border">

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import AssistantWidget from '../../modules/assistant/components/AssistantWidget.vue'
-import WelcomeGate from '../../modules/auth/components/WelcomeGate.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '../../shared/components/BrandMark.vue'
+import ThemeToggle from '../../shared/components/ThemeToggle.vue'
 import NavIcon from '../../shared/components/NavIcon.vue'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { NAV_GROUPS, type NavEntry } from '../router/route-meta'
@@ -77,17 +77,20 @@ async function handleLogout() {
         <BrandMark size="h-7 w-7" inverted />
         TecNM Inventario
       </span>
-      <button
-        type="button"
-        :aria-expanded="menuOpen"
-        aria-label="Abrir menú"
-        class="min-h-[44px] min-w-[44px] cursor-pointer rounded-md px-3 text-sidebar-foreground focus-visible:outline-white"
-        @click="menuOpen = !menuOpen"
-      >
-        <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <path d="M4 6h16M4 12h16M4 18h16" />
-        </svg>
-      </button>
+      <span class="flex items-center">
+        <ThemeToggle on-sidebar />
+        <button
+          type="button"
+          :aria-expanded="menuOpen"
+          aria-label="Abrir menú"
+          class="min-h-[44px] min-w-[44px] cursor-pointer rounded-md px-3 text-sidebar-foreground focus-visible:outline-sidebar-foreground"
+          @click="menuOpen = !menuOpen"
+        >
+          <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+      </span>
     </header>
 
     <div v-if="menuOpen" class="fixed inset-0 z-20 bg-sidebar/60 md:hidden" aria-hidden="true" @click="menuOpen = false" />
@@ -125,7 +128,7 @@ async function handleLogout() {
                 :to="item.to"
                 :aria-current="isActive(item.to) ? 'page' : undefined"
                 :class="[
-                  'flex min-h-[44px] items-center gap-3 px-3 text-sm transition-colors duration-200 focus-visible:outline-white md:min-h-[36px]',
+                  'flex min-h-[44px] items-center gap-3 px-3 text-sm transition-colors duration-200 focus-visible:outline-sidebar-foreground md:min-h-[36px]',
                   isActive(item.to)
                     ? 'rounded-l-lg font-semibold text-primary'
                     : 'mr-3 rounded-lg text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground',
@@ -146,13 +149,13 @@ async function handleLogout() {
         </div>
       </nav>
 
-      <div class="flex items-center gap-1 border-t border-white/15 p-3">
+      <div class="flex items-center gap-1 border-t border-sidebar-foreground/15 p-3">
         <RouterLink
           to="/profile"
-          class="flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 transition-colors duration-150 hover:bg-sidebar-hover focus-visible:outline-white"
+          class="flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 transition-colors duration-150 hover:bg-sidebar-hover focus-visible:outline-sidebar-foreground"
           @click="menuOpen = false"
         >
-          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white font-display text-sm font-semibold text-primary" aria-hidden="true">
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-card font-display text-sm font-semibold text-primary" aria-hidden="true">
             {{ initial }}
           </span>
           <span class="min-w-0 flex-1">
@@ -164,7 +167,7 @@ async function handleLogout() {
           type="button"
           aria-label="Cerrar sesión"
           title="Cerrar sesión"
-          class="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-sidebar-muted transition-colors duration-150 hover:bg-sidebar-hover hover:text-sidebar-foreground focus-visible:outline-white"
+          class="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-sidebar-muted transition-colors duration-150 hover:bg-sidebar-hover hover:text-sidebar-foreground focus-visible:outline-sidebar-foreground"
           @click="handleLogout"
         >
           <NavIcon :paths="['M10 4H5v16h5', 'M15 8l4 4-4 4M19 12H9']" />
@@ -172,18 +175,25 @@ async function handleLogout() {
       </div>
     </aside>
 
-    <!-- pb: el botón del asistente no tapa el final de la página. -->
-    <main class="min-w-0 flex-1 p-4 pb-24 pt-20 md:px-10 md:pb-24 md:pt-9">
-      <div :key="route.path" class="page-enter mx-auto max-w-6xl">
-        <slot />
+    <div class="flex min-w-0 flex-1 flex-col">
+      <!-- Barra superior (escritorio): quién eres y el selector de tema; en móvil van en la barra fija y el menú. -->
+      <div class="hidden items-center justify-end gap-3 px-10 pt-3 md:flex">
+        <span v-if="session" class="text-right text-xs leading-tight text-muted-foreground">
+          <span class="block text-sm font-medium text-foreground">{{ session.firstName }} {{ session.lastName }}</span>
+          {{ session.roleName }}
+        </span>
+        <ThemeToggle />
       </div>
-    </main>
+      <!-- pb: el botón del asistente no tapa el final de la página. -->
+      <main class="min-w-0 flex-1 p-4 pb-24 pt-20 md:px-10 md:pb-24 md:pt-4">
+        <div :key="route.path" class="page-enter mx-auto max-w-6xl">
+          <slot />
+        </div>
+      </main>
+    </div>
 
     <!-- Asistente IA: solo si el rol lo permite; el componente se oculta solo si el modelo no responde. -->
     <AssistantWidget v-if="hasPermission('assistant.use')" />
-
-    <!-- Bienvenida de primer ingreso (SSO de profesor/personal); se muestra una vez. -->
-    <WelcomeGate />
   </div>
 </template>
 

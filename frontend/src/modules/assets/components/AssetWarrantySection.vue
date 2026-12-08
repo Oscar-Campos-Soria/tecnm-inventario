@@ -97,7 +97,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
       <h2 id="garantias" class="font-display text-base font-semibold text-foreground">Garantías</h2>
       <UiButton @click="openForm">Registrar garantía</UiButton>
     </div>
-    <p v-if="listError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ listError }}</p>
+    <p v-if="listError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ listError }}</p>
     <UiLoading v-if="!items && !listError">Cargando garantías…</UiLoading>
     <p v-else-if="items && items.length === 0" class="text-sm text-muted-foreground">Sin garantías registradas.</p>
     <ul v-else-if="items" class="space-y-2">
@@ -140,7 +140,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
           <label :for="ids.coverage" class="mb-1 block text-sm font-medium text-foreground">Cobertura (opcional)</label>
           <input :id="ids.coverage" v-model="form.coverage" type="text" maxlength="255" :class="field" placeholder="Partes y mano de obra" />
         </div>
-        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
         <div class="flex justify-end gap-2">
           <UiButton :disabled="saving" @click="open = false">Cancelar</UiButton>
           <UiButton type="submit" variant="primary" :disabled="saving">{{ saving ? 'Guardando…' : 'Registrar' }}</UiButton>

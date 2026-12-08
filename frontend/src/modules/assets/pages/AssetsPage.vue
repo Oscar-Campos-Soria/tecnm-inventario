@@ -124,7 +124,7 @@ async function printLabels() {
       <span class="font-medium text-foreground">{{ selected.size }} {{ selected.size === 1 ? 'equipo elegido' : 'equipos elegidos' }}</span>
       <UiButton variant="primary" :disabled="printing" @click="printLabels">{{ printing ? 'Generando…' : 'Imprimir etiquetas (PDF)' }}</UiButton>
       <UiButton @click="selected = new Set()">Quitar selección</UiButton>
-      <p v-if="labelError" role="alert" class="w-full text-destructive">{{ labelError }}</p>
+      <p v-if="labelError" role="alert" class="w-full text-destructive-ink">{{ labelError }}</p>
     </div>
 
     <div role="group" aria-label="Filtrar por estado" class="flex flex-wrap gap-2">
@@ -140,7 +140,7 @@ async function printLabels() {
         ]"
         @click="status = s.code"
       >
-        <span v-if="s.code" :class="['size-2.5 rounded-full ring-2 ring-white', assetStatusView(s.code).fill]" aria-hidden="true" />
+        <span v-if="s.code" :class="['size-2.5 rounded-full ring-2 ring-card', assetStatusView(s.code).fill]" aria-hidden="true" />
         {{ s.name }}
       </button>
     </div>
@@ -181,7 +181,7 @@ async function printLabels() {
       </div>
     </form>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
     <UiLoading v-if="!result && !error">Cargando activos…</UiLoading>
 

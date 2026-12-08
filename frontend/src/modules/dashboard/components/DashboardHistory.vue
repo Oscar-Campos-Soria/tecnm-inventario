@@ -95,7 +95,7 @@ const recent = computed(() => (months.value ?? []).slice(-6).reverse())
 <template>
   <section aria-labelledby="historial" class="space-y-3">
     <h2 id="historial" class="font-display text-lg font-medium text-foreground">Últimos 12 meses</h2>
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
     <UiLoading v-else-if="!months">Cargando historial…</UiLoading>
     <template v-else>
       <div class="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

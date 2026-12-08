@@ -107,7 +107,7 @@ const cost = computed(() => (detail.value?.cost == null ? null : money.format(de
     <RouterLink to="/maintenance?tab=lista" class="text-sm text-primary underline-offset-2 hover:underline">Volver a la lista de mantenimientos</RouterLink>
   </div>
 
-  <p v-else-if="state === 'error' || !detail" role="alert" class="text-sm text-destructive">No se pudo cargar el mantenimiento.</p>
+  <p v-else-if="state === 'error' || !detail" role="alert" class="text-sm text-destructive-ink">No se pudo cargar el mantenimiento.</p>
 
   <div v-else class="space-y-6">
     <header class="space-y-1">

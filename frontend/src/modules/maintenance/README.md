@@ -33,8 +33,8 @@ el aviso del modal de baja (`AssetDisposalSection.vue`) reutilizan `api.ts`, `lo
 | `/maintenance` | `MaintenancePage.vue` (`?tab=calendario|lista`, `days`, filtros) | `maintenance.view` | "Mantenimiento", área Soporte, orden 45 |
 | `/maintenance/:maintenanceId` | `MaintenanceDetailPage.vue` | `maintenance.view` | — |
 
-- `maintenance.view` (ADMIN, TECNICO, RESPONSABLE_AREA): calendario, lista y detalle.
-- `maintenance.manage` (ADMIN, TECNICO): altas, iniciar, completar, cancelar, editar, lista de técnicos y evidencias.
+- `maintenance.view` (solo ADMIN): calendario, lista y detalle.
+- `maintenance.manage` (solo ADMIN): altas, iniciar, completar, cancelar, editar, lista de técnicos y evidencias.
   Sin manage no se muestra la sección de evidencias (listar y subir lo exige el backend).
 - `maintenance.delete` (ADMIN): eliminar (borrado lógico).
 - Los permisos salen de `useAuth().hasPermission` (`GET /api/auth/me`); ocultar un botón es solo UX: el servidor valida.

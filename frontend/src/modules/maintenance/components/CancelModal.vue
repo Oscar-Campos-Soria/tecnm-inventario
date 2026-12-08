@@ -55,7 +55,7 @@ function close() {
           :aria-invalid="counter.over"
           class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
         />
-        <p :id="counterId" :class="['mt-1 text-right text-xs', counter.over ? 'font-semibold text-destructive' : 'text-muted-foreground']">
+        <p :id="counterId" :class="['mt-1 text-right text-xs', counter.over ? 'font-semibold text-destructive-ink' : 'text-muted-foreground']">
           {{ counter.label }}
         </p>
       </div>

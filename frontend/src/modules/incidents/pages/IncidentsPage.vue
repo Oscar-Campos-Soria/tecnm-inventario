@@ -102,7 +102,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
 <template>
   <div v-if="!viewGranted" class="space-y-3">
     <h1 class="font-display text-2xl font-semibold text-foreground">Incidentes</h1>
-    <p role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+    <p role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
       No tienes permiso para ver el módulo de incidentes.
     </p>
   </div>
@@ -170,7 +170,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
       <UiButton v-if="hasFilters" class="mt-3" @click="clearFilters">Limpiar filtros</UiButton>
     </form>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
     <UiLoading v-if="loading && !result">Cargando incidentes…</UiLoading>
 

@@ -230,7 +230,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
     <RouterLink to="/assets" class="text-sm text-primary underline-offset-2 hover:underline">Volver a activos</RouterLink>
   </div>
 
-  <p v-else-if="state === 'error' || !detail" role="alert" class="text-sm text-destructive">
+  <p v-else-if="state === 'error' || !detail" role="alert" class="text-sm text-destructive-ink">
     No se pudo cargar la ficha del activo.
   </p>
 
@@ -257,7 +257,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
       </p>
     </header>
 
-    <p v-if="formError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+    <p v-if="formError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
       {{ formError }}
     </p>
 

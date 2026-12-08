@@ -211,7 +211,7 @@ const FILTERS: (RecordStatus | 'TODOS')[] = ['TODOS', 'PENDIENTE', 'ENCONTRADO',
     <p class="font-medium text-foreground">Conteo no encontrado</p>
     <RouterLink to="/inventory" class="text-sm text-primary underline-offset-2 hover:underline">Volver a levantamiento</RouterLink>
   </div>
-  <p v-else-if="state === 'error' || !session" role="alert" class="text-sm text-destructive">No se pudo cargar el conteo.</p>
+  <p v-else-if="state === 'error' || !session" role="alert" class="text-sm text-destructive-ink">No se pudo cargar el conteo.</p>
 
   <div v-else class="space-y-5">
     <header class="space-y-2">
@@ -232,7 +232,7 @@ const FILTERS: (RecordStatus | 'TODOS')[] = ['TODOS', 'PENDIENTE', 'ENCONTRADO',
       </div>
     </header>
 
-    <p v-if="pageError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ pageError }}</p>
+    <p v-if="pageError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ pageError }}</p>
 
     <!-- Escaneo -->
     <section v-if="isOpen" aria-labelledby="escanear" class="space-y-3 rounded-lg border border-border bg-card p-5">
@@ -265,7 +265,7 @@ const FILTERS: (RecordStatus | 'TODOS')[] = ['TODOS', 'PENDIENTE', 'ENCONTRADO',
         role="status"
         :class="[
           'rounded-md px-3 py-2 text-sm font-medium',
-          feedback.kind === 'ok' ? 'bg-success/10 text-success' : feedback.kind === 'warn' ? 'bg-priority-high/10 text-priority-high' : 'bg-destructive/10 text-destructive',
+          feedback.kind === 'ok' ? 'bg-success/10 text-success' : feedback.kind === 'warn' ? 'bg-priority-high/10 text-priority-high' : 'bg-destructive/10 text-destructive-ink',
         ]"
       >
         {{ feedback.text }}

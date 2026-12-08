@@ -160,7 +160,7 @@ const buttonClass =
       </template>
     </div>
 
-    <p v-if="error" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
     <UiLoading v-if="items === null && !error">Cargando archivos…</UiLoading>
     <p v-else-if="items !== null && items.length === 0" class="text-sm text-muted-foreground">{{ emptyText }}</p>
@@ -192,7 +192,7 @@ const buttonClass =
           type="button"
           :aria-label="`Eliminar ${file.fileName}`"
           :disabled="deleting !== null"
-          class="min-h-[44px] cursor-pointer rounded-md px-2 text-xs text-muted-foreground underline-offset-2 hover:text-destructive hover:underline disabled:cursor-wait disabled:opacity-60"
+          class="min-h-[44px] cursor-pointer rounded-md px-2 text-xs text-muted-foreground underline-offset-2 hover:text-destructive-ink hover:underline disabled:cursor-wait disabled:opacity-60"
           @click="handleDelete(file)"
         >
           {{ deleting === file.documentId ? 'Eliminando…' : 'Eliminar' }}

@@ -64,7 +64,7 @@ function dueClass(row: ScheduleRow): string {
       </label>
     </div>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
     <UiLoading v-else-if="!schedule">Cargando calendario…</UiLoading>
 
     <template v-else>

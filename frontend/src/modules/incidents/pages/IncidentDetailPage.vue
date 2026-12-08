@@ -141,7 +141,7 @@ const assetNote = computed(() => {
     <RouterLink to="/incidents" class="text-sm text-primary underline-offset-2 hover:underline">Volver a incidentes</RouterLink>
   </div>
 
-  <p v-else-if="state === 'error' || !detail" role="alert" class="text-sm text-destructive">No se pudo cargar el incidente.</p>
+  <p v-else-if="state === 'error' || !detail" role="alert" class="text-sm text-destructive-ink">No se pudo cargar el incidente.</p>
 
   <div v-else class="space-y-6">
     <header class="space-y-1">
@@ -155,7 +155,7 @@ const assetNote = computed(() => {
     </header>
 
     <p v-if="notice" role="status" class="rounded-md bg-success/10 px-3 py-2 text-sm text-success">{{ notice }}</p>
-    <p v-if="pageError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ pageError }}</p>
+    <p v-if="pageError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ pageError }}</p>
 
     <section aria-labelledby="activo-afectado" class="rounded-lg border border-border bg-card p-5">
       <h2 id="activo-afectado" class="mb-3 font-display text-base font-semibold text-foreground">Activo afectado</h2>

@@ -15,7 +15,7 @@ incidente es el registro técnico del activo (se liga, no se mezcla).
 ## Permisos
 
 - `tickets.create` (todos los roles): levantar, ver y comentar **sus** tickets, cancelar, confirmar o reabrir.
-- `tickets.manage` (ADMIN, TECNICO): bandeja completa, asignar, prioridad, esperar respuesta, resolver, notas internas, crear/ligar incidente (además requiere `incidents.create`).
+- `tickets.manage` (solo ADMIN): bandeja completa, asignar, prioridad, esperar respuesta, resolver, notas internas, crear/ligar incidente (además requiere `incidents.create`).
 - El servidor decide la visibilidad: un ticket ajeno responde 404 ("Ticket no encontrado"). `canManage` del detalle viene del servidor.
 
 ## Endpoints

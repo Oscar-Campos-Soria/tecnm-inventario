@@ -148,9 +148,9 @@ function toggle(locationId: number) {
       </div>
     </header>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
-    <p v-if="state === 'error'" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+    <p v-if="state === 'error'" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
       No se pudieron cargar las ubicaciones.
     </p>
 

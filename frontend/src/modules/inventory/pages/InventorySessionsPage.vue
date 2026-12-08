@@ -76,7 +76,7 @@ const fieldClass = 'min-h-[44px] w-full rounded-md border border-border bg-backg
       <UiButton variant="primary" @click="openForm">Nuevo conteo</UiButton>
     </header>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
     <UiLoading v-if="!result && !error">Cargando…</UiLoading>
     <div v-else-if="result && result.items.length === 0" class="rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
       Aún no hay conteos. Abre uno para empezar a revisar un edificio o laboratorio.
@@ -119,7 +119,7 @@ const fieldClass = 'min-h-[44px] w-full rounded-md border border-border bg-backg
           </select>
           <p class="mt-1 text-xs text-muted-foreground">Incluye todas sus sub-ubicaciones. La lista esperada son los equipos registrados ahí.</p>
         </div>
-        <p v-if="formError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ formError }}</p>
+        <p v-if="formError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ formError }}</p>
         <div class="flex justify-end gap-2">
           <UiButton :disabled="saving" @click="open = false">Cancelar</UiButton>
           <UiButton type="submit" variant="primary" :disabled="saving">{{ saving ? 'Abriendo…' : 'Abrir conteo' }}</UiButton>

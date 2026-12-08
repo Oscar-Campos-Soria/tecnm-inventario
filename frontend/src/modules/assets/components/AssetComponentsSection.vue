@@ -10,7 +10,7 @@ import { assetsApi } from '../api'
 import type { AssetComponentItem, CatalogItem } from '../types'
 import { confirmDialog } from '../../../shared/hooks/useConfirm'
 
-// Hardware interno del equipo (components.manage: ADMIN y TECNICO).
+// Hardware interno del equipo (components.manage: solo ADMIN).
 const props = defineProps<{ assetId: number; disposed: boolean; componentTypes: CatalogItem[] }>()
 
 const { hasPermission } = useAuth()
@@ -117,7 +117,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
       <h2 id="componentes" class="font-display text-base font-semibold text-foreground">Componentes</h2>
       <UiButton v-if="!disposed" @click="openForm(null)">Agregar componente</UiButton>
     </div>
-    <p v-if="listError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ listError }}</p>
+    <p v-if="listError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ listError }}</p>
     <UiLoading v-if="!items && !listError">Cargando componentes…</UiLoading>
     <template v-else-if="items">
       <p v-if="current.length === 0" class="text-sm text-muted-foreground">
@@ -186,7 +186,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
             <input :id="ids.date" v-model="form.date" type="date" :max="todayIso()" :class="field" />
           </div>
         </div>
-        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
         <div class="flex justify-end gap-2">
           <UiButton :disabled="saving" @click="open = false">Cancelar</UiButton>
           <UiButton type="submit" variant="primary" :disabled="saving">{{ saving ? 'Guardando…' : submitLabel }}</UiButton>

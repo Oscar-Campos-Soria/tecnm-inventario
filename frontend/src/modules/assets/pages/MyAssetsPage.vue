@@ -38,7 +38,7 @@ function title(asset: MyAsset): string {
       <p class="mt-1 text-sm text-muted-foreground">Los equipos del instituto que tienes a tu cargo. Si alguno falla, repórtalo desde aquí.</p>
     </header>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
     <UiLoading v-if="loading">Cargando tus equipos…</UiLoading>
 

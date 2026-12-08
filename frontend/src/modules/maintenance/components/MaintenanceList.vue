@@ -195,8 +195,8 @@ const field = 'min-h-[44px] rounded-md border border-border bg-background px-2.5
       </div>
     </form>
 
-    <p v-if="rangeError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ rangeError }}</p>
-    <p v-else-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="rangeError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ rangeError }}</p>
+    <p v-else-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
     <UiLoading v-if="loading && !result">Cargando mantenimientos…</UiLoading>
     <p v-else-if="result && result.items.length === 0" class="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">

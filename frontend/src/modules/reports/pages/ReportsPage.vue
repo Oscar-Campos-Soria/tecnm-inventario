@@ -70,7 +70,7 @@ const label = 'mb-1 block text-xs font-medium text-secondary'
       <p class="mt-1 text-sm text-muted-foreground">Descarga el inventario en Excel para trabajarlo o en PDF para imprimirlo o archivarlo.</p>
     </header>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
 
     <ul class="grid gap-3 lg:grid-cols-2">
       <li v-for="r in REPORTS" :key="r.code" class="flex flex-col rounded-xl border border-border bg-card p-5">

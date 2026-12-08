@@ -138,7 +138,7 @@ async function cancelTicket() {
     <RouterLink to="/tickets" class="text-sm text-primary underline-offset-2 hover:underline">Volver a tickets</RouterLink>
   </div>
 
-  <p v-else-if="state === 'error' || !ticket" role="alert" class="text-sm text-destructive">No se pudo cargar el ticket.</p>
+  <p v-else-if="state === 'error' || !ticket" role="alert" class="text-sm text-destructive-ink">No se pudo cargar el ticket.</p>
 
   <div v-else class="space-y-5">
     <header class="space-y-2">
@@ -160,7 +160,7 @@ async function cancelTicket() {
     </header>
 
     <p v-if="notice" role="status" class="rounded-md bg-priority-high/10 px-3 py-2 text-sm text-priority-high">{{ notice }}</p>
-    <p v-if="actionError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ actionError }}</p>
+    <p v-if="actionError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ actionError }}</p>
 
     <!-- Resuelto: el solicitante confirma o reabre; si no contesta, se cierra solo. -->
     <section v-if="ticket.status === 'RESUELTO' && isRequester" class="rounded-lg border border-success/40 bg-success/5 p-5" aria-labelledby="confirmar">

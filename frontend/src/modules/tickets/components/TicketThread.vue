@@ -94,7 +94,7 @@ function isSystem(username: string) {
             :class="[
               'max-w-[85%] rounded-lg px-3.5 py-2.5 text-sm',
               comment.isInternal
-                ? 'border border-amber-300 bg-amber-50 text-amber-950'
+                ? 'border border-state-maintenance/60 bg-state-maintenance/15 text-foreground'
                 : comment.authorId === currentUserId
                   ? 'rounded-tr-sm bg-primary text-on-primary'
                   : 'rounded-tl-sm border border-border bg-background text-foreground',
@@ -127,10 +127,10 @@ function isSystem(username: string) {
         :placeholder="placeholder"
         :class="[
           'w-full rounded-md border px-3 py-2 text-sm text-foreground',
-          isInternal ? 'border-amber-300 bg-amber-50' : 'border-border bg-background',
+          isInternal ? 'border-state-maintenance/60 bg-state-maintenance/15' : 'border-border bg-background',
         ]"
       />
-      <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+      <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <label v-if="ticket.canManage" class="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-foreground">
           <input v-model="isInternal" type="checkbox" class="h-4 w-4 cursor-pointer" />

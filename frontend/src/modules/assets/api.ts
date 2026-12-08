@@ -108,7 +108,7 @@ export const assetsApi = {
   suppliers() {
     return http.get<PagedResult<SupplierOption>>('/api/suppliers?pageSize=100').then((page) => page.items)
   },
-  // Componentes internos (components.manage: ADMIN y TECNICO).
+  // Componentes internos (components.manage: solo ADMIN).
   components(assetId: number, includeRemoved: boolean) {
     return http.get<AssetComponentItem[]>(`/api/assets/${assetId}/components${buildQuery({ includeRemoved })}`)
   },
@@ -135,7 +135,7 @@ export const assetsApi = {
   registerOperatingSystem(assetId: number, input: { osName: string; osVersion: string | null; installedAt: string | null }) {
     return http.post<{ assetOsHistoryId: number }>(`/api/assets/${assetId}/os`, input)
   },
-  // Software instalado (software.manage: ADMIN y TECNICO).
+  // Software instalado (software.manage: solo ADMIN).
   software(assetId: number, includeHistory: boolean) {
     return http.get<AssetSoftwareItem[]>(`/api/assets/${assetId}/software${buildQuery({ includeHistory })}`)
   },

@@ -76,7 +76,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
       <h2 id="sistema-operativo" class="font-display text-base font-semibold text-foreground">Sistema operativo</h2>
       <UiButton v-if="!disposed" @click="openForm">{{ current ? 'Registrar cambio' : 'Registrar sistema operativo' }}</UiButton>
     </div>
-    <p v-if="listError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ listError }}</p>
+    <p v-if="listError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ listError }}</p>
     <UiLoading v-if="!items && !listError">Cargando sistema operativo…</UiLoading>
     <template v-else-if="items">
       <p v-if="!current" class="text-sm text-muted-foreground">Sin sistema operativo registrado.</p>
@@ -119,7 +119,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
             <input :id="ids.date" v-model="form.date" type="date" :max="todayIso()" :class="field" />
           </div>
         </div>
-        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
         <div class="flex justify-end gap-2">
           <UiButton :disabled="saving" @click="open = false">Cancelar</UiButton>
           <UiButton type="submit" variant="primary" :disabled="saving">{{ saving ? 'Guardando…' : 'Registrar' }}</UiButton>

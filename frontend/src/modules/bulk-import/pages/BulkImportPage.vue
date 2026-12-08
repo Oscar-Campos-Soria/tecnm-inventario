@@ -106,7 +106,7 @@ async function commit() {
       </li>
     </ol>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
     <p v-if="created !== null" role="status" class="rounded-md bg-success/10 px-3 py-2 text-sm text-success">
       Se crearon {{ created }} activos. <RouterLink to="/assets" class="font-medium underline">Ver activos</RouterLink>
     </p>
@@ -142,7 +142,7 @@ async function commit() {
               <td class="px-4 py-2.5 text-secondary">{{ r.locationName ?? '—' }}</td>
               <td class="px-4 py-2.5">
                 <span v-if="r.errors.length === 0" class="text-success">Lista</span>
-                <ul v-else class="list-disc space-y-0.5 pl-4 text-destructive">
+                <ul v-else class="list-disc space-y-0.5 pl-4 text-destructive-ink">
                   <li v-for="e in r.errors" :key="e">{{ e }}</li>
                 </ul>
               </td>

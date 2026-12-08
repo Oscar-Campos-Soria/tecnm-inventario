@@ -99,7 +99,7 @@ const input = 'min-h-[44px] rounded-md border border-border bg-background px-2.5
       <label class="flex items-center gap-1.5 text-sm text-secondary" for="h-to">Hasta <input id="h-to" v-model="to" type="date" :class="input" /></label>
     </div>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
     <UiLoading v-if="!result && !error">Cargando historial…</UiLoading>
     <p v-else-if="result && result.items.length === 0" class="text-sm text-muted-foreground">Sin movimientos con esos filtros.</p>
 

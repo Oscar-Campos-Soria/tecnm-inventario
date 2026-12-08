@@ -147,7 +147,7 @@ async function handleDelete() {
     <RouterLink to="/locations" class="text-sm text-primary underline-offset-2 hover:underline">Volver a ubicaciones</RouterLink>
   </div>
 
-  <p v-else-if="state === 'error' || !detail" role="alert" class="text-sm text-destructive">No se pudo cargar la ubicación.</p>
+  <p v-else-if="state === 'error' || !detail" role="alert" class="text-sm text-destructive-ink">No se pudo cargar la ubicación.</p>
 
   <div v-else class="space-y-6">
     <header class="space-y-1">
@@ -176,7 +176,7 @@ async function handleDelete() {
       </div>
     </header>
 
-    <p v-if="pageError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ pageError }}</p>
+    <p v-if="pageError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ pageError }}</p>
 
     <section aria-labelledby="datos-generales" class="rounded-lg border border-border bg-card p-5">
       <h2 id="datos-generales" class="mb-3 font-display text-base font-semibold text-foreground">Datos generales</h2>
