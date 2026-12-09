@@ -14,6 +14,20 @@ const routes: RouteRecordRaw[] = [
       },
     },
   },
+  {
+    path: '/panel',
+    name: 'panel',
+    component: () => import('./pages/PanelPage.vue'),
+    meta: {
+      permission: 'dashboard.view',
+      nav: {
+        label: 'Panel',
+        order: 11,
+        permission: 'dashboard.view',
+        icon: ['M4 20V10M10 20V4M16 20v-7M22 20H2'],
+      },
+    },
+  },
 ]
 
 export default routes
