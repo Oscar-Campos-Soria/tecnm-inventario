@@ -4,7 +4,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     name: 'dashboard',
-    component: () => import('./pages/DashboardPage.vue'),
+    component: () => import('./views/DashboardPage.vue'),
     meta: {
       nav: {
         label: 'Inicio',
@@ -17,7 +17,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/panel',
     name: 'panel',
-    component: () => import('./pages/PanelPage.vue'),
+    component: () => import('./views/PanelPage.vue'),
     meta: {
       permission: 'dashboard.view',
       nav: {

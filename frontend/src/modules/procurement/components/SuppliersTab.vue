@@ -40,6 +40,7 @@ function openForm(s: Supplier | null) {
 }
 
 async function submit() {
+  if (saving.value) return
   if (!form.value.name.trim()) {
     formError.value = 'El nombre es obligatorio.'
     return
@@ -65,12 +66,16 @@ async function submit() {
 }
 
 async function remove(s: Supplier) {
+  if (saving.value) return
   if (!await confirmDialog(`¿Eliminar al proveedor ${s.name}?`)) return
+  saving.value = true
   try {
     await procurementApi.deleteSupplier(s)
     load()
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'No se pudo eliminar el proveedor.'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -106,7 +111,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
             <td class="px-4 py-3">
               <div class="flex justify-end gap-2">
                 <UiButton @click="openForm(s)">Editar</UiButton>
-                <UiButton variant="danger" @click="remove(s)">Eliminar</UiButton>
+                <UiButton variant="danger" :disabled="saving" @click="remove(s)">Eliminar</UiButton>
               </div>
             </td>
           </tr>

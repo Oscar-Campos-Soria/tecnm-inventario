@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId } from 'vue'
-import { ticketsApi } from '../../tickets/api'
-import { REQUESTER_PRIORITIES } from '../../tickets/labels'
-import type { LocationOption, TicketCatalogs } from '../../tickets/types'
+import { ticketsApi, REQUESTER_PRIORITIES } from '../../tickets'
+import type { LocationOption, TicketCatalogs } from '../../tickets'
 import { assistantApi } from '../api'
 import { WIZARD_STEPS, WIZARD_TITLES, buildDraft, emptyAnswers, progressLabel, stepComplete } from '../ticketWizard'
 import type { MyAsset } from '../types'

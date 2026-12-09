@@ -44,6 +44,7 @@ watch(
 )
 
 async function handleSubmit() {
+  if (saving.value) return
   error.value = ''
   if (!assetId.value || !typeId.value || !title.value.trim()) {
     error.value = 'Elige el equipo y el tipo de incidente, y escribe un título.'

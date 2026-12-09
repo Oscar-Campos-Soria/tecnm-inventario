@@ -1,7 +1,8 @@
+using TecnmInventario.Api.Modules.Maintenance;
 using Microsoft.Extensions.Caching.Memory;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Dashboard.GetSummary;
+using TecnmInventario.Api.Modules.Dashboard;
 using SoftwareEntity = TecnmInventario.Api.Core.Entities.Software;
 
 namespace TecnmInventario.Api.Tests.Integration;
@@ -45,10 +46,11 @@ public sealed class DashboardSummaryIntegrationTests : PostgresTestBase
         h.Context.SaveChanges();
 
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var handler = new GetDashboardSummaryHandler(
-            h.Context, cache, TimeProvider.System, new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        var maintenance = new MaintenanceService(h.Context, null!, null!, null!, null!, null!, TimeProvider.System,
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), TestRunners.NoValidators, TestRunners.Inline);
+        var handler = new DashboardService(h.Context, cache, TimeProvider.System, maintenance, TestRunners.NoValidators, TestRunners.Inline);
 
-        var summary = await handler.Handle(new GetDashboardSummaryQuery(), default);
+        var summary = await handler.GetDashboardSummaryAsync(new GetDashboardSummaryQuery(), default);
 
         Assert.Equal(2, summary.TotalAssets);
         Assert.Equal(1, summary.AssetsByStatus.Single(s => s.Code == AssetStatusCodes.DadoDeBaja).Count);
@@ -60,6 +62,6 @@ public sealed class DashboardSummaryIntegrationTests : PostgresTestBase
 
         // Dentro de los 60 s se devuelve lo cacheado aunque cambien los datos.
         h.AddAsset(AssetStatusCodes.Disponible);
-        Assert.Same(summary, await handler.Handle(new GetDashboardSummaryQuery(), default));
+        Assert.Same(summary, await handler.GetDashboardSummaryAsync(new GetDashboardSummaryQuery(), default));
     }
 }

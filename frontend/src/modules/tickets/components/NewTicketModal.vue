@@ -105,6 +105,7 @@ function onPhoto(event: Event) {
 }
 
 async function handleSubmit() {
+  if (submitting.value) return
   error.value = ''
   if (categoryId.value === null) {
     error.value = 'Elige qué tipo de ayuda necesitas.'

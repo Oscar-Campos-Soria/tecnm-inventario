@@ -1,8 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
-using TecnmInventario.Api.Features.Assets.Assignments.CreateAssetAssignment;
-using TecnmInventario.Api.Features.Assets.Assignments.EndAssetAssignment;
+using TecnmInventario.Api.Modules.Assets;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -26,7 +25,7 @@ public sealed class AssetMovementsAssignmentsIntegrationTests : PostgresTestBase
         using var h = await AssetFlowsHarness.CreatePostgresAsync(db);
         var asset = h.AddAsset(AssetStatusCodes.Disponible);
 
-        await h.Assign.Handle(
+        await h.Assign.CreateAssetAssignmentAsync(
             new CreateAssetAssignmentCommand(
                 asset.AssetId, 1, AssetFlowsHarness.TechnicianId, 1, AssetFlowsHarness.LocationA, null, null),
             default);
@@ -55,7 +54,7 @@ public sealed class AssetMovementsAssignmentsIntegrationTests : PostgresTestBase
         var asset = h.AddAsset(AssetStatusCodes.Asignado);
         var assignment = h.AddAssignment(asset.AssetId);
 
-        await h.Return.Handle(
+        await h.Return.EndAssetAssignmentAsync(
             new EndAssetAssignmentCommand(asset.AssetId, 1, assignment.AssetAssignmentId), default);
 
         Assert.Equal(AssetStatusCodes.Disponible, h.StatusOf(asset.AssetId).AssetStatus.Code);
@@ -78,7 +77,7 @@ public sealed class AssetMovementsAssignmentsIntegrationTests : PostgresTestBase
         var asset = h.AddAsset(AssetStatusCodes.Asignado);
         var assignment = h.AddAssignment(asset.AssetId);
 
-        await h.Return.Handle(
+        await h.Return.EndAssetAssignmentAsync(
             new EndAssetAssignmentCommand(asset.AssetId, 1, assignment.AssetAssignmentId), default);
 
         // Releer la versión tras la primera devolución: el reintento con
@@ -86,9 +85,9 @@ public sealed class AssetMovementsAssignmentsIntegrationTests : PostgresTestBase
         var freshVersion = h.Context.Assets.AsNoTracking()
             .Single(a => a.AssetId == asset.AssetId).Version;
         var ex = await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            h.Return.Handle(
+            h.Return.EndAssetAssignmentAsync(
                 new EndAssetAssignmentCommand(asset.AssetId, freshVersion, assignment.AssetAssignmentId),
-                default).AsTask());
+                default));
 
         Assert.Contains("ya fue devuelta", ex.Message);
     }
@@ -100,7 +99,7 @@ public sealed class AssetMovementsAssignmentsIntegrationTests : PostgresTestBase
         using var h = await AssetFlowsHarness.CreatePostgresAsync(db);
         var asset = h.AddAsset(AssetStatusCodes.Disponible);
 
-        var result = await h.Assign.Handle(
+        var result = await h.Assign.CreateAssetAssignmentAsync(
             new CreateAssetAssignmentCommand(
                 asset.AssetId, asset.Version, AssetFlowsHarness.TechnicianId, 1,
                 AssetFlowsHarness.LocationA, null, null),

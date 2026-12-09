@@ -50,8 +50,8 @@ public sealed class SoftDeleteAuditor : ISoftDeleteAuditor
         // DeletedAt, UpdatedAt y Version los actualizan los triggers de
         // Postgres (prevent_invalid_soft_delete y touch_version).
 
-        // Si ya hay una transacción abierta (por ejemplo, un comando marcado
-        // con ITransactionalCommand), el dueño es el llamador: aquí solo se
+        // Si ya hay una transacción abierta (por ejemplo, un método dentro de
+        // ITransactionRunner), el dueño es el llamador: aquí solo se
         // reutiliza y NO se confirma ni se revierte.
         var ownsTransaction = !_transactionFactory.HasActiveTransaction;
         await using var transaction = ownsTransaction

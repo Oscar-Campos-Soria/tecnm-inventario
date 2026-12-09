@@ -58,6 +58,7 @@
     <Content Include="..\..\..\scripts\add-central-session.sql" Link="Sql\add-central-session.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\add-cli-auth-codes.sql" Link="Sql\add-cli-auth-codes.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\add-mail-outbox.sql" Link="Sql\add-mail-outbox.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\scripts\add-timeline-views-and-row-locks.sql" Link="Sql\add-timeline-views-and-row-locks.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\solo-logincontrol.sql" Link="Sql\solo-logincontrol.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

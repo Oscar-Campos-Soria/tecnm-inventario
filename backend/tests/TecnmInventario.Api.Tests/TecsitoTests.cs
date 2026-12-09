@@ -7,8 +7,7 @@ using TecnmInventario.Api.Common.Authorization;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Assistant.GetBriefing;
-using TecnmInventario.Api.Features.Assistant.Shared;
+using TecnmInventario.Api.Modules.Assistant;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -99,7 +98,7 @@ public class TecsitoTests
         db.TicketCategories.Add(new TicketCategory { TicketCategoryId = 1, Code = "RED", Name = "Red", CreatedAt = now, UpdatedAt = now, Version = 1 });
         db.SaveChanges();
         var catalog = await AiCatalog.LoadAsync(db, CancellationToken.None);
-        // Mediator nulo: cualquier intento de enviar CreateTicket explotaría.
+        // Services nulos: cualquier intento de enviar CreateTicket explotaría.
         var ctx = new ToolContext(null!, db, catalog, now, new HashSet<string>());
 
         var result = await new ProposeTicketTool().ExecuteAsync(
@@ -108,6 +107,9 @@ public class TecsitoTests
         Assert.Equal("Sin internet", (string)result.Data["borrador"]!["titulo"]!);
         Assert.Empty(db.Tickets);
     }
+
+    private static AssistantService NewService(TecnmInventario.Api.Data.TecnmInventarioDbContext db, ICurrentUserService me, IRolePermissionService perms) =>
+        new(null!, null!, null!, me, null!, NullLogger<AssistantService>.Instance, db, perms, Options.Create(new AiOptions()), TestRunners.NoValidators);
 
     private sealed class Perms(bool manager) : IRolePermissionService
     {
@@ -138,13 +140,13 @@ public class TecsitoTests
             Title = $"t{id}", Description = description, CreatedAt = now.AddMinutes(-minutesAgo), UpdatedAt = now, Version = 1,
         };
         db.AddRange(
-            T(1, $"no prende\n{GetBriefingHandler.TicketTag}", minutesAgo: 5),
+            T(1, $"no prende\n{AssistantService.TicketTag}", minutesAgo: 5),
             T(2, "otro", minutesAgo: 30),
-            T(3, $"asignado {GetBriefingHandler.TicketTag}", assigned: 3),
-            T(4, $"cerrado {GetBriefingHandler.TicketTag}", status: "CERRADO"));
+            T(3, $"asignado {AssistantService.TicketTag}", assigned: 3),
+            T(4, $"cerrado {AssistantService.TicketTag}", status: "CERRADO"));
         db.SaveChanges();
 
-        var response = await new GetBriefingHandler(db, new Me("ADMIN"), new Perms(true)).Handle(new GetBriefingQuery(), CancellationToken.None);
+        var response = await NewService(db, new Me("ADMIN"), new Perms(true)).GetBriefingAsync(new GetBriefingQuery(), CancellationToken.None);
 
         Assert.Equal(2, response.Unassigned);
         Assert.Equal(1, response.FromTecsito);
@@ -156,7 +158,7 @@ public class TecsitoTests
     [Fact]
     public async Task Resumen_del_admin_se_niega_a_quien_no_atiende_tickets()
     {
-        var handler = new GetBriefingHandler(TestDb.Create(), new Me("USUARIO_GENERAL"), new Perms(false));
-        await Assert.ThrowsAsync<ForbiddenAccessException>(async () => await handler.Handle(new GetBriefingQuery(), CancellationToken.None));
+        var handler = NewService(TestDb.Create(), new Me("USUARIO_GENERAL"), new Perms(false));
+        await Assert.ThrowsAsync<ForbiddenAccessException>(async () => await handler.GetBriefingAsync(new GetBriefingQuery(), CancellationToken.None));
     }
 }

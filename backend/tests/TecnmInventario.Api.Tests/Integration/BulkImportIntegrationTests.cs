@@ -2,9 +2,7 @@ using System.Text;
 using ClosedXML.Excel;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Errors;
-using TecnmInventario.Api.Features.BulkImport.CommitImport;
-using TecnmInventario.Api.Features.BulkImport.PreviewImport;
-using TecnmInventario.Api.Features.BulkImport.Shared;
+using TecnmInventario.Api.Modules.BulkImport;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -61,22 +59,22 @@ public sealed class BulkImportIntegrationTests : PostgresTestBase
             new[] { "ZZ-IMP-1", "NO_EXISTE", "INT-ALM" },
             new[] { "ZZ-IMP-2", typeName, "NO-EXISTE" },
             new[] { "ZZ-IMP-2", typeCode, "" });
-        var preview = await new PreviewImportHandler(checker).Handle(new PreviewImportQuery(bad), default);
+        var service = new BulkImportService(h.Context, checker, user, new AuditLogService(h.Context, user), null!, null!, TestRunners.NoValidators, TestRunners.Inline);
+        var preview = await service.PreviewImportAsync(new PreviewImportQuery(bad), default);
         Assert.Equal((4, 0), (preview.TotalRows, preview.ValidRows));
         Assert.Contains(preview.Rows[0].Errors, e => e.Contains("ya está en uso"));
         Assert.Contains(preview.Rows[1].Errors, e => e.Contains("NO_EXISTE"));
         Assert.Contains(preview.Rows[2].Errors, e => e.Contains("NO-EXISTE"));
         Assert.Contains(preview.Rows[3].Errors, e => e.Contains("se repite"));
 
-        var commit = new CommitImportHandler(h.Context, checker, user, new AuditLogService(h.Context, user));
-        await Assert.ThrowsAsync<BusinessRuleViolationException>(() => commit.Handle(new CommitImportCommand(bad), default).AsTask());
+                await Assert.ThrowsAsync<BusinessRuleViolationException>(() => service.CommitImportAsync(new CommitImportCommand(bad), default));
         Assert.Equal(0, await db.CountAsync("assets", "inventory_code like 'ZZ-IMP-%'"));
 
         // Válido: tipo por código o por nombre, ubicación por código.
         var good = Xlsx(
             new[] { "ZZ-IMP-1", typeCode, "INT-ALM" },
             new[] { "ZZ-IMP-2", typeName.ToUpperInvariant(), "" });
-        var result = await commit.Handle(new CommitImportCommand(good), default);
+        var result = await service.CommitImportAsync(new CommitImportCommand(good), default);
 
         Assert.Equal(2, result.Created);
         Assert.Equal(2, await db.CountAsync("assets", "inventory_code like 'ZZ-IMP-%'"));

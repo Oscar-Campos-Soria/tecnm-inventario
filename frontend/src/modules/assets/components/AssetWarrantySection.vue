@@ -52,6 +52,7 @@ function openForm() {
 }
 
 async function submit() {
+  if (saving.value) return
   const f = form.value
   if (f.startsOn && f.endsOn && f.endsOn < f.startsOn) {
     error.value = 'La fecha de fin no puede ser anterior a la de inicio.'
@@ -79,12 +80,16 @@ async function submit() {
 }
 
 async function remove(w: WarrantyItem) {
+  if (saving.value) return
   if (!await confirmDialog('¿Eliminar esta garantía?')) return
+  saving.value = true
   try {
     await assetsApi.removeWarranty(w.warrantyId, w.version)
     load()
   } catch (err) {
     listError.value = err instanceof ApiError ? err.message : 'No se pudo eliminar la garantía.'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -109,7 +114,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
           </p>
           <p class="text-xs text-muted-foreground">{{ formatDate(w.startsOn) }} a {{ w.endsOn ? formatDate(w.endsOn) : 'sin fecha de fin' }}<template v-if="w.coverage">, {{ w.coverage }}</template></p>
         </div>
-        <UiButton variant="danger" @click="remove(w)">Eliminar</UiButton>
+        <UiButton variant="danger" :disabled="saving" @click="remove(w)">Eliminar</UiButton>
       </li>
     </ul>
 

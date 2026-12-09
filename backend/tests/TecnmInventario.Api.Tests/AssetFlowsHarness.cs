@@ -5,10 +5,7 @@ using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Assets.Assignments.CreateAssetAssignment;
-using TecnmInventario.Api.Features.Assets.Assignments.EndAssetAssignment;
-using TecnmInventario.Api.Features.Assets.Movements.CreateAssetMovement;
-using TecnmInventario.Api.Features.Assets.Shared;
+using TecnmInventario.Api.Modules.Assets;
 using TecnmInventario.Api.Tests.Integration;
 
 namespace TecnmInventario.Api.Tests;
@@ -35,20 +32,20 @@ internal sealed class AssetFlowsHarness : IDisposable
         OwnsContext = ownsContext;
         _auditLog = new AuditLogService(Context, _currentUser);
         _statusChanger = new AssetStatusChanger(Context, _currentUser, _auditLog);
-        Movement = new CreateAssetMovementHandler(Context, _currentUser, _auditLog);
-        Assign = new CreateAssetAssignmentHandler(Context, _currentUser, _auditLog, _statusChanger);
-        Return = new EndAssetAssignmentHandler(Context, _currentUser, _auditLog, _statusChanger);
+        Movement = new AssetsService(Context, _currentUser, _auditLog, _statusChanger, TestRunners.NoValidators, TestRunners.Inline);
+        Assign = new AssetsService(Context, _currentUser, _auditLog, _statusChanger, TestRunners.NoValidators, TestRunners.Inline);
+        Return = new AssetsService(Context, _currentUser, _auditLog, _statusChanger, TestRunners.NoValidators, TestRunners.Inline);
     }
 
     public TecnmInventarioDbContext Context { get; }
 
     private bool OwnsContext { get; }
 
-    public CreateAssetMovementHandler Movement { get; }
+    public AssetsService Movement { get; }
 
-    public CreateAssetAssignmentHandler Assign { get; }
+    public AssetsService Assign { get; }
 
-    public EndAssetAssignmentHandler Return { get; }
+    public AssetsService Return { get; }
 
     /// <summary>Variante rápida: proveedor InMemory con catálogos sembrados.</summary>
     public static AssetFlowsHarness CreateInMemory()

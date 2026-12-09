@@ -17,7 +17,7 @@
 - Fases: F0 validar OmniRoute y modelos → F1 `IAiClient` genérico + OmniRoute en compose + quitar `ia` → F2 modo guiado
   (circuito, sugerencias por `ToolPrefilter`, formulario por `ToolSchema`, ticket) → F3 conversaciones en Postgres →
   F4 conocimiento en full-text de Postgres (pgvector solo con datos) → F5 escritura con confirmación.
-- Specs afectadas: `specs/assistant.spec.md`, `specs/deployment.spec.md` ("Asistente IA"), `specs/bulk-import-ai.spec.md`.
+- Specs afectadas: `backend/Modules/Assistant/specs/assistant.spec.md`, `specs/deployment.spec.md` ("Asistente IA"), `backend/Modules/BulkImport/specs/bulk-import-ai.spec.md`.
 
 ## Tareas
 

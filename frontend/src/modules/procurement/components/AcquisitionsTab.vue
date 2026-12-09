@@ -54,12 +54,16 @@ async function show(a: AcquisitionSummary) {
 }
 
 async function remove(a: AcquisitionSummary) {
+  if (saving.value) return
   if (!await confirmDialog(`¿Eliminar la compra ${a.purchaseOrder ?? a.invoiceNumber ?? `#${a.acquisitionId}`}?`)) return
+  saving.value = true
   try {
     await procurementApi.deleteAcquisition(a)
     load()
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'No se pudo eliminar la compra.'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -99,6 +103,7 @@ function num(v: string): number | null {
 }
 
 async function submit() {
+  if (saving.value) return
   const f = form.value
   const amounts = [num(f.subtotal), num(f.tax), num(f.total), ...lines.value.map((l) => num(l.unitCost))]
   if (lines.value.length === 0) return void (formError.value = 'Agrega al menos un activo a la compra.')
@@ -169,7 +174,7 @@ const label = 'mb-1 block text-sm font-medium text-foreground'
             <td class="px-4 py-3">
               <div class="flex justify-end gap-2">
                 <UiButton @click="show(a)">Ver</UiButton>
-                <UiButton variant="danger" @click="remove(a)">Eliminar</UiButton>
+                <UiButton variant="danger" :disabled="saving" @click="remove(a)">Eliminar</UiButton>
               </div>
             </td>
           </tr>

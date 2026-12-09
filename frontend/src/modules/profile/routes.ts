@@ -5,7 +5,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/profile',
     name: 'profile',
-    component: () => import('./pages/ProfilePage.vue'),
+    component: () => import('./views/ProfilePage.vue'),
     meta: { title: 'Mi perfil' },
   },
 ]

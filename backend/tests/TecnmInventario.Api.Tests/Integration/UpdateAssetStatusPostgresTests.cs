@@ -3,7 +3,7 @@ using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Assets.UpdateAssetStatus;
+using TecnmInventario.Api.Modules.Assets;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -31,14 +31,13 @@ public sealed class UpdateAssetStatusPostgresTests : PostgresTestBase
         var assetId = await SeedAssetAsync(db, AssetStatusCodes.ConFalla, withOpenIncident: true);
         using var context = new TecnmInventarioDbContext(db.CreateOptions());
         var currentUser = new FakeCurrentUser();
-        var handler = new UpdateAssetStatusHandler(
-            context, currentUser, new AuditLogService(context, currentUser));
+        var handler = new AssetsService(context, currentUser, new AuditLogService(context, currentUser), null!, TestRunners.NoValidators, TestRunners.Inline);
 
         var exception = await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            handler.Handle(
+            handler.UpdateAssetStatusAsync(
                 new UpdateAssetStatusCommand(
                     assetId, 1, AssetStatusCodes.Disponible, "Intento de liberación"),
-                CancellationToken.None).AsTask());
+                CancellationToken.None));
 
         Assert.Equal(OpenIncidentMessage, exception.Message);
         Assert.Equal(AssetStatusCodes.ConFalla, await StatusCodeAsync(db, assetId));
@@ -52,10 +51,9 @@ public sealed class UpdateAssetStatusPostgresTests : PostgresTestBase
         var assetId = await SeedAssetAsync(db, AssetStatusCodes.ConFalla, withOpenIncident: false);
         using var context = new TecnmInventarioDbContext(db.CreateOptions());
         var currentUser = new FakeCurrentUser();
-        var handler = new UpdateAssetStatusHandler(
-            context, currentUser, new AuditLogService(context, currentUser));
+        var handler = new AssetsService(context, currentUser, new AuditLogService(context, currentUser), null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var response = await handler.Handle(
+        var response = await handler.UpdateAssetStatusAsync(
             new UpdateAssetStatusCommand(assetId, 1, AssetStatusCodes.Disponible, "Liberado"),
             CancellationToken.None);
 
@@ -73,14 +71,13 @@ public sealed class UpdateAssetStatusPostgresTests : PostgresTestBase
         var assetId = await SeedAssetAsync(db, AssetStatusCodes.ConFalla, withOpenIncident: true);
         using var context = new TecnmInventarioDbContext(db.CreateOptions());
         var currentUser = new FakeCurrentUser();
-        var handler = new UpdateAssetStatusHandler(
-            context, currentUser, new AuditLogService(context, currentUser));
+        var handler = new AssetsService(context, currentUser, new AuditLogService(context, currentUser), null!, TestRunners.NoValidators, TestRunners.Inline);
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-            handler.Handle(
+            handler.UpdateAssetStatusAsync(
                 new UpdateAssetStatusCommand(
                     assetId, 99, AssetStatusCodes.Disponible, "Versión vieja"),
-                CancellationToken.None).AsTask());
+                CancellationToken.None));
 
         Assert.Equal(AssetStatusCodes.ConFalla, await StatusCodeAsync(db, assetId));
         Assert.Equal(0, await db.CountAsync("audit_log", "table_name = 'assets'"));

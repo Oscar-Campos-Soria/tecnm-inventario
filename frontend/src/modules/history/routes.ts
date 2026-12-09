@@ -4,7 +4,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/history',
     name: 'history',
-    component: () => import('./pages/HistoryPage.vue'),
+    component: () => import('./views/HistoryPage.vue'),
     meta: {
       permission: 'history.view',
       nav: {

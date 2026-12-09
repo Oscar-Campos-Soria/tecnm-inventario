@@ -4,7 +4,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/bulk-import',
     name: 'bulk-import',
-    component: () => import('./pages/BulkImportPage.vue'),
+    component: () => import('./views/BulkImportPage.vue'),
     meta: {
       permission: 'assets.create',
       nav: {

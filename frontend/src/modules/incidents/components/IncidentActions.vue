@@ -62,6 +62,7 @@ watch(
 )
 
 async function run(action: () => Promise<string | undefined | void>) {
+  if (busy.value) return
   error.value = ''
   busy.value = true
   try {
@@ -105,6 +106,7 @@ function resolve() {
 }
 
 async function remove() {
+  if (busy.value) return
   if (!await confirmDialog('¿Eliminar este incidente? Queda registrado en la auditoría.')) return
   error.value = ''
   busy.value = true

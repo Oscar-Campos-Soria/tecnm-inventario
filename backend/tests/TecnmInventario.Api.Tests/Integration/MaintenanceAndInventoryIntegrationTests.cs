@@ -3,7 +3,7 @@ using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Inventory.CancelInventorySession;
+using TecnmInventario.Api.Modules.InventorySessions;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -30,16 +30,16 @@ public sealed class MaintenanceAndInventoryIntegrationTests : PostgresTestBase
         h.Context.InventorySessions.Add(session);
         h.Context.SaveChanges();
         var user = new FakeCurrentUser();
-        var handler = new CancelInventorySessionHandler(h.Context, user, new AuditLogService(h.Context, user));
+        var handler = new InventorySessionsService(h.Context, user, new AuditLogService(h.Context, user), TestRunners.NoValidators, TestRunners.Inline);
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-            handler.Handle(new CancelInventorySessionCommand(session.InventorySessionId, 9, "Ubicación equivocada"), default).AsTask());
+            handler.CancelInventorySessionAsync(new CancelInventorySessionCommand(session.InventorySessionId, 9, "Ubicación equivocada"), default));
 
-        var result = await handler.Handle(new CancelInventorySessionCommand(session.InventorySessionId, 1, "Ubicación equivocada"), default);
+        var result = await handler.CancelInventorySessionAsync(new CancelInventorySessionCommand(session.InventorySessionId, 1, "Ubicación equivocada"), default);
 
         Assert.Equal(InventorySessionStatusCodes.Cancelada, result.Status);
         Assert.Equal(1, await db.CountAsync("audit_log", $"table_name = 'inventory_sessions' and new_data ->> 'Reason' = 'Ubicación equivocada'"));
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            handler.Handle(new CancelInventorySessionCommand(session.InventorySessionId, result.Version, "Otra vez"), default).AsTask());
+            handler.CancelInventorySessionAsync(new CancelInventorySessionCommand(session.InventorySessionId, result.Version, "Otra vez"), default));
     }
 }

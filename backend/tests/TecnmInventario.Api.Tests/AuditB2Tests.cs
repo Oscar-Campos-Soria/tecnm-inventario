@@ -1,6 +1,6 @@
 using System.Text.Json;
-using TecnmInventario.Api.Features.Procurement.Acquisitions.CreateAcquisition;
-using TecnmInventario.Api.Features.Procurement.Warranties.CreateAssetWarranty;
+using TecnmInventario.Api.Modules.Acquisitions;
+using TecnmInventario.Api.Modules.Warranties;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -15,9 +15,9 @@ public class AuditB2Tests
         var context = TestDb.Create();
         using var _ = context;
         var audit = new RecordingAuditLogService();
-        var handler = new CreateAcquisitionHandler(context, new FakeCurrentUser(), audit);
+        var handler = new AcquisitionsService(context, new FakeCurrentUser(), audit, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var response = await handler.Handle(
+        var response = await handler.CreateAcquisitionAsync(
             new CreateAcquisitionCommand(
                 SupplierId: null,
                 PurchaseOrder: "PO-AUD-B2",
@@ -57,9 +57,9 @@ public class AuditB2Tests
         var context = TestDb.Create();
         using var _ = context;
         var audit = new RecordingAuditLogService();
-        var handler = new CreateAssetWarrantyHandler(context, new FakeCurrentUser(), audit);
+        var handler = new WarrantiesService(context, new FakeCurrentUser(), audit, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var response = await handler.Handle(
+        var response = await handler.CreateAssetWarrantyAsync(
             new CreateAssetWarrantyCommand(
                 AssetId: 101,
                 SupplierId: null,

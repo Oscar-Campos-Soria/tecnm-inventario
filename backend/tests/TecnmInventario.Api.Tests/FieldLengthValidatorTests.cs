@@ -2,13 +2,11 @@ using FluentValidation.Results;
 using Microsoft.AspNetCore.Http;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Assets.CreateAsset;
-using TecnmInventario.Api.Features.Documents;
-using TecnmInventario.Api.Features.Documents.UploadDocument;
-using TecnmInventario.Api.Features.Procurement.Acquisitions.CreateAcquisition;
-using TecnmInventario.Api.Features.Procurement.Suppliers.CreateSupplier;
-using TecnmInventario.Api.Features.Procurement.Suppliers.UpdateSupplier;
-using TecnmInventario.Api.Features.Procurement.Warranties.CreateAssetWarranty;
+using TecnmInventario.Api.Modules.Assets;
+using TecnmInventario.Api.Modules.Documents;
+using TecnmInventario.Api.Modules.Acquisitions;
+using TecnmInventario.Api.Modules.Suppliers;
+using TecnmInventario.Api.Modules.Warranties;
 
 namespace TecnmInventario.Api.Tests;
 

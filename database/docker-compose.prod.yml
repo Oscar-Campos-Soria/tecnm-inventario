@@ -36,7 +36,7 @@ services:
     depends_on:
       db: { condition: service_healthy }
     environment:
-      ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
       Jwt__Secret: ${JWT_SECRET:?falta JWT_SECRET}
       Jwt__Issuer: tecnm-inventario
       Jwt__Audience: tecnm-inventario

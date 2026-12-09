@@ -7,7 +7,7 @@ Lista de activos dados de baja. La baja se registra desde la ficha del activo
 
 | Ruta | Página | Menú |
 | --- | --- | --- |
-| `/disposals` | `pages/DisposalsPage.vue` — folio, activo, motivo, fecha y quién registró; búsqueda por folio/código y filtro por motivo | "Bajas", orden 50, `assets.delete` |
+| `/disposals` | `views/DisposalsPage.vue` — folio, activo, motivo, fecha y quién registró; búsqueda por folio/código y filtro por motivo | "Bajas", orden 50, `assets.delete` |
 
 ## Endpoints
 

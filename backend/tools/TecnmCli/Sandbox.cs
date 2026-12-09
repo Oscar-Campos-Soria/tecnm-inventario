@@ -31,7 +31,7 @@ internal static class Sandbox
         var apiEnv = new Dictionary<string, string>
         {
             ["ASPNETCORE_ENVIRONMENT"] = "Development",
-            ["ConnectionStrings__Default"] = $"Host=localhost;Port={SandboxSetup.DbPort};Database={dev.GetValueOrDefault("POSTGRES_DB", "tecnm_inventario")};" +
+            ["ConnectionStrings__DefaultConnection"] = $"Host=localhost;Port={SandboxSetup.DbPort};Database={dev.GetValueOrDefault("POSTGRES_DB", "tecnm_inventario")};" +
                 $"Username={dev.GetValueOrDefault("POSTGRES_USER", "tecnm_dev")};Password={dev["POSTGRES_PASSWORD"]}",
             ["Jwt__Secret"] = dev["JWT_SECRET"],
             ["Jwt__Issuer"] = "tecnm-inventario",

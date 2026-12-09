@@ -1,8 +1,7 @@
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
-using TecnmInventario.Api.Features.Software.OperatingSystems.GetAssetOs;
-using TecnmInventario.Api.Features.Software.OperatingSystems.RegisterAssetOs;
+using TecnmInventario.Api.Modules.OperatingSystems;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -25,24 +24,24 @@ public sealed class AssetOsHistoryIntegrationTests : PostgresTestBase
         await using var db = await CreateDatabaseAsync();
         using var h = await AssetFlowsHarness.CreatePostgresAsync(db);
         var user = new FakeCurrentUser();
-        var register = new RegisterAssetOsHandler(h.Context, user, new AuditLogService(h.Context, user));
+        var register = new OperatingSystemsService(h.Context, user, new AuditLogService(h.Context, user), TestRunners.NoValidators, TestRunners.Inline);
         var asset = h.AddAsset(AssetStatusCodes.Disponible);
 
-        var first = await register.Handle(new RegisterAssetOsCommand(asset.AssetId, " Windows 10 Pro ", "22H2", DateTime.UtcNow.AddYears(-2)), default);
+        var first = await register.RegisterAssetOsAsync(new RegisterAssetOsCommand(asset.AssetId, " Windows 10 Pro ", "22H2", DateTime.UtcNow.AddYears(-2)), default);
         Assert.Null(first.PreviousAssetOsHistoryId);
 
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            register.Handle(new RegisterAssetOsCommand(asset.AssetId, "windows 10 pro", "22H2", null), default).AsTask());
+            register.RegisterAssetOsAsync(new RegisterAssetOsCommand(asset.AssetId, "windows 10 pro", "22H2", null), default));
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            register.Handle(new RegisterAssetOsCommand(asset.AssetId, "Windows 11 Pro", "24H2", DateTime.UtcNow.AddYears(-3)), default).AsTask());
+            register.RegisterAssetOsAsync(new RegisterAssetOsCommand(asset.AssetId, "Windows 11 Pro", "24H2", DateTime.UtcNow.AddYears(-3)), default));
 
-        var second = await register.Handle(new RegisterAssetOsCommand(asset.AssetId, "Windows 11 Pro", "24H2", null), default);
+        var second = await register.RegisterAssetOsAsync(new RegisterAssetOsCommand(asset.AssetId, "Windows 11 Pro", "24H2", null), default);
         Assert.Equal(first.AssetOsHistoryId, second.PreviousAssetOsHistoryId);
 
-        var query = new GetAssetOsHandler(h.Context);
-        var current = Assert.Single(await query.Handle(new GetAssetOsQuery(asset.AssetId, false), default));
+        var query = new OperatingSystemsService(h.Context, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
+        var current = Assert.Single(await query.GetAssetOsAsync(new GetAssetOsQuery(asset.AssetId, false), default));
         Assert.Equal(("Windows 11 Pro", "24H2", true), (current.OsName, current.OsVersion, current.IsCurrent));
-        var history = await query.Handle(new GetAssetOsQuery(asset.AssetId, true), default);
+        var history = await query.GetAssetOsAsync(new GetAssetOsQuery(asset.AssetId, true), default);
         Assert.Equal(2, history.Count);
         Assert.Equal(("Windows 10 Pro", false), (history[1].OsName, history[1].IsCurrent));
 
@@ -52,6 +51,6 @@ public sealed class AssetOsHistoryIntegrationTests : PostgresTestBase
 
         var disposed = h.AddAsset(AssetStatusCodes.DadoDeBaja);
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            register.Handle(new RegisterAssetOsCommand(disposed.AssetId, "Ubuntu", "24.04", null), default).AsTask());
+            register.RegisterAssetOsAsync(new RegisterAssetOsCommand(disposed.AssetId, "Ubuntu", "24.04", null), default));
     }
 }

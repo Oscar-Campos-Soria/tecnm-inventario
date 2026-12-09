@@ -164,6 +164,7 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
         "add-central-session.sql",
         "add-cli-auth-codes.sql",
         "add-mail-outbox.sql",
+        "add-timeline-views-and-row-locks.sql",
         "solo-logincontrol.sql"
     };
 

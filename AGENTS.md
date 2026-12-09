@@ -5,7 +5,7 @@ Sistema web para gestionar el ciclo de vida de activos tecnológicos (alta, ubic
 movimientos, incidentes, mantenimiento, baja formal, auditoría). Idioma de trabajo: español.
 
 ## Stack
-- Backend: C#, .NET 10, ASP.NET Core Web API, EF Core Database-First, Mediator (martinothamar), FluentValidation.
+- Backend: C#, .NET 10, ASP.NET Core Web API, EF Core Database-First, FluentValidation (sin Mediator: Controller -> Service).
   Archivos: ClosedXML (Excel), QuestPDF (PDF, licencia Community: `QuestPDF.Settings.License` en Program.cs), QRCoder (QR).
 - BD: PostgreSQL 18 en Docker (contenedor tecnm_inventario_db, puerto 5433, base tecnm_inventario,
   usuario tecnm_dev, esquema `inventario`). Credenciales en database/.env (no imprimir ni commitear).
@@ -16,17 +16,19 @@ movimientos, incidentes, mantenimiento, baja formal, auditoría). Idioma de trab
 ## Estructura real del repo
 - backend/Common (Audit, Authorization, Behaviors, Deletion, Domain, Errors, Middleware, Pagination, Security, Storage)
 - backend/Core (Contracts, Entities, Entities/Extensions), backend/Data (DbContext)
-- backend/Features/<Modulo>/<CasoDeUso>/ -> Command|Query + Validator + Handler + Response
+- backend/Modules/<Modulo>/ -> <Modulo>Controller + <Modulo>Service + <Modulo>DTOs + <Modulo>Validators + specs/ (guía: backend/AGENTS.md)
 - frontend/src/{app,modules,shared}; cada módulo en frontend/src/modules/<modulo>/
 - scripts/ = SQL de seeds y permisos (idempotentes). database.sql (raíz) = esquema autoritativo.
-- Leer BACKEND_ARCHITECTURE.md, FRONTEND_ARCHITECTURE.md, specs/ y plans/ antes de proponer cambios.
+- Leer BACKEND_ARCHITECTURE.md, FRONTEND_ARCHITECTURE.md, las specs (`backend/Modules/<Modulo>/specs/`, transversales en `specs/`) y plans/ antes de proponer cambios.
+- Para `backend/`, leer también [backend/AGENTS.md](backend/AGENTS.md). Para `frontend/`, leer también [frontend/AGENTS.md](frontend/AGENTS.md).
+- Al preparar specs, verificar si la skill `grilling` está disponible y priorizarla cuando falten decisiones de producto, reglas de negocio o contratos: investigar primero los hechos y preguntar solo lo pendiente. Omitirla si el cambio es simple y claro; si falta, informarlo, indicar la instalación de [CONTRIBUTING.md](CONTRIBUTING.md#skill-grilling) y aclarar igual las decisiones con el usuario.
 - Flujo de trabajo (ODD + SDD, verificación por alcance): CONTRIBUTING.md. Trabajo extenso: odd/tasks/<trabajo>.md.
 - Solución: backend/TecnmInventario.slnx. API: backend/TecnmInventario.Api.csproj. Tests: backend/tests/TecnmInventario.Api.Tests. Utilidad: backend/tools/PasswordHasher.
 
 ## Reglas obligatorias
 1. Propón el diseño y espera mi aprobación antes de escribir código de negocio nuevo.
 2. NO hagas `git commit` ni `git push` sin que yo lo autorice explícitamente.
-3. Controllers delgados: solo despachan a IMediator. Nunca expongas entidades EF; usa DTOs de Response.
+3. Controllers delgados: solo llaman a su `<Modulo>Service`. Nunca expongas entidades EF; usa DTOs de Response.
 4. Toda escritura de negocio + IAuditLogService.LogAsync va en UNA transacción explícita
    (BeginTransactionAsync/CommitAsync). audit_log solo acepta action INSERT, UPDATE o DELETE.
 5. Reglas de negocio violadas -> BusinessRuleViolationException (400). Sin textos mágicos:
@@ -39,21 +41,22 @@ movimientos, incidentes, mantenimiento, baja formal, auditoría). Idioma de trab
 11. Tras cada cambio de backend: borrar bin/obj, `dotnet restore`, `dotnet build`, reiniciar la API
     (`pkill -f TecnmInventario.Api` y `dotnet run`; puerto 5112). Frontend: `npm run build` y `npm run lint`.
 12. Verifica con evidencia (curl/psql, estado final del activo y filas de audit_log), no con resúmenes.
-13. **Toda escritura de negocio nueva implementa `ITransactionalCommand` y llama
+13. **Toda escritura de negocio nueva va dentro de `ITransactionRunner.RunAsync` y llama
     `IAuditLogService.LogAsync` con snapshot antes/después; `action` solo INSERT/UPDATE/DELETE.**
-    El `TransactionBehavior` abre y confirma/revierte la transacción; el handler no la abre.
-14. **Los hooks de `ITransactionHooks` solo funcionan cuando `TransactionBehavior` es el dueño de la
-    transacción: un handler que abre su propia transacción NO puede usar hooks** (no se ejecutarán).
+    El `TransactionRunner` abre y confirma/revierte la transacción; el service no la abre. Cada método público
+    del service empieza con `IValidationRunner.ValidateAsync`.
+14. **Los hooks de `ITransactionHooks` solo funcionan cuando `TransactionRunner` es el dueño de la
+    transacción: un método de service que abre su propia transacción NO puede usar hooks** (no se ejecutarán).
 15. **Un UPDATE sin cambios reales (con `ExpectedVersion` correcta) no escribe en `audit_log`;
     con `ExpectedVersion` vieja devuelve 409**, aunque los datos enviados sean idénticos.
 16. **Los snapshots de auditoría son proyecciones explícitas; nunca incluyen secretos**
     (`password_hash`, tokens, claves de licencia).
 17. **Build y test siempre con `backend/TecnmInventario.slnx`.**
-19. **Todo handler que cambie el estado de un activo en función de otras filas (incidentes, asignaciones)
+19. **Todo método de service que cambie el estado de un activo en función de otras filas (incidentes, asignaciones)
     debe abrir su transacción, tomar `AssetRowLock.LockAsync` sobre el activo PRIMERO, recargar el activo,
     comparar `ExpectedVersion` con la versión fresca y solo entonces contar, decidir y mutar.
-    El activo es siempre el primer lock. Es una excepción deliberada a la regla 13: estos handlers
-    gestionan su propia transacción y no implementan `ITransactionalCommand`.**
+    El activo es siempre el primer lock. Es una excepción deliberada a la regla 13: estos métodos
+    gestionan su propia transacción y no usan `ITransactionRunner`.**
 
 ## Seguridad del repositorio
 18. **Nunca commitear secretos, archivos `.env`, rutas absolutas ni datos personales.**
@@ -72,11 +75,11 @@ movimientos, incidentes, mantenimiento, baja formal, auditoría). Idioma de trab
     - El historial siempre se ve: sus consultas usan `IgnoreQueryFilters(["SoftDelete"])` y, si la raíz tiene `is_deleted`, un `Where(!raiz.IsDeleted)` explícito. Única excepción deliberada (y comentada): comprobar la existencia de un activo para consultar su historial.
     - Los listados operativos y los combos ocultan lo borrado; los validadores rechazan elegir un registro borrado.
     - Toda FK requerida hacia un principal con filtro debe estar en la lista aprobada de `Guardian_RelacionesRequeridasHaciaPrincipalesConSoftDelete`. Añadir una exige revisar sus consultas: con filtro, el INNER JOIN oculta filas completas.
-    - Borrar algo referenciado por cualquier fila, en cualquier estado → `ReferenceInUseException` (409). Operar sobre algo cuyo activo está borrado → `BusinessRuleViolationException` (400). Ningún handler responde 404 ni 500 por una navegación filtrada.
+    - Borrar algo referenciado por cualquier fila, en cualquier estado → `ReferenceInUseException` (409). Operar sobre algo cuyo activo está borrado → `BusinessRuleViolationException` (400). Ningún service responde 404 ni 500 por una navegación filtrada.
     - El código de seguridad (roles, permisos, sesiones) filtra `IsDeleted` de forma explícita además del filtro global.
     - Deuda conocida: ventana de carrera entre la comprobación "en uso" y el borrado; la reactivación de bajas se diseñará con el módulo AssetDisposal.
 21. **Seguridad (Lote 5):**
-    - Acceso: solo por LoginControl (`GET /auth/remote-login`, specs/auth.spec.md); no hay login por contraseña, registro, Microsoft ni Google. Límite por IP (`auth-login`, `auth-refresh`) en `Security:RateLimiting`. El rol sale de `Auth:AdminEmails` (variable `ADMIN_EMAILS`, lista separada por comas) y se recalcula en cada login; los demás son USUARIO_GENERAL.
+    - Acceso: solo por LoginControl (`GET /auth/remote-login`, backend/Modules/Auth/specs/auth.spec.md); no hay login por contraseña, registro, Microsoft ni Google. Límite por IP (`auth-login`, `auth-refresh`) en `Security:RateLimiting`. El rol sale de `Auth:AdminEmails` (variable `ADMIN_EMAILS`, lista separada por comas) y se recalcula en cada login; los demás son USUARIO_GENERAL.
     - Sesión: las cookies se escriben DESPUÉS de `SaveChanges`/`Commit` (`IAuthSessionIssuer.WriteCookies`). El CSRF solo se omite con `Bearer` y sin cookies de sesión. `OnTokenValidated` revalida estado, borrado y rol en cada petición (caché `Security:SessionValidation:CacheSeconds`, 30 s). Gracia de reúso del refresh: `Auth:RefreshReuseGraceSeconds` (5 s).
     - Permisos: toda ruta usa `[Authorize(Policy = "<permiso>")]`, nunca `Roles = "..."`. Solo hay dos roles (ADMIN: todos los permisos; USUARIO_GENERAL: tickets.create, locations.view, assistant.use, assistant.tickets.propose). Todo endpoint nuevo de escritura necesita su permiso (script idempotente, regla 7) y un test de 403. La caché de permisos por rol dura 5 min: un cambio por SQL exige reiniciar la API.
     - Storage: la ruta se resuelve con raíz + separador y sin enlaces simbólicos (`LocalDiskFileStorageService.ResolveSafePath`). El tipo sale de los magic bytes (PDF, JPEG, PNG), nunca de la extensión ni del Content-Type. En disco el nombre es GUID + extensión detectada; el nombre del cliente se sanitiza (`DocumentFileNames`), también al descargar. Nada se borra físicamente (solo se compensa un Upload cuya transacción falló). Archivo ausente → 404; subida mayor que 5 MB + 64 KB → 413.
@@ -102,12 +105,12 @@ Al terminar cada bloque entrega un informe: qué se hizo, archivos modificados, 
 evidencia SQL, y "Hecho / Pendiente / Riesgos".
 
 ## Estructura objetivo (obligatoria, no reorganizar por cuenta propia)
-- Backend plano en backend/: Common/, Core/{Contracts,Entities}, Data/, Features/<Modulo>/, Properties/, tests/, tools/, Program.cs.
-- Cada controller vive dentro de su feature (Features/<Modulo>/<Modulo>Controller.cs); no existe carpeta Controllers/ global.
-- Cada caso de uso: Features/<Modulo>/<CasoDeUso>/{Command|Query, Validator, Handler, Response}. No usar Services genéricos.
+- Backend plano en backend/: Common/, Core/{Contracts,Entities}, Data/, Modules/<Modulo>/, Properties/, tests/, tools/, Program.cs.
+- Cada controller vive dentro de su módulo (Modules/<Modulo>/<Modulo>Controller.cs); no existe carpeta Controllers/ global.
+- Cada módulo: Modules/<Modulo>/{<Modulo>Controller, <Modulo>Service, <Modulo>DTOs, <Modulo>Validators, specs/}; los records Command/Query/Response viven en `<Modulo>DTOs.cs`. No usar Services genéricos ni Mediator.
 - Frontend: frontend/src/app (layouts, router, App.vue, main.ts), frontend/src/modules/<modulo>/ (routes.ts, pages, components, api, types, README.md),
   frontend/src/shared (api, assets, components, hooks, styles, utils). Tailwind v4 sin tailwind.config.js.
-- Raíz del repo: backend/, frontend/, database/ (docker-compose), scripts/ (SQL), specs/, plans/, database.sql,
+- Raíz del repo: backend/, frontend/, database/ (docker-compose), scripts/ (SQL), specs/ (transversales; las de módulo van en backend/Modules/<Modulo>/specs/), plans/, database.sql,
   DIAGRAMA_ER.md, BACKEND_ARCHITECTURE.md, FRONTEND_ARCHITECTURE.md, README.md, AGENTS.md, CONTRIBUTING.md,
   odd/ (seguimiento ODD del template TecNM), .obsidian/.
 - No crear carpetas de herramientas de agentes en la raíz ni versionarlas.
@@ -124,19 +127,19 @@ evidencia SQL, y "Hecho / Pendiente / Riesgos".
 - Datos de prueba en la BD de desarrollo: ubicación PRUEBA-LAB id 4 y activos 3 a 7 (desactivar, no borrar: audit_log los referencia). Las cuentas se crean solas al entrar por LoginControl (en desarrollo, con el simulador: `tecnm sandbox urls`); no hay usuarios con contraseña ni seeds de usuarios.
 - Sesión: límites de login y refresh por IP (`Security:RateLimiting`; 429; detrás de nginx usa la IP real vía `ForwardedHeaders:KnownNetworks`). Limpieza diaria de familias de `refresh_tokens` vencidas hace más de 30 días (`RefreshTokenCleanupService`). Perfil propio en `/profile` (`/api/auth/profile`, solo lectura; el ADMIN genera ahí el código de la CLI).
 - USUARIO_GENERAL solo ve lo suyo: sin `assets.view` ni `incidents.create`; ve sus equipos asignados en "Mis equipos" (`GET /api/assets/mine`, `/my-assets`) y sus tickets; un ticket solo puede ligar un equipo suyo.
-- Bajas, mantenimiento, búsqueda de activos y levantamiento físico implementados (specs/disposal, maintenance, inventory). Cancelar conteo y mantenimientos programados: hechos (mantenimiento = flujo M.1-M.5 desde el merge con profe/main). Correctivo que resuelve su incidente en un paso: opción `resolveIncident` + `incidentSolution` de `POST /api/maintenance/{id}/complete` (misma transacción, regla 19; tests en Integration/MaintenanceResolveIncidentTests.cs). Acta de baja en PDF (`GET /api/disposals/{id}/act.pdf`) y etiquetas QR en hoja carta (`GET /api/assets/labels.pdf?ids=`, máx. 90; el QR lleva el código de inventario): hechos. En Linux/Docker QuestPDF necesita fuentes instaladas. Datos de prueba: activos TEC-PRUEBA-TK-01..06 (01 y 02 dados de baja), incidentes, mantenimientos y conteos 1-2.
-- Tickets (mesa de ayuda): backend y frontend listos (specs/tickets.spec.md, frontend/src/modules/tickets). Contador de "sin asignar" en el menú (`meta.nav.badge`) y ubicación en el formulario: hechos. Datos de prueba: activo TEC-PRUEBA-TK-01 (id 1, queda CON_FALLA por el incidente de prueba) y tickets 5-13 son datos de prueba. Tickets 1-4 son datos de prueba (el 4 se cerró con resolved_at adelantado a mano para probar el cierre automático).
-- GET /api/users (selector, `users.view`: solo ADMIN) devuelve como máximo 50 activos; acepta `roles=ADMIN` y `permission=`. No hay administración de usuarios ni de roles en la aplicación (specs/users.spec.md).
-- Componentes internos en la ficha del activo (specs/components.spec.md, `components.manage`). Editar (`PUT`) y buscar por serie de componente desde Activos: hechos. Datos de prueba: componentes 1-2 (RAM, retirados) sobre el activo 5.
-- Documentos (specs/documents.spec.md): sin página global; adjuntos en incidentes, tickets, baja, mantenimientos y compras, eliminar desde `DocumentList` y consolidado en la ficha (`GET /api/assets/{id}/documents`). Datos de prueba: documento 6 (MAINTENANCE 1) y 7 (ACQUISITION 1, borrado) sobre el activo 3.
-- Carga masiva de activos desde Excel/CSV (specs/bulk-import.spec.md, `/bulk-import`, `assets.create`): revisar y luego confirmar, todo o nada. Datos de prueba: activos ZZ-CARGA-01 y ZZ-CARGA-02 (ids 7 y 8) y mantenimiento programado-realizado id 5 sobre el activo 5.
-- Reportes en Excel y PDF (specs/reports.spec.md, `/reports`, `reports.view`: solo ADMIN). Hasta 10,000 filas.
-- Dashboard con métricas (specs/dashboard.spec.md): `GET /api/dashboard/summary` cacheado 60 s. Gráficas históricas: `GET /api/dashboard/history` (hechas).
-- Software y licencias con pantalla (specs/software.spec.md): licencias por equipo o por persona (scripts/add-license-user-assignments.sql), permiso único `software.manage`. Sistema operativo e historial (`/api/assets/{id}/os`): hecho. Pendiente: selectores de programas con tope de 100. Datos de prueba: programa `ZZ Office Prueba` (id 1), licencia id 1, asignaciones 1-2, instalaciones 1-2 sobre el activo 5.
-- Historial y Adquisiciones con pantalla (specs/history, procurement). Permiso `history.view` en scripts/add-admin-permissions.sql. La línea de tiempo del activo incluye sus compras vía `acquisition_assets`. Datos de prueba: proveedor `ZZ Proveedor Prueba` (id 1), compra ZZ-OC-1 (id 1) y garantía ZZ-G-1 (id 1) sobre el activo 3.
-- Asistente IA por OmniRoute (specs/deployment.spec.md, "Asistente IA"; odd/tasks/ia-omniroute.md): sin modelo local desde 2026-11-29. Servicio `omniroute` (perfil `ia`, redes `back` + `egress`, panel solo en 127.0.0.1:20128 por túnel SSH), `tecnm ai install|status|test|disable`; combo `tecnm-asistente` (Nemotron 3.5 Super-VL → Gemini 3.1 Flash-Lite → Nemotron Lightning), clave de la API con caché `bypass`. API: `IAiClient` (`Ia:BaseUrl`, `Ia:ApiKey` en user-secrets / `IA_API_KEY`, `Ia:Model`). Backend de conversión hecho (specs/bulk-import-ai.spec.md). Asistente con pantalla: botón flotante "Pregúntale" (frontend/src/modules/assistant), evaluación versionada en backend/tests/.../Eval (40 casos con ataques, `Category=Eval`). Pendiente: tarjeta "Conviértelo con IA" en /bulk-import; modo guiado sin IA (F2); revisar privacidad y retención de NVIDIA y Google antes de datos reales.
+- Bajas, mantenimiento, búsqueda de activos y levantamiento físico implementados (`backend/Modules/{Disposals,Maintenance,InventorySessions}/specs/`). Cancelar conteo y mantenimientos programados: hechos (mantenimiento = flujo M.1-M.5 desde el merge con profe/main). Correctivo que resuelve su incidente en un paso: opción `resolveIncident` + `incidentSolution` de `POST /api/maintenance/{id}/complete` (misma transacción, regla 19; tests en Integration/MaintenanceResolveIncidentTests.cs). Acta de baja en PDF (`GET /api/disposals/{id}/act.pdf`) y etiquetas QR en hoja carta (`GET /api/assets/labels.pdf?ids=`, máx. 90; el QR lleva el código de inventario): hechos. En Linux/Docker QuestPDF necesita fuentes instaladas. Datos de prueba: activos TEC-PRUEBA-TK-01..06 (01 y 02 dados de baja), incidentes, mantenimientos y conteos 1-2.
+- Tickets (mesa de ayuda): backend y frontend listos (backend/Modules/Tickets/specs/tickets.spec.md, frontend/src/modules/tickets). Contador de "sin asignar" en el menú (`meta.nav.badge`) y ubicación en el formulario: hechos. Datos de prueba: activo TEC-PRUEBA-TK-01 (id 1, queda CON_FALLA por el incidente de prueba) y tickets 5-13 son datos de prueba. Tickets 1-4 son datos de prueba (el 4 se cerró con resolved_at adelantado a mano para probar el cierre automático).
+- GET /api/users (selector, `users.view`: solo ADMIN) devuelve como máximo 50 activos; acepta `roles=ADMIN` y `permission=`. No hay administración de usuarios ni de roles en la aplicación (backend/Modules/Users/specs/users.spec.md).
+- Componentes internos en la ficha del activo (backend/Modules/Components/specs/components.spec.md, `components.manage`). Editar (`PUT`) y buscar por serie de componente desde Activos: hechos. Datos de prueba: componentes 1-2 (RAM, retirados) sobre el activo 5.
+- Documentos (backend/Modules/Documents/specs/documents.spec.md): sin página global; adjuntos en incidentes, tickets, baja, mantenimientos y compras, eliminar desde `DocumentList` y consolidado en la ficha (`GET /api/assets/{id}/documents`). Datos de prueba: documento 6 (MAINTENANCE 1) y 7 (ACQUISITION 1, borrado) sobre el activo 3.
+- Carga masiva de activos desde Excel/CSV (backend/Modules/BulkImport/specs/bulk-import.spec.md, `/bulk-import`, `assets.create`): revisar y luego confirmar, todo o nada. Datos de prueba: activos ZZ-CARGA-01 y ZZ-CARGA-02 (ids 7 y 8) y mantenimiento programado-realizado id 5 sobre el activo 5.
+- Reportes en Excel y PDF (backend/Modules/Reports/specs/reports.spec.md, `/reports`, `reports.view`: solo ADMIN). Hasta 10,000 filas.
+- Dashboard con métricas (backend/Modules/Dashboard/specs/dashboard.spec.md): `GET /api/dashboard/summary` cacheado 60 s. Gráficas históricas: `GET /api/dashboard/history` (hechas).
+- Software y licencias con pantalla (backend/Modules/Software/specs/software.spec.md): licencias por equipo o por persona (scripts/add-license-user-assignments.sql), permiso único `software.manage`. Sistema operativo e historial (`/api/assets/{id}/os`): hecho. Pendiente: selectores de programas con tope de 100. Datos de prueba: programa `ZZ Office Prueba` (id 1), licencia id 1, asignaciones 1-2, instalaciones 1-2 sobre el activo 5.
+- Historial y Adquisiciones con pantalla (`backend/Modules/{History,Acquisitions}/specs/`). Permiso `history.view` en scripts/add-admin-permissions.sql. La línea de tiempo del activo incluye sus compras vía `acquisition_assets`. Datos de prueba: proveedor `ZZ Proveedor Prueba` (id 1), compra ZZ-OC-1 (id 1) y garantía ZZ-G-1 (id 1) sobre el activo 3.
+- Asistente IA por OmniRoute (specs/deployment.spec.md, "Asistente IA"; odd/tasks/ia-omniroute.md): sin modelo local desde 2026-11-29. Servicio `omniroute` (perfil `ia`, redes `back` + `egress`, panel solo en 127.0.0.1:20128 por túnel SSH), `tecnm ai install|status|test|disable`; combo `tecnm-asistente` (Nemotron 3.5 Super-VL → Gemini 3.1 Flash-Lite → Nemotron Lightning), clave de la API con caché `bypass`. API: `IAiClient` (`Ia:BaseUrl`, `Ia:ApiKey` en user-secrets / `IA_API_KEY`, `Ia:Model`). Backend de conversión hecho (backend/Modules/BulkImport/specs/bulk-import-ai.spec.md). Asistente con pantalla: botón flotante "Pregúntale" (frontend/src/modules/assistant), evaluación versionada en backend/tests/.../Eval (40 casos con ataques, `Category=Eval`). Pendiente: tarjeta "Conviértelo con IA" en /bulk-import; modo guiado sin IA (F2); revisar privacidad y retención de NVIDIA y Google antes de datos reales.
 - Datos de prueba del asistente IA (por la API, auditados): activos ZZ-IA-01..12 (ids 9-20, fabricantes y modelos de scripts/seed-assistant-demo.sql), incidentes 7-9 (ZZ-IA-01, 06, 09), tickets 15-17 (el 17 creado como lo hace la tarjeta de `proponer_ticket`), asignaciones ZZ-IA-07 y ZZ-IA-08 a las cuentas de prueba (entradas por LoginControl con el simulador: zz_ia_admin@test.local es ADMIN y zz_ia_usuario@test.local, USUARIO_GENERAL).
-- Asistente, etapas 2-3 (specs/assistant.spec.md): registro de capacidades (`IAssistantTool.Summary/Kind/Source`, `GET /api/assistant/capabilities`), enrutamiento `Ia:AssistantRouting` = `llm` (router JSON `anyOf`, por omisión) | `prefiltro` (trigramas, sin llamada extra) | `ninguno`; sin regex de precarga. Capacidades nuevas: tickets por prioridad / asignados a mí / técnico / `dias_abierto`, incidentes asignados a mí, `carga_tecnicos` (`Tickets/GetTicketWorkload`, `tickets.manage`), `estadisticas_tickets` (`Tickets/GetTicketStats`), `por_estado` en `buscar_activos`. Sin fecha estimada ni SLA: el asistente dice "aún no hay fecha confirmada" y da antigüedad. Etapa 4: `proponer_incidente` (`incidents.create`), borrador que la tarjeta crea con `POST /api/incidents` al confirmar; casos en la evaluación. Pendiente: elegir modo de enrutamiento con datos; más acciones de escritura con el mismo patrón.
+- Asistente, etapas 2-3 (backend/Modules/Assistant/specs/assistant.spec.md): registro de capacidades (`IAssistantTool.Summary/Kind/Source`, `GET /api/assistant/capabilities`), enrutamiento `Ia:AssistantRouting` = `llm` (router JSON `anyOf`, por omisión) | `prefiltro` (trigramas, sin llamada extra) | `ninguno`; sin regex de precarga. Capacidades nuevas: tickets por prioridad / asignados a mí / técnico / `dias_abierto`, incidentes asignados a mí, `carga_tecnicos` (`Tickets/GetTicketWorkload`, `tickets.manage`), `estadisticas_tickets` (`Tickets/GetTicketStats`), `por_estado` en `buscar_activos`. Sin fecha estimada ni SLA: el asistente dice "aún no hay fecha confirmada" y da antigüedad. Etapa 4: `proponer_incidente` (`incidents.create`), borrador que la tarjeta crea con `POST /api/incidents` al confirmar; casos en la evaluación. Pendiente: elegir modo de enrutamiento con datos; más acciones de escritura con el mismo patrón.
 - Evaluation Engine (backend/tests/.../Eval/Engine, `Category=EvalEngine`, README ahí): 30 escenarios por capacidad con splits dev/val/test, verdad calculada con la API, proxy de tokens y tiempos, métricas de un turno y de tarea completa. Línea base 2026-11-21 (código anterior, CPU): 46 % pasa, 70 % interpretación, 0 fugas, p50/p95 7.1/31.5 s. Entra con los correos `TECNM_EVAL_ADMIN` y `TECNM_EVAL_USUARIO` por el simulador de LoginControl (sin contraseñas).
 - Mapa de ubicaciones (`/locations`, conteos solo con `assets.view`), línea de tiempo y tiempos en el detalle de incidentes y tickets (`/timeline` desde `audit_log`). Los permisos por persona (`user_permission_grants`) ya no se conceden ni se leen: la tabla queda vacía. Selector de técnicos por permiso del rol (`GET /api/users?permission=`).
 - LoginControl (login central TecNM) es el ÚNICO acceso: módulo receptor `GET /auth/remote-login`, vínculo `user_external_logins.provider = 'logincontrol'`, alta automática de cuentas de un dominio de `Auth:AllowedEmailDomains` (`ALLOWED_EMAIL_DOMAINS`), rol por `Auth:AdminEmails` en cada login, validación de la sesión central (scripts/add-central-session.sql). En desarrollo, simulador `DevStub` (solo Development, `Auth:LoginControl:DevStub=true`; `GET /api/modules/dev-launch?email=`). Pendiente: registrar el módulo y probar contra una instancia real.

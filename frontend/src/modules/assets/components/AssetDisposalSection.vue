@@ -9,8 +9,7 @@ import UiLoading from '../../../shared/components/UiLoading.vue'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { downloadFile } from '../../../shared/utils/download'
 import { formatDate, todayIso } from '../../../shared/utils/format'
-import { maintenanceApi } from '../../maintenance/api'
-import { disposalMaintenanceNotice } from '../../maintenance/logic'
+import { maintenanceApi, disposalMaintenanceNotice } from '../../maintenance'
 import { assetsApi } from '../api'
 import type { AssetDetail, AssetDisposalInfo, GetCatalogsResponse } from '../types'
 
@@ -86,6 +85,7 @@ function openForm() {
 }
 
 async function submit() {
+  if (saving.value) return
   error.value = ''
   if (maintenance.value?.blocked) return
   if (!reasonId.value || !folio.value.trim()) {

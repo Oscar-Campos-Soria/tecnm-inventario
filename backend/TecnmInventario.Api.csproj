@@ -9,7 +9,7 @@
 
   <ItemGroup>
     <!-- Manual de usuario que consulta el asistente (RAG) -->
-    <EmbeddedResource Include="Features\Assistant\Manual\*.md" />
+    <EmbeddedResource Include="Modules\Assistant\Manual\*.md" />
   </ItemGroup>
 
   <ItemGroup>
@@ -17,11 +17,6 @@
     <PackageReference Include="ClosedXML" />
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
-    <PackageReference Include="Mediator.Abstractions" />
-    <PackageReference Include="Mediator.SourceGenerator">
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-      <PrivateAssets>all</PrivateAssets>
-    </PackageReference>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />

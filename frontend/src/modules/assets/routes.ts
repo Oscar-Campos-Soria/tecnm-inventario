@@ -5,7 +5,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/assets',
     name: 'assets',
-    component: () => import('./pages/AssetsPage.vue'),
+    component: () => import('./views/AssetsPage.vue'),
     meta: {
       nav: {
         label: 'Activos',
@@ -20,7 +20,7 @@ const routes: RouteRecordRaw[] = [
     // Equipos a cargo del usuario; para quien no ve el inventario completo (usuario general).
     path: '/my-assets',
     name: 'my-assets',
-    component: () => import('./pages/MyAssetsPage.vue'),
+    component: () => import('./views/MyAssetsPage.vue'),
     meta: {
       nav: {
         label: 'Mis equipos',
@@ -36,7 +36,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/assets/:assetId',
     name: 'asset-detail',
-    component: () => import('./pages/AssetDetailPage.vue'),
+    component: () => import('./views/AssetDetailPage.vue'),
     meta: { title: 'Activo' },
   },
 ]

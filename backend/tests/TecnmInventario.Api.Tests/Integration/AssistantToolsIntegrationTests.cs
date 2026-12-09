@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TecnmInventario.Api.Common.Ai;
@@ -8,13 +7,13 @@ using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Assets.GetAssets;
-using TecnmInventario.Api.Features.Assistant.Shared;
+using TecnmInventario.Api.Modules.Assets;
+using TecnmInventario.Api.Modules.Assistant;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
 /// <summary>
-/// Herramientas del asistente con Mediator real (handlers generados, pipeline de negocio) sobre PostgreSQL:
+/// Herramientas del asistente con services reales sobre PostgreSQL:
 /// los conteos que el asistente le da al modelo deben salir iguales a los registros de la query.
 /// </summary>
 [Trait("Category", "Integration")]
@@ -43,15 +42,16 @@ public sealed class AssistantToolsIntegrationTests : PostgresTestBase
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDbContext<TecnmInventarioDbContext>(o => o.UseNpgsql(database.ConnectionString));
-        services.AddMediator(o => o.ServiceLifetime = ServiceLifetime.Scoped);
         services.AddBusinessPipeline();
         services.AddScoped<ICurrentUserService, FakeCurrentUser>();
+        services.AddScoped<AssetsService>();
+        services.AddScoped<TecnmInventario.Api.Modules.Assets.IAssetStatusChanger, TecnmInventario.Api.Modules.Assets.AssetStatusChanger>();
+        services.AddScoped<TecnmInventario.Api.Common.Audit.IAuditLogService, TecnmInventario.Api.Common.Audit.AuditLogService>();
         services.AddSingleton<IRolePermissionService, AllowAll>();
         await using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
-        var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
         var db = scope.ServiceProvider.GetRequiredService<TecnmInventarioDbContext>();
-        var context = new ToolContext(mediator, db, await AiCatalog.LoadAsync(db, default), DateTime.UtcNow,
+        var context = new ToolContext(scope.ServiceProvider, db, await AiCatalog.LoadAsync(db, default), DateTime.UtcNow,
             new HashSet<string> { "assets.view" });
         var tool = new SearchAssetsTool();
 
@@ -61,7 +61,7 @@ public sealed class AssistantToolsIntegrationTests : PostgresTestBase
         // Verdad: los registros de la misma query, estado por estado (los dados de baja no se listan).
         foreach (var status in new[] { AssetStatusCodes.Disponible, AssetStatusCodes.Asignado, AssetStatusCodes.ConFalla })
         {
-            var rows = await mediator.Send(new GetAssetsQuery(1, 100, null, status, null, null, false), default);
+            var rows = await scope.ServiceProvider.GetRequiredService<AssetsService>().GetAssetsAsync(new GetAssetsQuery(1, 100, null, status, null, null, false), default);
             Assert.Equal(rows.Items.Count, (int)all["por_estado"]![status]!);
             Assert.Equal(rows.Items.Count, (int)faulty["por_estado"]![status]!);
         }

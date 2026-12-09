@@ -4,7 +4,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/locations',
     name: 'locations',
-    component: () => import('./pages/LocationsPage.vue'),
+    component: () => import('./views/LocationsPage.vue'),
     meta: {
       nav: {
         label: 'Ubicaciones',
@@ -19,7 +19,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/locations/:locationId',
     name: 'location-detail',
-    component: () => import('./pages/LocationDetailPage.vue'),
+    component: () => import('./views/LocationDetailPage.vue'),
     meta: { title: 'Ubicación' },
   },
 ]

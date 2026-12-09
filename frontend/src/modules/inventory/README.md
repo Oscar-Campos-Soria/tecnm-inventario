@@ -6,8 +6,8 @@ Conteos por área: escanear equipos, cerrar y conciliar diferencias una por una.
 
 | Ruta | Página | Menú |
 | --- | --- | --- |
-| `/inventory` | `pages/InventorySessionsPage.vue` — conteos con avance y "Nuevo conteo" | "Levantamiento", orden 35 |
-| `/inventory/:sessionId` | `pages/InventorySessionPage.vue` — escaneo (abierto) o conciliación (cerrado) | — |
+| `/inventory` | `views/InventorySessionsPage.vue` — conteos con avance y "Nuevo conteo" | "Levantamiento", orden 35 |
+| `/inventory/:sessionId` | `views/InventorySessionPage.vue` — escaneo (abierto) o conciliación (cerrado) | — |
 
 ## Componentes
 

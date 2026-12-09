@@ -6,13 +6,13 @@ Inicio de sesión solo por LoginControl (login central TecNM), con sesión en co
 
 | Ruta | Página | Meta |
 | --- | --- | --- |
-| `/login` | `pages/LoginPage.vue` | `public`, `layout: 'auth'` |
+| `/login` | `views/LoginPage.vue` | `public`, `layout: 'auth'` |
 
 `?error=<código>` muestra el error del login central (`central_sin_acceso`, `central_fallido`, `central_no_configurado`).
 
 ## Implementado
 
-- `pages/LoginPage.vue` — un solo botón «Entrar con LoginControl» (`GET /api/auth/providers` devuelve `centralLoginUrl`: el portal de
+- `views/LoginPage.vue` — un solo botón «Entrar con LoginControl» (`GET /api/auth/providers` devuelve `centralLoginUrl`: el portal de
   LoginControl; desde su panel se abre el inventario y el backend recibe la entrada en `GET /auth/remote-login`). Sin formulario de contraseña.
 - Sesión: `shared/hooks/useAuth.ts` (`logout`, `hasPermission`, perfil de `GET /api/auth/me`); guard de rutas en `app/router`.
 

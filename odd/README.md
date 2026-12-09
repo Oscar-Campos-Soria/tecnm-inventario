@@ -1,7 +1,7 @@
 # Seguimiento ODD
 
 ODD organiza el trabajo desde el alcance autorizado hasta la verificación y cierre. SDD lo complementa: las specs de
-[specs/](../specs/) definen comportamiento, contratos y criterios de aceptación.
+[backend/Modules/<Modulo>/specs/](../backend/Modules/) y [specs/](../specs/) definen comportamiento, contratos y criterios de aceptación.
 
 Para trabajo extenso o que requiera continuidad entre sesiones, copiar [tasks/TEMPLATE.md](tasks/TEMPLATE.md) a
 `tasks/<trabajo>.md` y registrar requisitos y referencias, tareas, decisiones, evidencia y pendientes. Actualizarlo

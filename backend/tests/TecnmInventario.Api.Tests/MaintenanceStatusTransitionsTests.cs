@@ -1,4 +1,4 @@
-using TecnmInventario.Api.Features.Maintenance.Shared;
+using TecnmInventario.Api.Modules.Maintenance;
 
 namespace TecnmInventario.Api.Tests;
 

@@ -7,10 +7,10 @@ using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Incidents.GetIncidents;
-using TecnmInventario.Api.Features.Locations.DeleteLocation;
-using TecnmInventario.Api.Features.Procurement.Acquisitions.DeleteAcquisition;
-using TecnmInventario.Api.Features.Procurement.Suppliers.DeleteSupplier;
+using TecnmInventario.Api.Modules.Incidents;
+using TecnmInventario.Api.Modules.Locations;
+using TecnmInventario.Api.Modules.Acquisitions;
+using TecnmInventario.Api.Modules.Suppliers;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -55,12 +55,12 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.assets SET is_deleted = true WHERE asset_id = {assetId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetIncidentsHandler(context);
+        var handler = new IncidentsService(context, null!, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (4c.2): 200 con el incidente en Items.
         // HOY: el guard `!a.IsDeleted` previo al filtro por AssetId lanza
         // KeyNotFoundException para un activo que SÍ existe, solo borrado.
-        var result = await handler.Handle(
+        var result = await handler.GetIncidentsAsync(
             new GetIncidentsQuery(1, 10, assetId, null, null, null, null, null, null),
             CancellationToken.None);
 
@@ -79,12 +79,12 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
         var inexistente = maxAssetId + 1000;
 
         await using var context = db.CreateContext();
-        var handler = new GetIncidentsHandler(context);
+        var handler = new IncidentsService(context, null!, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            handler.Handle(
+            handler.GetIncidentsAsync(
                 new GetIncidentsQuery(1, 10, inexistente, null, null, null, null, null, null),
-                CancellationToken.None).AsTask());
+                CancellationToken.None));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -111,14 +111,14 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.acquisitions SET is_deleted = true WHERE acquisition_id = {acquisitionId}");
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteSupplierHandler(svc.Context, svc.Auditor);
+        var handler = new SuppliersService(svc.Context, null!, null!, svc.Auditor, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (4c.2): "en uso" incluye referencias desde filas borradas
         // lógicamente (reversibles) -> ReferenceInUseException.
         // HOY: sin ninguna comprobación -> ThrowsAsync FALLA.
         await Assert.ThrowsAsync<ReferenceInUseException>(() =>
-            handler.Handle(
-                new DeleteSupplierCommand(supplierId, 1), CancellationToken.None).AsTask());
+            handler.DeleteSupplierAsync(
+                new DeleteSupplierCommand(supplierId, 1), CancellationToken.None));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -151,15 +151,15 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.assets SET is_deleted = true WHERE asset_id = {assetId}");
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteLocationHandler(svc.Context, svc.Auditor);
+        var handler = new LocationsService(svc.Context, null!, null!, svc.Auditor, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (4c.2): "en uso" incluye el activo borrado lógicamente
         // cuyo current_location_id sigue siendo esta ubicación (el historial
         // de movimientos lo sigue mostrando aquí) -> ReferenceInUseException.
         // HOY: hasAssets filtra `&& !a.IsDeleted` -> no bloquea -> ThrowsAsync FALLA.
         await Assert.ThrowsAsync<ReferenceInUseException>(() =>
-            handler.Handle(
-                new DeleteLocationCommand(locationId, 1), CancellationToken.None).AsTask());
+            handler.DeleteLocationAsync(
+                new DeleteLocationCommand(locationId, 1), CancellationToken.None));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -194,14 +194,14 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.assets SET is_deleted = true WHERE asset_id = {assetId}");
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteAcquisitionHandler(svc.Context, svc.Auditor);
+        var handler = new AcquisitionsService(svc.Context, null!, null!, svc.Auditor, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (4c.2): la línea de compra de un activo borrado
         // lógicamente sigue siendo historial (D3, GetAcquisitionById) ->
         // ReferenceInUseException. HOY: sin comprobación -> ThrowsAsync FALLA.
         await Assert.ThrowsAsync<ReferenceInUseException>(() =>
-            handler.Handle(
-                new DeleteAcquisitionCommand(acquisitionId, 1), CancellationToken.None).AsTask());
+            handler.DeleteAcquisitionAsync(
+                new DeleteAcquisitionCommand(acquisitionId, 1), CancellationToken.None));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -234,13 +234,13 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
             """);
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteSupplierHandler(svc.Context, svc.Auditor);
+        var handler = new SuppliersService(svc.Context, null!, null!, svc.Auditor, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (E2): tiene garantías registradas -> ReferenceInUseException.
         // HOY: sin comprobación de garantías -> ThrowsAsync FALLA.
         await Assert.ThrowsAsync<ReferenceInUseException>(() =>
-            handler.Handle(
-                new DeleteSupplierCommand(supplierId, 1), CancellationToken.None).AsTask());
+            handler.DeleteSupplierAsync(
+                new DeleteSupplierCommand(supplierId, 1), CancellationToken.None));
     }
 
     [DockerFact]
@@ -266,15 +266,15 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.locations SET is_deleted = true WHERE location_id = {childId}");
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteLocationHandler(svc.Context, svc.Auditor);
+        var handler = new LocationsService(svc.Context, null!, null!, svc.Auditor, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (E4, E1): hijo borrado lógicamente también cuenta como
         // "en uso" -> ReferenceInUseException.
         // HOY: hasChildren usa el filtro por defecto de Location (excluye
         // borrados) -> no bloquea -> ThrowsAsync FALLA.
         await Assert.ThrowsAsync<ReferenceInUseException>(() =>
-            handler.Handle(
-                new DeleteLocationCommand(parentId, 1), CancellationToken.None).AsTask());
+            handler.DeleteLocationAsync(
+                new DeleteLocationCommand(parentId, 1), CancellationToken.None));
     }
 
     [DockerFact]
@@ -308,14 +308,14 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
             """);
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteLocationHandler(svc.Context, svc.Auditor);
+        var handler = new LocationsService(svc.Context, null!, null!, svc.Auditor, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (E4, E1): cualquier asset_assignment referencia la
         // ubicación, devuelta o no -> ReferenceInUseException.
         // HOY: sin comprobación de asignaciones -> ThrowsAsync FALLA.
         await Assert.ThrowsAsync<ReferenceInUseException>(() =>
-            handler.Handle(
-                new DeleteLocationCommand(locationId, 1), CancellationToken.None).AsTask());
+            handler.DeleteLocationAsync(
+                new DeleteLocationCommand(locationId, 1), CancellationToken.None));
     }
 
     [DockerFact]
@@ -349,14 +349,14 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
             """);
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteLocationHandler(svc.Context, svc.Auditor);
+        var handler = new LocationsService(svc.Context, null!, null!, svc.Auditor, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (E4, E1): cualquier asset_movement con esta ubicación
         // como origen o destino -> ReferenceInUseException.
         // HOY: sin comprobación de movimientos -> ThrowsAsync FALLA.
         await Assert.ThrowsAsync<ReferenceInUseException>(() =>
-            handler.Handle(
-                new DeleteLocationCommand(locationId, 1), CancellationToken.None).AsTask());
+            handler.DeleteLocationAsync(
+                new DeleteLocationCommand(locationId, 1), CancellationToken.None));
     }
 
     [DockerFact]
@@ -377,14 +377,14 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
             """);
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteLocationHandler(svc.Context, svc.Auditor);
+        var handler = new LocationsService(svc.Context, null!, null!, svc.Auditor, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (E4): building_settings referenciando la ubicación ->
         // ReferenceInUseException.
         // HOY: sin comprobación de building_settings -> ThrowsAsync FALLA.
         await Assert.ThrowsAsync<ReferenceInUseException>(() =>
-            handler.Handle(
-                new DeleteLocationCommand(locationId, 1), CancellationToken.None).AsTask());
+            handler.DeleteLocationAsync(
+                new DeleteLocationCommand(locationId, 1), CancellationToken.None));
     }
 
     [DockerFact]
@@ -398,11 +398,11 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
             """);
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteSupplierHandler(svc.Context, svc.Auditor);
+        var handler = new SuppliersService(svc.Context, null!, null!, svc.Auditor, TestRunners.NoValidators, TestRunners.Inline);
 
         // Protege contra bloquear de más: sin ninguna referencia, debe borrar
         // lógicamente sin lanzar. Debe seguir en VERDE después del fix (E2).
-        var result = await handler.Handle(
+        var result = await handler.DeleteSupplierAsync(
             new DeleteSupplierCommand(supplierId, 1), CancellationToken.None);
 
         Assert.True(result.Deleted);
@@ -421,11 +421,11 @@ public sealed class Fase4c1SoftDeleteReproTests : PostgresTestBase
             """);
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteLocationHandler(svc.Context, svc.Auditor);
+        var handler = new LocationsService(svc.Context, null!, null!, svc.Auditor, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Protege contra bloquear de más: sin ninguna referencia, debe borrar
         // lógicamente sin lanzar. Debe seguir en VERDE después del fix (E4).
-        var result = await handler.Handle(
+        var result = await handler.DeleteLocationAsync(
             new DeleteLocationCommand(locationId, 1), CancellationToken.None);
 
         Assert.True(result.Deleted);

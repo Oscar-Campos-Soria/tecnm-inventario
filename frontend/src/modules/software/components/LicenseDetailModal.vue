@@ -125,6 +125,7 @@ async function assign(asset: AssetOption) {
 }
 
 async function release(a: LicenseAssignment) {
+  if (busy.value) return
   if (!license.value || !await confirmDialog(`¿Liberar la licencia de ${holder(a)}?`)) return
   busy.value = true
   error.value = ''

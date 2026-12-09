@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Auth.CentralLogin;
+using TecnmInventario.Api.Modules.Auth;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -132,7 +132,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
             $"SELECT r.code FROM inventario.app_users u JOIN inventario.roles r ON r.role_id = u.role_id WHERE u.user_id = {userId}");
 
         public Task<long> LinksAsync() => Db.ScalarAsync<long>(
-            $"SELECT count(*) FROM inventario.user_external_logins WHERE provider = '{CentralLoginHandler.Provider}'");
+            $"SELECT count(*) FROM inventario.user_external_logins WHERE provider = '{AuthService.Provider}'");
 
         public Task<long> UsersWithEmailAsync(string email) => Db.ScalarAsync<long>(
             $"SELECT count(*) FROM inventario.app_users WHERE lower(email) = '{email.ToLowerInvariant().Replace("'", "''")}'");
@@ -144,7 +144,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
             Assert.Equal(HttpStatusCode.Redirect, step1.StatusCode);
             var authorize = step1.Headers.Location!.ToString();
             var state = QueryHelpers.ParseQuery(new Uri(authorize).Query)["state"].ToString();
-            var cookie = step1.Headers.GetValues("Set-Cookie").First(c => c.StartsWith(CentralLoginHandler.StateCookie + "=", StringComparison.Ordinal));
+            var cookie = step1.Headers.GetValues("Set-Cookie").First(c => c.StartsWith(AuthService.StateCookie + "=", StringComparison.Ordinal));
             var stateCookie = cookie.Split(';')[0];
 
             using var request = new HttpRequestMessage(HttpMethod.Get, $"/auth/remote-login?code={Code}&state={Uri.EscapeDataString(state)}");
@@ -175,7 +175,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
 
         var factory = new ApiFactory(db.ConnectionString, settings, configureTestServices: services =>
         {
-            services.AddHttpClient(nameof(CentralLoginHandler)).ConfigurePrimaryHttpMessageHandler(() => central);
+            services.AddHttpClient("CentralLogin").ConfigurePrimaryHttpMessageHandler(() => central);
             if (raceEmail is not null)
             {
                 services.ConfigureDbContext<TecnmInventarioDbContext>(o => o.AddInterceptors(new RaceInterceptor(db.ConnectionString, raceEmail)));
@@ -186,7 +186,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
 
     private static void AssertRejected((string Location, bool SessionCookie) result)
     {
-        Assert.Equal($"{Spa}/login?error={CentralLoginHandler.ErrorNoAccess}", result.Location);
+        Assert.Equal($"{Spa}/login?error={AuthService.ErrorNoAccess}", result.Location);
         Assert.False(result.SessionCookie);
     }
 
@@ -198,7 +198,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
         await using var factory = new ApiFactory();
         var handlers = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>();
 
-        HttpMessageHandler handler = handlers.CreateHandler(nameof(CentralLoginHandler));
+        HttpMessageHandler handler = handlers.CreateHandler("CentralLogin");
         while (handler is DelegatingHandler delegating) handler = delegating.InnerHandler!;
 
         var primary = Assert.IsType<SocketsHttpHandler>(handler);
@@ -286,7 +286,7 @@ public sealed class CentralLoginIntegrationTests : PostgresTestBase
         Assert.Equal($"{Spa}/", result.Location);
         Assert.True(result.SessionCookie);
         Assert.Equal(userId, await env.Db.ScalarAsync<long>(
-            $"SELECT user_id FROM inventario.user_external_logins WHERE provider = '{CentralLoginHandler.Provider}'"));
+            $"SELECT user_id FROM inventario.user_external_logins WHERE provider = '{AuthService.Provider}'"));
         Assert.Equal(1, await env.Db.ScalarAsync<long>(
             "SELECT count(*) FROM inventario.audit_log WHERE table_name = 'user_external_logins' AND action = 'INSERT'"));
     }

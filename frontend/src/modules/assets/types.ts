@@ -1,4 +1,4 @@
-import type { TicketStatus } from '../tickets/types'
+import type { TicketStatus } from '../tickets'
 export interface PagedResult<T> {
   items: T[]
   pageNumber: number

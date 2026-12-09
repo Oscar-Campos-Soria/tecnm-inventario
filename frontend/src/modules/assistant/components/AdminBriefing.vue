@@ -5,7 +5,7 @@ import { ApiError } from '../../../shared/api/http'
 import UiButton from '../../../shared/components/UiButton.vue'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { formatRelative } from '../../../shared/utils/format'
-import { ticketsApi } from '../../tickets/api'
+import { ticketsApi } from '../../tickets'
 import type { Briefing } from '../types'
 
 // Saludo proactivo de Tecsito para quien atiende tickets: cuántos hay sin asignar y los más recientes.

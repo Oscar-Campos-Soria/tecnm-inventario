@@ -4,7 +4,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/disposals',
     name: 'disposals',
-    component: () => import('./pages/DisposalsPage.vue'),
+    component: () => import('./views/DisposalsPage.vue'),
     meta: {
       nav: {
         label: 'Bajas',

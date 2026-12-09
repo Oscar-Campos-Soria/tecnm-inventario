@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import AssistantWidget from '../../modules/assistant/components/AssistantWidget.vue'
+import { AssistantWidget } from '../../modules/assistant'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '../../shared/components/BrandMark.vue'

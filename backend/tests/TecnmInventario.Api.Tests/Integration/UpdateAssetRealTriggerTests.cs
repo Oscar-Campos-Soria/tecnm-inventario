@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Assets.UpdateAsset;
+using TecnmInventario.Api.Modules.Assets;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -24,11 +24,11 @@ public sealed class UpdateAssetRealTriggerTests : PostgresTestBase
         await using var db = await CreateDatabaseAsync();
         using var context = db.CreateContext();
         var audit = new Common.Audit.AuditLogService(context, new FakeCurrentUser());
-        var handler = new UpdateAssetHandler(context, new FakeCurrentUser(), audit);
+        var handler = new AssetsService(context, new FakeCurrentUser(), audit, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         var asset = await AddAssetAsync(context, "TEC-INT-UPD-1");
 
-        var response = await handler.Handle(
+        var response = await handler.UpdateAssetAsync(
             new UpdateAssetCommand(asset.AssetId, 1, null, null, "SN-REAL", "host-real", "nota real"),
             CancellationToken.None);
 
@@ -45,18 +45,18 @@ public sealed class UpdateAssetRealTriggerTests : PostgresTestBase
         await using var db = await CreateDatabaseAsync();
         using var context = db.CreateContext();
         var audit = new Common.Audit.AuditLogService(context, new FakeCurrentUser());
-        var handler = new UpdateAssetHandler(context, new FakeCurrentUser(), audit);
+        var handler = new AssetsService(context, new FakeCurrentUser(), audit, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         var asset = await AddAssetAsync(context, "TEC-INT-UPD-2", serial: "SN-IGUAL", hostname: "host-igual");
 
         // Primer PUT con la versión real: cambia y sube a 2.
-        var first = await handler.Handle(
+        var first = await handler.UpdateAssetAsync(
             new UpdateAssetCommand(asset.AssetId, 1, null, null, "SN-NUEVO", "host-nuevo", null),
             CancellationToken.None);
         Assert.Equal(2, first.Version);
 
         // Segundo PUT con los mismos valores y la versión correcta (2): no-op.
-        var second = await handler.Handle(
+        var second = await handler.UpdateAssetAsync(
             new UpdateAssetCommand(asset.AssetId, 2, null, null, "SN-NUEVO", "host-nuevo", null),
             CancellationToken.None);
 

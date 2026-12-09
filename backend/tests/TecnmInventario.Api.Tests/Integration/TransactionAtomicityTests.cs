@@ -1,4 +1,3 @@
-using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -6,8 +5,8 @@ using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Deletion;
 using TecnmInventario.Api.Common.Storage;
-using TecnmInventario.Api.Features.Assets.CreateAsset;
-using TecnmInventario.Api.Features.Documents.UploadDocument;
+using TecnmInventario.Api.Modules.Assets;
+using TecnmInventario.Api.Modules.Documents;
 using TecnmInventario.Api.Core.Entities;
 
 namespace TecnmInventario.Api.Tests.Integration;
@@ -19,8 +18,6 @@ namespace TecnmInventario.Api.Tests.Integration;
 [Trait("Category", "Integration")]
 public sealed class TransactionAtomicityTests : PostgresTestBase
 {
-    private sealed record TransactionalTestCommand : ICommand<string>, ITransactionalCommand;
-
     public TransactionAtomicityTests(PostgresContainerFixture fixture)
         : base(fixture)
     {
@@ -33,16 +30,12 @@ public sealed class TransactionAtomicityTests : PostgresTestBase
     {
         await using var db = await CreateDatabaseAsync();
         using var pipeline = PipelineHarness.Create(db);
-        var handler = new CreateAssetHandler(
-            pipeline.Context, new FakeCurrentUser(), new RecordingAuditLogService { FailOnLog = true });
-        var behavior = new TransactionBehavior<CreateAssetCommand, CreateAssetResponse>(
-            pipeline.Context, pipeline.Factory, pipeline.Hooks,
-            NullLogger<TransactionBehavior<CreateAssetCommand, CreateAssetResponse>>.Instance);
+        var runner = new TransactionRunner(pipeline.Context, pipeline.Factory, pipeline.Hooks, NullLogger<TransactionRunner>.Instance);
+        var handler = new AssetsService(pipeline.Context, new FakeCurrentUser(), new RecordingAuditLogService { FailOnLog = true }, null!, TestRunners.NoValidators, runner);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => behavior.Handle(
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.CreateAssetAsync(
             CreateAssetCommandFor("TEC-INT-ROLLBACK"),
-            (message, ct) => handler.Handle(message, ct),
-            CancellationToken.None).AsTask());
+            CancellationToken.None));
 
         Assert.Equal(0, await db.CountAsync("assets"));
         Assert.Equal(0, await db.CountAsync("audit_log"));
@@ -54,14 +47,11 @@ public sealed class TransactionAtomicityTests : PostgresTestBase
         await using var db = await CreateDatabaseAsync();
         using var pipeline = PipelineHarness.Create(db);
         var audit = new AuditLogService(pipeline.Context, new FakeCurrentUser());
-        var handler = new CreateAssetHandler(pipeline.Context, new FakeCurrentUser(), audit);
-        var behavior = new TransactionBehavior<CreateAssetCommand, CreateAssetResponse>(
-            pipeline.Context, pipeline.Factory, pipeline.Hooks,
-            NullLogger<TransactionBehavior<CreateAssetCommand, CreateAssetResponse>>.Instance);
+        var runner = new TransactionRunner(pipeline.Context, pipeline.Factory, pipeline.Hooks, NullLogger<TransactionRunner>.Instance);
+        var handler = new AssetsService(pipeline.Context, new FakeCurrentUser(), audit, null!, TestRunners.NoValidators, runner);
 
-        var response = await behavior.Handle(
+        var response = await handler.CreateAssetAsync(
             CreateAssetCommandFor("TEC-INT-OK"),
-            (message, ct) => handler.Handle(message, ct),
             CancellationToken.None);
 
         Assert.Equal(1, await db.CountAsync("assets"));
@@ -114,17 +104,13 @@ public sealed class TransactionAtomicityTests : PostgresTestBase
         await using var manual = await pipeline.Context.Database.BeginTransactionAsync();
         Assert.True(factory.HasActiveTransaction);
 
-        // El behavior no debe anidar ni confirmar la transacción del llamador.
-        var behavior = new TransactionBehavior<TransactionalTestCommand, string>(
-            pipeline.Context, factory, pipeline.Hooks,
-            NullLogger<TransactionBehavior<TransactionalTestCommand, string>>.Instance);
+        // El runner no debe anidar ni confirmar la transacción del llamador.
+        var runner = new TransactionRunner(pipeline.Context, factory, pipeline.Hooks, NullLogger<TransactionRunner>.Instance);
 
-        var result = await behavior.Handle(
-            new TransactionalTestCommand(),
-            async (_, ct) =>
+        var result = await runner.RunAsync(async () =>
             {
                 await pipeline.Context.Database.ExecuteSqlRawAsync(
-                    "insert into inventario.suppliers (name) values ('Proveedor manual')", ct);
+                    "insert into inventario.suppliers (name) values ('Proveedor manual')", CancellationToken.None);
                 return "ok";
             },
             CancellationToken.None);
@@ -152,16 +138,12 @@ public sealed class TransactionAtomicityTests : PostgresTestBase
             return Task.CompletedTask;
         });
 
-        var behavior = new TransactionBehavior<TransactionalTestCommand, string>(
-            pipeline.Context, pipeline.Factory, pipeline.Hooks,
-            NullLogger<TransactionBehavior<TransactionalTestCommand, string>>.Instance);
+        var runner = new TransactionRunner(pipeline.Context, pipeline.Factory, pipeline.Hooks, NullLogger<TransactionRunner>.Instance);
 
-        await behavior.Handle(
-            new TransactionalTestCommand(),
-            async (_, ct) =>
+        await runner.RunAsync(async () =>
             {
                 await pipeline.Context.Database.ExecuteSqlRawAsync(
-                    "insert into inventario.suppliers (name) values ('hook-commit')", ct);
+                    "insert into inventario.suppliers (name) values ('hook-commit')", CancellationToken.None);
                 return "ok";
             },
             CancellationToken.None);
@@ -183,19 +165,15 @@ public sealed class TransactionAtomicityTests : PostgresTestBase
             failingEvents.Add($"rollback visible={await db.CountAsync("suppliers", "name = 'hook-rollback'")}");
         });
 
-        var failingBehavior = new TransactionBehavior<TransactionalTestCommand, string>(
-            failingPipeline.Context, failingPipeline.Factory, failingPipeline.Hooks,
-            NullLogger<TransactionBehavior<TransactionalTestCommand, string>>.Instance);
+        var failingRunner = new TransactionRunner(failingPipeline.Context, failingPipeline.Factory, failingPipeline.Hooks, NullLogger<TransactionRunner>.Instance);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => failingBehavior.Handle(
-            new TransactionalTestCommand(),
-            async (_, ct) =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failingRunner.RunAsync(async () =>
             {
                 await failingPipeline.Context.Database.ExecuteSqlRawAsync(
-                    "insert into inventario.suppliers (name) values ('hook-rollback')", ct);
+                    "insert into inventario.suppliers (name) values ('hook-rollback')", CancellationToken.None);
                 throw new InvalidOperationException("fallo simulado tras escribir");
             },
-            CancellationToken.None).AsTask());
+            CancellationToken.None)); 
 
         Assert.Equal(new[] { "rollback visible=0" }, failingEvents);
         Assert.Equal(0, await db.CountAsync("suppliers", "name = 'hook-rollback'"));
@@ -218,17 +196,14 @@ public sealed class TransactionAtomicityTests : PostgresTestBase
             var storage = new LocalDiskFileStorageService(
                 Options.Create(new FileStorageOptions { LocalPath = root }));
             var audit = new RecordingAuditLogService { FailOnLog = true };
-            var handler = new UploadDocumentHandler(
-                pipeline.Context, storage, new FakeDocumentAccessAuthorizer(),
-                new FakeCurrentUser(), pipeline.Hooks, audit);
-            var behavior = new TransactionBehavior<UploadDocumentCommand, UploadDocumentResponse>(
-                pipeline.Context, pipeline.Factory, pipeline.Hooks,
-                NullLogger<TransactionBehavior<UploadDocumentCommand, UploadDocumentResponse>>.Instance);
+            var runner = new TransactionRunner(pipeline.Context, pipeline.Factory, pipeline.Hooks, NullLogger<TransactionRunner>.Instance);
+            var service = new DocumentsService(
+                pipeline.Context, new FakeDocumentAccessAuthorizer(), null!, storage, null!,
+                new FakeCurrentUser(), pipeline.Hooks, audit, TestRunners.NoValidators, runner);
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() => behavior.Handle(
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.UploadDocumentAsync(
                 new UploadDocumentCommand("ACQUISITION", 1, "evidencia", TestUploadFile.Create()),
-                (message, ct) => handler.Handle(message, ct),
-                CancellationToken.None).AsTask());
+                CancellationToken.None));
 
             Assert.Equal(0, await db.CountAsync("documents"));
             Assert.Empty(Directory.GetFiles(root));
@@ -242,7 +217,7 @@ public sealed class TransactionAtomicityTests : PostgresTestBase
     // ---------- e) SoftDeleteAuditor dentro de una transacción real ----------
 
     [DockerFact]
-    public async Task SoftDeleteAuditor_reutiliza_la_transaccion_del_behavior_y_confirma_junto_con_la_auditoria()
+    public async Task SoftDeleteAuditor_reutiliza_la_transaccion_del_runner_y_confirma_junto_con_la_auditoria()
     {
         await using var db = await CreateDatabaseAsync();
         using var pipeline = PipelineHarness.Create(db);
@@ -256,17 +231,13 @@ public sealed class TransactionAtomicityTests : PostgresTestBase
             pipeline.Factory,
             NullLogger<SoftDeleteAuditor>.Instance);
 
-        var behavior = new TransactionBehavior<TransactionalTestCommand, string>(
-            pipeline.Context, pipeline.Factory, pipeline.Hooks,
-            NullLogger<TransactionBehavior<TransactionalTestCommand, string>>.Instance);
+        var runner = new TransactionRunner(pipeline.Context, pipeline.Factory, pipeline.Hooks, NullLogger<TransactionRunner>.Instance);
 
-        await behavior.Handle(
-            new TransactionalTestCommand(),
-            async (_, ct) =>
+        await runner.RunAsync(async () =>
             {
                 await auditor.DeleteAsync(
                     supplier, supplier.SupplierId, expectedVersion: 1, "suppliers",
-                    new { supplier.Name }, ct);
+                    new { supplier.Name }, CancellationToken.None);
                 return "ok";
             },
             CancellationToken.None);
@@ -280,7 +251,7 @@ public sealed class TransactionAtomicityTests : PostgresTestBase
     }
 
     [DockerFact]
-    public async Task SoftDeleteAuditor_si_el_behavior_revierte_no_queda_borrado_ni_auditoria()
+    public async Task SoftDeleteAuditor_si_el_runner_revierte_no_queda_borrado_ni_auditoria()
     {
         await using var db = await CreateDatabaseAsync();
         using var pipeline = PipelineHarness.Create(db);
@@ -294,20 +265,16 @@ public sealed class TransactionAtomicityTests : PostgresTestBase
             pipeline.Factory,
             NullLogger<SoftDeleteAuditor>.Instance);
 
-        var behavior = new TransactionBehavior<TransactionalTestCommand, string>(
-            pipeline.Context, pipeline.Factory, pipeline.Hooks,
-            NullLogger<TransactionBehavior<TransactionalTestCommand, string>>.Instance);
+        var runner = new TransactionRunner(pipeline.Context, pipeline.Factory, pipeline.Hooks, NullLogger<TransactionRunner>.Instance);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => behavior.Handle(
-            new TransactionalTestCommand(),
-            async (_, ct) =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runner.RunAsync(async () =>
             {
                 await auditor.DeleteAsync(
                     supplier, supplier.SupplierId, expectedVersion: 1, "suppliers",
-                    new { supplier.Name }, ct);
+                    new { supplier.Name }, CancellationToken.None);
                 throw new InvalidOperationException("fallo posterior al borrado");
             },
-            CancellationToken.None).AsTask());
+            CancellationToken.None)); 
 
         Assert.Equal(1, await db.CountAsync(
             "suppliers", $"supplier_id = {supplier.SupplierId} and not is_deleted"));

@@ -2,10 +2,8 @@ using Npgsql;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Assets.Shared;
-using TecnmInventario.Api.Features.Incidents.CreateIncident;
-using TecnmInventario.Api.Features.Incidents.ResolveIncident;
-using TecnmInventario.Api.Features.Incidents.UpdateIncidentStatus;
+using TecnmInventario.Api.Modules.Assets;
+using TecnmInventario.Api.Modules.Incidents;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -244,14 +242,13 @@ public sealed class IncidentAssetRaceTests : PostgresTestBase
         await using var context = new TecnmInventarioDbContext(db.CreateOptions());
         var currentUser = new FakeCurrentUser();
         var audit = new AuditLogService(context, currentUser);
-        var handler = new ResolveIncidentHandler(
-            context, currentUser, audit, new AssetStatusChanger(context, currentUser, audit));
+        var handler = new IncidentsService(context, currentUser, audit, null!, new AssetStatusChanger(context, currentUser, audit), null!, TestRunners.NoValidators, TestRunners.Inline);
 
         barrier?.SignalAndWait(TimeSpan.FromSeconds(30));
 
         try
         {
-            await handler.Handle(
+            await handler.ResolveIncidentAsync(
                 new ResolveIncidentCommand(incidentId, 1, "Solución de prueba", null),
                 CancellationToken.None);
             return null;
@@ -272,14 +269,13 @@ public sealed class IncidentAssetRaceTests : PostgresTestBase
         await using var context = new TecnmInventarioDbContext(db.CreateOptions());
         var currentUser = new FakeCurrentUser();
         var audit = new AuditLogService(context, currentUser);
-        var handler = new CreateIncidentHandler(
-            context, currentUser, audit, new AssetStatusChanger(context, currentUser, audit));
+        var handler = new IncidentsService(context, currentUser, audit, null!, new AssetStatusChanger(context, currentUser, audit), null!, TestRunners.NoValidators, TestRunners.Inline);
 
         barrier?.SignalAndWait(TimeSpan.FromSeconds(30));
 
         try
         {
-            await handler.Handle(
+            await handler.CreateIncidentAsync(
                 new CreateIncidentCommand(
                     assetId, incidentTypeId, incidentPriorityId, "Falla concurrente", null),
                 CancellationToken.None);
@@ -297,14 +293,13 @@ public sealed class IncidentAssetRaceTests : PostgresTestBase
         await using var context = new TecnmInventarioDbContext(db.CreateOptions());
         var currentUser = new FakeCurrentUser();
         var audit = new AuditLogService(context, currentUser);
-        var handler = new UpdateIncidentStatusHandler(
-            context, currentUser, audit, new AssetStatusChanger(context, currentUser, audit));
+        var handler = new IncidentsService(context, currentUser, audit, null!, new AssetStatusChanger(context, currentUser, audit), null!, TestRunners.NoValidators, TestRunners.Inline);
 
         barrier?.SignalAndWait(TimeSpan.FromSeconds(30));
 
         try
         {
-            await handler.Handle(
+            await handler.UpdateIncidentStatusAsync(
                 new UpdateIncidentStatusCommand(
                     incidentId, 1, IncidentStatusCodes.EnReparacion, "Reparación de prueba"),
                 CancellationToken.None);

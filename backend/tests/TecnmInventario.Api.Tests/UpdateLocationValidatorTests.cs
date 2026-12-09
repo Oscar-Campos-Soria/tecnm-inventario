@@ -1,5 +1,5 @@
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Locations.UpdateLocation;
+using TecnmInventario.Api.Modules.Locations;
 
 namespace TecnmInventario.Api.Tests;
 

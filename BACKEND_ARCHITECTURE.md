@@ -1,6 +1,6 @@
 # Arquitectura Backend — TecNM Assets Management
 
-API REST construida con **C# / .NET 10**, **ASP.NET Core Web API**, **EF Core** sobre **PostgreSQL**, organizada en **Vertical Slice Architecture** (una carpeta por caso de uso) dentro de un único proyecto web.
+API REST construida con **C# / .NET 10**, **ASP.NET Core Web API**, **EF Core** sobre **PostgreSQL**, organizada en **Vertical Slice Architecture** (una carpeta por módulo: Controller + Service + DTOs + Validators + specs) dentro de un único proyecto web.
 
 ## Estructura de carpetas
 
@@ -13,24 +13,14 @@ backend/
 ├── Data/
 │   ├── TecnmInventarioDbContext.cs        # DbContext + mapeo
 │   └── TecnmInventarioDbContext.Custom.cs # Configuración adicional
-├── Features/                # Vertical Slice: un módulo por característica
-│   ├── Auth/                # Login / Register (JWT)
-│   ├── Assets/              # CRUD + máquina de estados + filtros
-│   ├── Locations/           # Árbol Edificio → Área → Rack
-│   ├── Incidents/           # Levantamiento y seguimiento de fallas
-│   ├── Maintenance/         # Mantenimiento preventivo/correctivo
-│   ├── AssetDisposal/       # Workflow de baja formal
-│   ├── BulkImport/          # Carga masiva Excel/CSV
-│   ├── Software/            # Licencias y programas
-│   ├── Components/          # Hardware interno y actualizaciones
-│   ├── Documents/           # Evidencias / archivos
-│   ├── History/             # Auditoría y timeline
-│   ├── Reports/             # Reportes y exportación
-│   ├── Dashboard/           # Métricas generales
-│   ├── Catalogs/            # Catálogos, fabricantes, modelos
-│   ├── Procurement/         # Suppliers / Warranties / Acquisitions
-│   ├── Roles/               # Roles y asignación de permisos
-│   └── Users/               # Usuarios
+├── Modules/                 # Vertical Slice: un módulo por controller (namespace plano Modules.<F>)
+│   ├── Acquisitions/ Suppliers/ Warranties/          # Compras, proveedores, garantías
+│   ├── Assets/ Components/ Locations/ Disposals/     # Activos, hardware interno, ubicaciones, bajas
+│   ├── Software/ Licenses/ Installations/ OperatingSystems/
+│   ├── Incidents/ Maintenance/ InventorySessions/ Tickets/
+│   ├── Documents/ History/ Reports/ Dashboard/ BulkImport/
+│   ├── Catalogs/ Users/ Profile/ Auth/ Cli/ Assistant/
+│   └── <F>/                 # <F>Controller · <F>Service · <F>DTOs · <F>Validators · specs/
 ├── Common/                  # Cross-cutting (ver abajo)
 ├── Properties/launchSettings.json
 ├── tests/TecnmInventario.Api.Tests/
@@ -42,34 +32,42 @@ backend/
 └── Directory.Packages.props # Central Package Management
 ```
 
-## Patrón por feature (Vertical Slice)
+## Patrón por módulo (Vertical Slice)
 
-Cada caso de uso es una carpeta con sus propios archivos, sin capas compartidas entre features:
+Cada módulo es una carpeta con todo lo suyo, sin capas compartidas entre módulos:
 
 ```text
-Features/Assets/CreateAsset/
-├── CreateAssetCommand.cs     # Input (MediatR IRequest)
-├── CreateAssetHandler.cs     # Reglas de negocio + acceso a datos
-├── CreateAssetValidator.cs   # FluentValidation
-└── CreateAssetResponse.cs    # Output (DTO)
+Modules/Locations/
+├── LocationsController.cs   # Delgado: HTTP -> service
+├── LocationsService.cs      # Reglas de negocio + acceso a datos (un método público por caso de uso)
+├── LocationsDTOs.cs         # Records Command / Query / Response
+├── LocationsValidators.cs   # FluentValidation
+├── LocationTree.cs          # Helpers propios del módulo
+└── specs/locations.spec.md  # Especificación del módulo
 ```
 
-- **MediatR** (`Mediator.Abstractions`) desacopla controladores de handlers.
-- **FluentValidation** se aplica vía `ValidationBehavior` (pipeline behavior global).
-- Los **controladores** viven dentro de su feature (`Features/Auth/AuthController.cs`) y solo traducen HTTP → MediatR.
+- Los **controllers** solo traducen HTTP -> `<F>Service`; no hay Mediator ni MediatR.
+- Los **services** se registran por convención en `Program.cs` (clase `<F>Service` dentro de `Modules.<F>`).
+- **Validación:** cada método público empieza con `IValidationRunner.ValidateAsync` (FluentValidation; acumula errores).
+- **Transacción:** las escrituras van en `ITransactionRunner.RunAsync` (execution strategy + commit/rollback + `ITransactionHooks`). Los flujos que bloquean el activo primero abren su propia transacción (`AssetRowLock`).
+- **Cero SQL en código:** timelines y bloqueos de fila usan vistas y funciones de `database.sql` (`v_asset_timeline_refs`, `v_incident_timeline_refs`, `lock_asset_row`, `lock_software_license`) mapeadas en EF Core.
+- **Idempotencia:** `IdempotencyFilter` (global) repite status y cuerpo 24 h para peticiones con el header `Idempotency-Key`; además `expectedVersion` (409) e índices únicos.
+- **Specs:** `Modules/<F>/specs/`; las transversales (`deployment`, `health`) en `specs/`.
 
 ## Common/ (cross-cutting)
 
 | Carpeta | Responsabilidad |
 | --- | --- |
 | `Authorization` | `PermissionPolicyProvider`, `RolePermissionService`, handler de autorización |
-| `Security` | Generación de JWT (`IJwtTokenGenerator`) |
+| `Security` | Sesión, cookies y JWT (`IJwtTokenGenerator`) |
 | `Audit` | `AuditLogService` (tabla `audit_logs`, inmutable) |
 | `Deletion` | `ISoftDeleteAuditor` — borrado lógico auditado |
 | `Middleware` | Manejo global de excepciones |
 | `Pagination` | `PagedRequest` / `PagedResult<T>` |
 | `Storage` | `IFileStorageService` (disco local para documentos) |
-| `Behaviors` / `Domain` / `Errors` | Pipeline, reglas y errores compartidos |
+| `Behaviors` | `IValidationRunner`, `ITransactionRunner`, hooks y fábrica de transacciones |
+| `Idempotency` | `IdempotencyFilter` (header `Idempotency-Key`) |
+| `Domain` / `Errors` | Reglas y errores compartidos |
 
 ## Seguridad y autorización
 
@@ -80,13 +78,13 @@ Features/Assets/CreateAsset/
 
 ## Persistencia (Database-First)
 
-- Esquema autoritativo: `database.sql` (raíz) + seeds en `scripts/`.
-- EF Core con `Npgsql.EntityFrameworkCore.PostgreSQL`; el modelo refleja el esquema existente (incluidas vistas `v_asset_summary`, `v_location_equipment_summary`).
+- Esquema autoritativo: `database.sql` (raíz) + seeds en `scripts/`. Cadena de conexión: `ConnectionStrings:DefaultConnection`.
+- EF Core con `Npgsql.EntityFrameworkCore.PostgreSQL`; el modelo refleja el esquema existente (incluidas vistas `v_asset_summary`, `v_location_equipment_summary`, `v_asset_timeline_refs`, `v_incident_timeline_refs` y funciones `lock_asset_row`, `lock_software_license`).
 - Auditoría: campos `CreatedAt/By`, `UpdatedAt/By`, `Version` (concurrencia) y `IsDeleted/DeletedAt/DeletedBy` (soft-delete) en tablas transaccionales.
 
 ## Convenciones
 
-- Namespaces: `TecnmInventario.Api.{Core,Data,Features,Common}.…`
+- Namespaces: `TecnmInventario.Api.{Core,Data,Common}.…` y `TecnmInventario.Api.Modules.<F>` (plano por módulo)
 - Nombres de permisos: `<modulo>.<accion>` (`view`, `create`, `update`, `delete`).
 - Errores: `ExceptionHandlingMiddleware` devuelve respuestas de problema consistentes.
 - Documentos subidos: `backend/storage/documents/` (ignorado por git, solo `.gitkeep`).

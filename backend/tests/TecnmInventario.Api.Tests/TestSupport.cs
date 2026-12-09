@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using TecnmInventario.Api.Common.Audit;
@@ -157,12 +158,12 @@ internal sealed class RecordingLogger<T> : Microsoft.Extensions.Logging.ILogger<
     }
 }
 
-internal sealed class FakeDocumentAccessAuthorizer : TecnmInventario.Api.Features.Documents.IDocumentAccessAuthorizer
+internal sealed class FakeDocumentAccessAuthorizer : TecnmInventario.Api.Modules.Documents.IDocumentAccessAuthorizer
 {
     public Task EnsureAuthorizedAsync(
         string ownerType,
         long ownerId,
-        TecnmInventario.Api.Features.Documents.DocumentOperation operation,
+        TecnmInventario.Api.Modules.Documents.DocumentOperation operation,
         long? documentCreatedBy,
         CancellationToken cancellationToken)
         => Task.CompletedTask;
@@ -183,4 +184,20 @@ internal sealed class RecordingRolePermissionService
         InvalidatedCodes.Add(roleCode);
         OnInvalidate?.Invoke(roleCode);
     }
+}
+
+/// <summary>Runners de prueba para construir services sin contenedor: sin validadores y sin transacción real.</summary>
+internal static class TestRunners
+{
+    public static readonly IValidationRunner NoValidators =
+        new ValidationRunner(new ServiceCollection().BuildServiceProvider());
+
+    public static readonly ITransactionRunner Inline = new InlineTransactionRunner();
+}
+
+internal sealed class InlineTransactionRunner : ITransactionRunner
+{
+    public Task<T> RunAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken, string operation = "") => work();
+
+    public Task RunAsync(Func<Task> work, CancellationToken cancellationToken, string operation = "") => work();
 }

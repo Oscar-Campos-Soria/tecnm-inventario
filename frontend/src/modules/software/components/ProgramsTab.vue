@@ -49,6 +49,7 @@ function openForm(s: SoftwareItem | null) {
 }
 
 async function submit() {
+  if (saving.value) return
   const f = form.value
   if (!f.name.trim()) return void (formError.value = 'Escribe el nombre del programa.')
   const input = { name: f.name.trim(), vendor: f.vendor.trim() || null, softwareTypeId: f.typeId ? Number(f.typeId) : null }
@@ -71,12 +72,16 @@ async function submit() {
 }
 
 async function remove(s: SoftwareItem) {
+  if (saving.value) return
   if (!await confirmDialog(`¿Eliminar ${s.name}?`)) return
+  saving.value = true
   try {
     await softwareApi.deleteSoftware(s)
     load()
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'No se pudo eliminar el programa.'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -123,7 +128,7 @@ const label = 'mb-1 block text-sm font-medium text-foreground'
             <td class="px-4 py-3">
               <div class="flex justify-end gap-2">
                 <UiButton @click="openForm(s)">Editar</UiButton>
-                <UiButton variant="danger" @click="remove(s)">Eliminar</UiButton>
+                <UiButton variant="danger" :disabled="saving" @click="remove(s)">Eliminar</UiButton>
               </div>
             </td>
           </tr>

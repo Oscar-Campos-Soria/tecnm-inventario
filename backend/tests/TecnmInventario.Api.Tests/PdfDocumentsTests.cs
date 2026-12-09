@@ -2,8 +2,8 @@ using System.Text;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Pdf;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Assets.GetAssetLabels;
-using TecnmInventario.Api.Features.Disposals.GetDisposalAct;
+using TecnmInventario.Api.Modules.Assets;
+using TecnmInventario.Api.Modules.Disposals;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -36,11 +36,11 @@ public class PdfDocumentsTests : IDisposable
             new AssetDisposal { AssetDisposalId = 7, AssetId = asset.AssetId, DisposalReasonId = 1, Folio = "BAJA-2026-007", Dictamen = "Tarjeta madre dañada; reparación incosteable.", DisposedAt = DateOnly.FromDateTime(now), CreatedAt = now, UpdatedAt = now, CreatedBy = 1, Version = 1 });
         _h.Context.SaveChanges();
 
-        var file = await new GetDisposalActHandler(_h.Context).Handle(new GetDisposalActQuery(7), default);
+        var file = await new DisposalsService(_h.Context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline).GetDisposalActAsync(new GetDisposalActQuery(7), default);
 
         AssertPdf(file);
         Assert.Equal("acta-baja-BAJA-2026-007.pdf", file.FileName);
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => new GetDisposalActHandler(_h.Context).Handle(new GetDisposalActQuery(999), default).AsTask());
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => new DisposalsService(_h.Context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline).GetDisposalActAsync(new GetDisposalActQuery(999), default));
     }
 
     [Fact]
@@ -48,9 +48,9 @@ public class PdfDocumentsTests : IDisposable
     {
         var ids = Enumerable.Range(0, 4).Select(_ => _h.AddAsset(AssetStatusCodes.Disponible).AssetId).Append(999_999).ToList();
 
-        AssertPdf(await new GetAssetLabelsHandler(_h.Context).Handle(new GetAssetLabelsQuery(ids), default));
+        AssertPdf(await new AssetsService(_h.Context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline).GetAssetLabelsAsync(new GetAssetLabelsQuery(ids), default));
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            new GetAssetLabelsHandler(_h.Context).Handle(new GetAssetLabelsQuery(new long[] { 999_999 }), default).AsTask());
+            new AssetsService(_h.Context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline).GetAssetLabelsAsync(new GetAssetLabelsQuery(new long[] { 999_999 }), default));
     }
 
     [Fact]

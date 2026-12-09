@@ -25,6 +25,17 @@ public partial class TecnmInventarioDbContext
 
     public virtual DbSet<TicketCategory> TicketCategories { get; set; }
 
+    // Vistas de línea de tiempo y funciones de bloqueo (scripts/add-timeline-views-and-row-locks.sql).
+    public virtual DbSet<AssetTimelineRef> AssetTimelineRefs { get; set; }
+
+    public virtual DbSet<IncidentTimelineRef> IncidentTimelineRefs { get; set; }
+
+    public IQueryable<LockedAssetRowResult> LockAssetRow(long assetId)
+        => FromExpression(() => LockAssetRow(assetId));
+
+    public IQueryable<LockedLicenseRow> LockSoftwareLicense(long licenseId)
+        => FromExpression(() => LockSoftwareLicense(licenseId));
+
     // Permisos delegados (scripts/add-user-permission-grants.sql). Mismo criterio: fuera del scaffold.
     // El filtro "SoftDelete" lo pone ConfigureSoftDeleteFilters (tiene IsDeleted).
     public virtual DbSet<UserPermissionGrant> UserPermissionGrants { get; set; }
@@ -96,6 +107,37 @@ public partial class TecnmInventarioDbContext
         // Los filtros de soft-delete viven aquí y sobreviven a un re-scaffold
         // del archivo generado (TecnmInventarioDbContext.cs).
         ConfigureSoftDeleteFilters(modelBuilder);
+
+        modelBuilder.Entity<AssetTimelineRef>(e =>
+        {
+            e.HasNoKey().ToView("v_asset_timeline_refs", "inventario");
+            e.Property(x => x.AuditLogId).HasColumnName("audit_log_id");
+            e.Property(x => x.AssetKey).HasColumnName("asset_key");
+        });
+        modelBuilder.Entity<IncidentTimelineRef>(e =>
+        {
+            e.HasNoKey().ToView("v_incident_timeline_refs", "inventario");
+            e.Property(x => x.AuditLogId).HasColumnName("audit_log_id");
+            e.Property(x => x.IncidentKey).HasColumnName("incident_key");
+        });
+        modelBuilder.Entity<LockedAssetRowResult>(e =>
+        {
+            e.HasNoKey().ToView(null);
+            e.Property(x => x.AssetId).HasColumnName("asset_id");
+            e.Property(x => x.AssetStatusId).HasColumnName("asset_status_id");
+            e.Property(x => x.AssetStatusCode).HasColumnName("asset_status_code");
+            e.Property(x => x.Version).HasColumnName("version");
+        });
+        modelBuilder.Entity<LockedLicenseRow>(e =>
+        {
+            e.HasNoKey().ToView(null);
+            e.Property(x => x.LicenseId).HasColumnName("license_id");
+        });
+        modelBuilder.HasDbFunction(typeof(TecnmInventarioDbContext).GetMethod(nameof(LockAssetRow), [typeof(long)])!)
+            .HasName("lock_asset_row").HasSchema("inventario");
+        modelBuilder.HasDbFunction(typeof(TecnmInventarioDbContext).GetMethod(nameof(LockSoftwareLicense), [typeof(long)])!)
+            .HasName("lock_software_license").HasSchema("inventario");
+
 
         // asset_os_history es historial (varias filas por activo). El scaffold la mapeó uno a uno por el
         // índice único parcial ux_current_asset_os_v2 (solo el vigente); con uno a uno, EF cortaría el

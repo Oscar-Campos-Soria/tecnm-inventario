@@ -6,11 +6,10 @@ using TecnmInventario.Api.Common.Deletion;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Assets.Assignments.GetAssetAssignments;
-using TecnmInventario.Api.Features.Assets.Movements.GetAssetMovements;
-using TecnmInventario.Api.Features.Locations.DeleteLocation;
-using TecnmInventario.Api.Features.Procurement.Acquisitions.DeleteAcquisition;
-using TecnmInventario.Api.Features.Procurement.Suppliers.DeleteSupplier;
+using TecnmInventario.Api.Modules.Assets;
+using TecnmInventario.Api.Modules.Locations;
+using TecnmInventario.Api.Modules.Acquisitions;
+using TecnmInventario.Api.Modules.Suppliers;
 // ReferenceInUseException → HTTP 409 (ExceptionHandlingMiddleware)
 
 namespace TecnmInventario.Api.Tests.Integration;
@@ -111,8 +110,8 @@ public sealed class SoftDeleteFiltersIntegrationTests : PostgresTestBase
             "UPDATE inventario.locations SET is_deleted = true WHERE location_id = 2");
 
         using var ctx = db.CreateContext();
-        var handler = new GetAssetMovementsHandler(ctx);
-        var result = await handler.Handle(
+        var handler = new AssetsService(ctx, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
+        var result = await handler.GetAssetMovementsAsync(
             new GetAssetMovementsQuery(assetId, 1, 10), default);
 
         // Assert 1: la fila del movimiento DEBE aparecer (LEFT JOIN, no INNER JOIN).
@@ -166,8 +165,8 @@ public sealed class SoftDeleteFiltersIntegrationTests : PostgresTestBase
             "UPDATE inventario.locations SET is_deleted = true WHERE location_id = 2");
 
         using var ctx = db.CreateContext();
-        var handler = new GetAssetAssignmentsHandler(ctx);
-        var result = await handler.Handle(
+        var handler = new AssetsService(ctx, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
+        var result = await handler.GetAssetAssignmentsAsync(
             new GetAssetAssignmentsQuery(assetId), default);
 
         // Assert 1: la asignación debe aparecer (historial completo, D3).
@@ -252,13 +251,13 @@ public sealed class SoftDeleteFiltersIntegrationTests : PostgresTestBase
             """);
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteSupplierHandler(svc.Context, svc.Auditor);
+        var handler = new SuppliersService(svc.Context, null!, null!, svc.Auditor, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (fase 4c): lanza ReferenceInUseException → HTTP 409.
         // HOY: sin check → borrado completa → ThrowsAsync FALLA.
         await Assert.ThrowsAsync<ReferenceInUseException>(() =>
-            handler.Handle(
-                new DeleteSupplierCommand(supplierId, 1), default).AsTask());
+            handler.DeleteSupplierAsync(
+                new DeleteSupplierCommand(supplierId, 1), default));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -306,13 +305,13 @@ public sealed class SoftDeleteFiltersIntegrationTests : PostgresTestBase
             """);
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteLocationHandler(svc.Context, svc.Auditor);
+        var handler = new LocationsService(svc.Context, null!, null!, svc.Auditor, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (fase 4c): lanza ReferenceInUseException → HTTP 409.
         // HOY: sin check de asignaciones → borrado completa → ThrowsAsync FALLA.
         await Assert.ThrowsAsync<ReferenceInUseException>(() =>
-            handler.Handle(
-                new DeleteLocationCommand(3, 1), default).AsTask());
+            handler.DeleteLocationAsync(
+                new DeleteLocationCommand(3, 1), default));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -352,13 +351,13 @@ public sealed class SoftDeleteFiltersIntegrationTests : PostgresTestBase
             """);
 
         await using var svc = CreateDeleteServices(db);
-        var handler = new DeleteAcquisitionHandler(svc.Context, svc.Auditor);
+        var handler = new AcquisitionsService(svc.Context, null!, null!, svc.Auditor, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (fase 4c): lanza ReferenceInUseException → HTTP 409.
         // HOY: sin check de acquisition_assets → borrado completa → ThrowsAsync FALLA.
         await Assert.ThrowsAsync<ReferenceInUseException>(() =>
-            handler.Handle(
-                new DeleteAcquisitionCommand(acquisitionId, 1), default).AsTask());
+            handler.DeleteAcquisitionAsync(
+                new DeleteAcquisitionCommand(acquisitionId, 1), default));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -392,11 +391,11 @@ public sealed class SoftDeleteFiltersIntegrationTests : PostgresTestBase
             $"UPDATE inventario.assets SET is_deleted = true WHERE asset_id = {assetId}");
 
         using var ctx = db.CreateContext();
-        var handler = new GetAssetMovementsHandler(ctx);
+        var handler = new AssetsService(ctx, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (A6, fase 4b): devuelve el historial (PagedResult con 1 fila).
         // HOY: lanza KeyNotFoundException porque el check es "!a.IsDeleted" → FALLA.
-        var result = await handler.Handle(
+        var result = await handler.GetAssetMovementsAsync(
             new GetAssetMovementsQuery(assetId, 1, 10), default);
         Assert.Equal(1, result.TotalCount);
     }

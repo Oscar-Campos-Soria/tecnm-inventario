@@ -4,7 +4,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/maintenance',
     name: 'maintenance',
-    component: () => import('./pages/MaintenancePage.vue'),
+    component: () => import('./views/MaintenancePage.vue'),
     meta: {
       permission: 'maintenance.view',
       nav: {
@@ -20,7 +20,7 @@ const routes: RouteRecordRaw[] = [
     // Detalle (sin entrada en el menú).
     path: '/maintenance/:maintenanceId',
     name: 'maintenance-detail',
-    component: () => import('./pages/MaintenanceDetailPage.vue'),
+    component: () => import('./views/MaintenanceDetailPage.vue'),
     meta: { permission: 'maintenance.view', title: 'Mantenimiento' },
   },
 ]

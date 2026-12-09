@@ -32,6 +32,7 @@ function canRemove(file: StoredDocument) {
 }
 
 async function handleDelete(file: StoredDocument) {
+  if (deleting.value !== null) return
   if (!await confirmDialog(`¿Eliminar ${file.fileName}? Ya no se podrá ver ni descargar.`)) return
   error.value = ''
   deleting.value = file.documentId
@@ -118,6 +119,7 @@ async function handleDownload(file: StoredDocument) {
 }
 
 async function handleFile(event: Event) {
+  if (uploading.value) return
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''

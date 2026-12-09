@@ -8,7 +8,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Auth.Shared;
+using TecnmInventario.Api.Modules.Auth;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -48,7 +48,7 @@ public sealed class ApiFactory : WebApplicationFactory<TecnmInventario.Api.Data.
         _clientIp = clientIp is null ? null : IPAddress.Parse(clientIp);
         _settings = new Dictionary<string, string?>
         {
-            ["ConnectionStrings:Default"] = connectionString ?? "Host=127.0.0.1;Port=1;Database=sin_bd",
+            ["ConnectionStrings:DefaultConnection"] = connectionString ?? "Host=127.0.0.1;Port=1;Database=sin_bd",
             // Secreto aleatorio por instancia: nunca un valor fijo en el repo.
             ["Jwt:Secret"] = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
             ["Jwt:Issuer"] = "tecnm-tests",

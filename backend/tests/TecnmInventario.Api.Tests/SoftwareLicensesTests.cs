@@ -4,14 +4,8 @@ using TecnmInventario.Api.Common.Deletion;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Software.Licenses.AssignLicense;
-using TecnmInventario.Api.Features.Software.Licenses.DeleteLicense;
-using TecnmInventario.Api.Features.Software.Licenses.EndLicenseAssignment;
-using TecnmInventario.Api.Features.Software.Licenses.GetLicenseById;
-using TecnmInventario.Api.Features.Software.Licenses.GetLicenses;
-using TecnmInventario.Api.Features.Software.Licenses.UpdateLicense;
-using TecnmInventario.Api.Features.Software.Programs.CreateSoftware;
-using TecnmInventario.Api.Features.Software.Programs.DeleteSoftware;
+using TecnmInventario.Api.Modules.Licenses;
+using TecnmInventario.Api.Modules.Software;
 using SoftwareEntity = TecnmInventario.Api.Core.Entities.Software;
 
 namespace TecnmInventario.Api.Tests;
@@ -55,18 +49,18 @@ public class SoftwareLicensesTests : IDisposable
     }
 
     private Task<AssignLicenseResponse> Assign(long licenseId, long assetId)
-        => new AssignLicenseHandler(_h.Context, _user, _audit)
-            .Handle(new AssignLicenseCommand(licenseId, assetId), default).AsTask();
+        => new LicensesService(_h.Context, _user, _audit, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .AssignLicenseAsync(new AssignLicenseCommand(licenseId, assetId), default);
 
     private Task<EndLicenseAssignmentResponse> End(long assignmentId, int version)
-        => new EndLicenseAssignmentHandler(_h.Context, _user, _audit)
-            .Handle(new EndLicenseAssignmentCommand(assignmentId, version), default).AsTask();
+        => new LicensesService(_h.Context, _user, _audit, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .EndLicenseAssignmentAsync(new EndLicenseAssignmentCommand(assignmentId, version), default);
 
     private Task<UpdateLicenseResponse> Update(SoftwareLicense l, int? quantity, string? key, int? version = null)
-        => new UpdateLicenseHandler(_h.Context, _user, _audit)
-            .Handle(new UpdateLicenseCommand(
+        => new LicensesService(_h.Context, _user, _audit, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .UpdateLicenseAsync(new UpdateLicenseCommand(
                 l.LicenseId, version ?? l.Version, l.LicenseTypeId, key, quantity,
-                l.ValidFrom, l.ValidUntil, l.SupplierId, l.Notes), default).AsTask();
+                l.ValidFrom, l.ValidUntil, l.SupplierId, l.Notes), default);
 
     private SoftDeleteAuditor Deleter()
         => new(_h.Context, _audit, _user, new FakeTransactionScopeFactory(), new RecordingLogger<SoftDeleteAuditor>());
@@ -180,7 +174,7 @@ public class SoftwareLicensesTests : IDisposable
         await Assign(license.LicenseId, _h.AddAsset(AssetStatusCodes.Disponible).AssetId);
         await Update(license, quantity: 3, key: "NUEVA-CLAVE-9999");
 
-        var detail = await new GetLicenseByIdHandler(_h.Context).Handle(new GetLicenseByIdQuery(license.LicenseId), default);
+        var detail = await new LicensesService(_h.Context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline).GetLicenseByIdAsync(new GetLicenseByIdQuery(license.LicenseId), default);
         Assert.Equal("••••9999", detail.MaskedLicenseKey);
         Assert.Equal((1, 2), (detail.InUse, detail.Available));
 
@@ -198,8 +192,8 @@ public class SoftwareLicensesTests : IDisposable
         AddLicense(quantity: 10, validUntil: today.AddDays(90));
         AddLicense(quantity: null);
 
-        var page = await new GetLicensesHandler(_h.Context)
-            .Handle(new GetLicensesQuery(1, 20, null, ExpiringInDays: 30, null), default);
+        var page = await new LicensesService(_h.Context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .GetLicensesAsync(new GetLicensesQuery(1, 20, null, ExpiringInDays: 30, null), default);
 
         var item = Assert.Single(page.Items);
         Assert.Equal((10, 10), (item.QuantityPurchased!.Value, item.Available!.Value));
@@ -212,8 +206,8 @@ public class SoftwareLicensesTests : IDisposable
         await Assign(license.LicenseId, _h.AddAsset(AssetStatusCodes.Disponible).AssetId);
 
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            new DeleteLicenseHandler(_h.Context, Deleter())
-                .Handle(new DeleteLicenseCommand(license.LicenseId, license.Version), default).AsTask());
+            new LicensesService(_h.Context, null!, null!, Deleter(), TestRunners.NoValidators, TestRunners.Inline)
+                .DeleteLicenseAsync(new DeleteLicenseCommand(license.LicenseId, license.Version), default));
     }
 
     [Fact]
@@ -221,14 +215,14 @@ public class SoftwareLicensesTests : IDisposable
     {
         AddLicense(quantity: 1);
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            new DeleteSoftwareHandler(_h.Context, Deleter())
-                .Handle(new DeleteSoftwareCommand(1, 1), default).AsTask());
+            new SoftwareService(_h.Context, null!, null!, Deleter(), TestRunners.NoValidators, TestRunners.Inline)
+                .DeleteSoftwareAsync(new DeleteSoftwareCommand(1, 1), default));
 
         var now = DateTime.UtcNow;
         _h.Context.Softwares.Add(new SoftwareEntity { SoftwareId = 2, Name = "7-Zip", CreatedAt = now, UpdatedAt = now, Version = 1 });
         _h.Context.SaveChanges();
 
-        await new DeleteSoftwareHandler(_h.Context, Deleter()).Handle(new DeleteSoftwareCommand(2, 1), default);
+        await new SoftwareService(_h.Context, null!, null!, Deleter(), TestRunners.NoValidators, TestRunners.Inline).DeleteSoftwareAsync(new DeleteSoftwareCommand(2, 1), default);
         Assert.True(_h.Context.Softwares.IgnoreQueryFilters().Single(s => s.SoftwareId == 2).IsDeleted);
         Assert.Contains(_audit.Entries, e => e.TableName == "software" && e.Action == "DELETE");
     }
@@ -241,8 +235,8 @@ public class SoftwareLicensesTests : IDisposable
         Assert.False((await validator.ValidateAsync(new CreateSoftwareCommand(" Office ", "Microsoft", null))).IsValid);
         Assert.True((await validator.ValidateAsync(new CreateSoftwareCommand("Office", "LibreOffice", null))).IsValid);
 
-        await new CreateSoftwareHandler(_h.Context, _user, _audit)
-            .Handle(new CreateSoftwareCommand("Notepad++", "  ", null), default);
+        await new SoftwareService(_h.Context, _user, _audit, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .CreateSoftwareAsync(new CreateSoftwareCommand("Notepad++", "  ", null), default);
         Assert.False((await validator.ValidateAsync(new CreateSoftwareCommand("Notepad++", null, null))).IsValid);
     }
 
@@ -251,20 +245,20 @@ public class SoftwareLicensesTests : IDisposable
     {
         var license = AddLicense(quantity: 2);
         var asset = _h.AddAsset(AssetStatusCodes.Disponible);
-        var handler = new AssignLicenseHandler(_h.Context, _user, _audit);
+        var handler = new LicensesService(_h.Context, _user, _audit, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var toUser = await handler.Handle(new AssignLicenseCommand(license.LicenseId, null, AssetFlowsHarness.TechnicianId), default);
+        var toUser = await handler.AssignLicenseAsync(new AssignLicenseCommand(license.LicenseId, null, AssetFlowsHarness.TechnicianId), default);
         Assert.Equal((null, AssetFlowsHarness.TechnicianId), (toUser.AssetId, toUser.UserId));
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            handler.Handle(new AssignLicenseCommand(license.LicenseId, null, AssetFlowsHarness.TechnicianId), default).AsTask());
+            handler.AssignLicenseAsync(new AssignLicenseCommand(license.LicenseId, null, AssetFlowsHarness.TechnicianId), default));
 
         var toAsset = await Assign(license.LicenseId, asset.AssetId);
         Assert.Equal(2, toAsset.InUse);
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            handler.Handle(new AssignLicenseCommand(license.LicenseId, null, AssetFlowsHarness.UserId), default).AsTask());
+            handler.AssignLicenseAsync(new AssignLicenseCommand(license.LicenseId, null, AssetFlowsHarness.UserId), default));
 
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            handler.Handle(new AssignLicenseCommand(AddLicense(null).LicenseId, null, 9999), default).AsTask());
+            handler.AssignLicenseAsync(new AssignLicenseCommand(AddLicense(null).LicenseId, null, 9999), default));
 
         var validator = new AssignLicenseValidator();
         Assert.False(validator.Validate(new AssignLicenseCommand(1, 1, 2)).IsValid);

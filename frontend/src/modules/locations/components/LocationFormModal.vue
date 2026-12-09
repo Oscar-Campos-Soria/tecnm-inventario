@@ -97,6 +97,7 @@ const parentOptions = computed(() => {
 })
 
 async function handleSubmit() {
+  if (submitting.value) return
   formError.value = ''
   const missing =
     props.mode === 'create'

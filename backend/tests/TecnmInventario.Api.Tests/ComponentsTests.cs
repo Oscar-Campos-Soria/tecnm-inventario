@@ -3,14 +3,8 @@ using TecnmInventario.Api.Common.Deletion;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Components;
-using TecnmInventario.Api.Features.Components.AddComponent;
-using TecnmInventario.Api.Features.Components.DeleteComponent;
-using TecnmInventario.Api.Features.Components.GetAssetComponents;
-using TecnmInventario.Api.Features.Components.RemoveComponent;
-using TecnmInventario.Api.Features.Components.ReplaceComponent;
-using TecnmInventario.Api.Features.Components.UpdateComponent;
-using TecnmInventario.Api.Features.Assets.GetAssets;
+using TecnmInventario.Api.Modules.Components;
+using TecnmInventario.Api.Modules.Assets;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -35,19 +29,19 @@ public class ComponentsTests : IDisposable
     public void Dispose() => _h.Dispose();
 
     private Task<ComponentWriteResponse> Add(long assetId, string description, DateTime? at = null)
-        => new AddComponentHandler(_h.Context, _user, _audit)
-            .Handle(new AddComponentCommand(assetId, 1, description, null, at), default).AsTask();
+        => new ComponentsService(_h.Context, _user, _audit, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .AddComponentAsync(new AddComponentCommand(assetId, 1, description, null, at), default);
 
     private Task<ComponentWriteResponse> Replace(long assetId, long id, int version, string description, DateTime? at = null)
-        => new ReplaceComponentHandler(_h.Context, _user, _audit)
-            .Handle(new ReplaceComponentCommand(assetId, id, version, description, "SN-2", at), default).AsTask();
+        => new ComponentsService(_h.Context, _user, _audit, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .ReplaceComponentAsync(new ReplaceComponentCommand(assetId, id, version, description, "SN-2", at), default);
 
     private Task<ComponentWriteResponse> Remove(long assetId, long id, int version, DateTime? at = null)
-        => new RemoveComponentHandler(_h.Context, _user, _audit)
-            .Handle(new RemoveComponentCommand(assetId, id, version, at), default).AsTask();
+        => new ComponentsService(_h.Context, _user, _audit, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .RemoveComponentAsync(new RemoveComponentCommand(assetId, id, version, at), default);
 
     private Task<IReadOnlyList<GetAssetComponentsResponse>> List(long assetId, bool removed)
-        => new GetAssetComponentsHandler(_h.Context).Handle(new GetAssetComponentsQuery(assetId, removed), default).AsTask();
+        => new ComponentsService(_h.Context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline).GetAssetComponentsAsync(new GetAssetComponentsQuery(assetId, removed), default);
 
     [Fact]
     public async Task Reemplazar_cierra_el_actual_y_crea_uno_del_mismo_tipo()
@@ -108,8 +102,8 @@ public class ComponentsTests : IDisposable
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() => Remove(asset.AssetId, c.AssetComponentId, c.Version));
 
         var deleter = new SoftDeleteAuditor(_h.Context, _audit, _user, new FakeTransactionScopeFactory(), new RecordingLogger<SoftDeleteAuditor>());
-        await new DeleteComponentHandler(_h.Context, deleter)
-            .Handle(new DeleteComponentCommand(asset.AssetId, c.AssetComponentId, c.Version), default);
+        await new ComponentsService(_h.Context, null!, null!, deleter, TestRunners.NoValidators, TestRunners.Inline)
+            .DeleteComponentAsync(new DeleteComponentCommand(asset.AssetId, c.AssetComponentId, c.Version), default);
 
         Assert.Empty(await List(asset.AssetId, removed: true));
         Assert.Contains(_audit.Entries, e => e.Action == "DELETE" && e.TableName == "asset_components");
@@ -127,8 +121,8 @@ public class ComponentsTests : IDisposable
     }
 
     private Task<ComponentWriteResponse> Update(long assetId, long id, int version, string? description, string? serial, DateTime installedAt)
-        => new UpdateComponentHandler(_h.Context, _user, _audit)
-            .Handle(new UpdateComponentCommand(assetId, id, version, description, serial, installedAt), default).AsTask();
+        => new ComponentsService(_h.Context, _user, _audit, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .UpdateComponentAsync(new UpdateComponentCommand(assetId, id, version, description, serial, installedAt), default);
 
     [Fact]
     public async Task Editar_corrige_datos_audita_y_sin_cambios_no_escribe()
@@ -170,7 +164,7 @@ public class ComponentsTests : IDisposable
         var ram = await Add(withRam.AssetId, "RAM", DateTime.UtcNow.AddDays(-3));
         await Update(withRam.AssetId, ram.AssetComponentId, ram.Version, "RAM", "ZZ-SERIE-77", DateTime.UtcNow.AddDays(-3));
 
-        var found = await new GetAssetsHandler(_h.Context).Handle(new GetAssetsQuery(1, 20, Search: "zz-serie-77"), default);
+        var found = await new AssetsService(_h.Context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline).GetAssetsAsync(new GetAssetsQuery(1, 20, Search: "zz-serie-77"), default);
 
         var item = Assert.Single(found.Items);
         Assert.Equal(withRam.AssetId, item.AssetId);

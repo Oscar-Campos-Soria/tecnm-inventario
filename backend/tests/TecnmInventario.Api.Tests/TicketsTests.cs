@@ -1,6 +1,5 @@
-using TecnmInventario.Api.Features.Tickets.GetTicketStats;
-using TecnmInventario.Api.Features.Tickets.GetTicketWorkload;
-using TecnmInventario.Api.Features.Assets.GetMyAssets;
+using TecnmInventario.Api.Modules.Tickets;
+using TecnmInventario.Api.Modules.Assets;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -12,17 +11,8 @@ using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Documents;
-using TecnmInventario.Api.Features.Tickets.AddTicketComment;
-using TecnmInventario.Api.Features.Tickets.GetTicketTimeline;
-using TecnmInventario.Api.Features.History.Shared;
-using TecnmInventario.Api.Features.Tickets.AssignTicket;
-using TecnmInventario.Api.Features.Tickets.CreateTicket;
-using TecnmInventario.Api.Features.Tickets.GetTicketById;
-using TecnmInventario.Api.Features.Tickets.GetTickets;
-using TecnmInventario.Api.Features.Tickets.ResolveTicket;
-using TecnmInventario.Api.Features.Tickets.Shared;
-using TecnmInventario.Api.Features.Tickets.UpdateTicketStatus;
+using TecnmInventario.Api.Modules.Documents;
+using TecnmInventario.Api.Modules.History;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -72,6 +62,8 @@ public class TicketsTests
         private readonly FakeRolePermissions _permissions = new();
         private readonly IOptions<TicketOptions> _options = Options.Create(new TicketOptions { AutoCloseDays = 3 });
         private IAuditLogService Audit => new AuditLogService(Context, User);
+        private TicketsService Svc
+            => new(Context, User, Audit, null, _permissions, _options, TestRunners.NoValidators, TestRunners.Inline);
 
         public Harness As(long userId, string role)
         {
@@ -81,8 +73,8 @@ public class TicketsTests
         }
 
         public Task<CreateTicketResponse> Create(string title = "No tengo internet", long? assetId = null)
-            => new CreateTicketHandler(Context, User, Audit, _permissions)
-                .Handle(new CreateTicketCommand(1, null, title, null, assetId, null), default).AsTask();
+            => Svc
+                .CreateTicketAsync(new CreateTicketCommand(1, null, title, null, assetId, null), default);
 
         public void AssignAsset(long assetId, long userId)
         {
@@ -97,32 +89,32 @@ public class TicketsTests
         }
 
         public Task<GetTicketByIdResponse> Get(long id)
-            => new GetTicketByIdHandler(Context, User, _permissions, _options)
-                .Handle(new GetTicketByIdQuery(id), default).AsTask();
+            => Svc
+                .GetTicketByIdAsync(new GetTicketByIdQuery(id), default);
 
         public Task<IReadOnlyList<ActivityEvent>> Timeline(long id)
-            => new GetTicketTimelineHandler(Context, User, _permissions)
-                .Handle(new GetTicketTimelineQuery(id), default).AsTask();
+            => Svc
+                .GetTicketTimelineAsync(new GetTicketTimelineQuery(id), default);
 
         public Task<Common.Pagination.PagedResult<GetTicketsResponse>> List()
-            => new GetTicketsHandler(Context, User, _permissions)
-                .Handle(new GetTicketsQuery(1, 50, null, null, null, null, null, null, null), default).AsTask();
+            => Svc
+                .GetTicketsAsync(new GetTicketsQuery(1, 50, null, null, null, null, null, null, null), default);
 
         public Task<AddTicketCommentResponse> Comment(long id, string body, bool isInternal = false)
-            => new AddTicketCommentHandler(Context, User, Audit, _permissions)
-                .Handle(new AddTicketCommentCommand(id, body, isInternal), default).AsTask();
+            => Svc
+                .AddTicketCommentAsync(new AddTicketCommentCommand(id, body, isInternal), default);
 
         public Task<AssignTicketResponse> Assign(long id, int version, long technicianId)
-            => new AssignTicketHandler(Context, User, Audit, _permissions)
-                .Handle(new AssignTicketCommand(id, version, technicianId), default).AsTask();
+            => Svc
+                .AssignTicketAsync(new AssignTicketCommand(id, version, technicianId), default);
 
         public Task<UpdateTicketStatusResponse> SetStatus(long id, int version, string status, string? reason = null)
-            => new UpdateTicketStatusHandler(Context, User, Audit, _permissions)
-                .Handle(new UpdateTicketStatusCommand(id, version, status, reason), default).AsTask();
+            => Svc
+                .UpdateTicketStatusAsync(new UpdateTicketStatusCommand(id, version, status, reason), default);
 
         public Task<ResolveTicketResponse> Resolve(long id, int version)
-            => new ResolveTicketHandler(Context, User, Audit, _options)
-                .Handle(new ResolveTicketCommand(id, version, "Se reinició el router"), default).AsTask();
+            => Svc
+                .ResolveTicketAsync(new ResolveTicketCommand(id, version, "Se reinició el router"), default);
 
         public Task Authorize(string ownerType, long ownerId, DocumentOperation op, long? createdBy = null)
             => new DocumentAccessAuthorizer(_permissions, User, Context)
@@ -227,8 +219,8 @@ public class TicketsTests
         await h.Create("Mi PC no prende", assetId: 10);
         await h.Create("Sin equipo");
 
-        var mine = await new GetMyAssetsHandler(h.Context, h.User).Handle(new GetMyAssetsQuery(), default);
-        var other = await new GetMyAssetsHandler(h.Context, h.As(UserBId, "USUARIO_GENERAL").User).Handle(new GetMyAssetsQuery(), default);
+        var mine = await new AssetsService(h.Context, h.User, null!, null!, TestRunners.NoValidators, TestRunners.Inline).GetMyAssetsAsync(new GetMyAssetsQuery(), default);
+        var other = await new AssetsService(h.Context, h.As(UserBId, "USUARIO_GENERAL").User, null!, null!, TestRunners.NoValidators, TestRunners.Inline).GetMyAssetsAsync(new GetMyAssetsQuery(), default);
 
         var asset = Assert.Single(mine);
         Assert.Equal("TEC-0010", asset.InventoryCode);
@@ -458,16 +450,15 @@ public class TicketsTests
         var ticket = await h.Get(assigned.TicketId);
         await h.Assign(assigned.TicketId, ticket.Version, TechnicianId);
 
-        var workload = await new GetTicketWorkloadHandler(h.Context, h.User, new FakeRolePermissions())
-            .Handle(new GetTicketWorkloadQuery(), default);
+        var workload = await new TicketsService(h.Context, h.User, null!, null, new FakeRolePermissions(), Options.Create(new TicketOptions()), TestRunners.NoValidators, TestRunners.Inline)
+            .GetTicketWorkloadAsync(new GetTicketWorkloadQuery(), default);
 
         var tec = Assert.Single(workload.Assignees);
         Assert.Equal("tec", tec.Username);
         Assert.Equal(1, tec.OpenTickets);
         Assert.Equal(1, workload.UnassignedOpenTickets);
         Assert.Equal(1, workload.UnassignedOpenIncidents); // el incidente 20 no tiene a nadie
-        await Assert.ThrowsAsync<ForbiddenAccessException>(() => new GetTicketWorkloadHandler(h.Context, h.As(UserAId, "USUARIO_GENERAL").User,
-            new FakeRolePermissions()).Handle(new GetTicketWorkloadQuery(), default).AsTask());
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => new TicketsService(h.Context, h.As(UserAId, "USUARIO_GENERAL").User, null!, null, new FakeRolePermissions(), Options.Create(new TicketOptions()), TestRunners.NoValidators, TestRunners.Inline).GetTicketWorkloadAsync(new GetTicketWorkloadQuery(), default));
     }
 
     [Fact]
@@ -483,12 +474,12 @@ public class TicketsTests
         h.ForceStatus(first.TicketId, TicketStatusCodes.Resuelto, DateTime.UtcNow);
         var (from, to) = (DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddMinutes(1));
 
-        var all = await new GetTicketStatsHandler(h.Context, h.As(AdminId, "ADMIN").User, new FakeRolePermissions())
-            .Handle(new GetTicketStatsQuery(from, to), default);
-        var own = await new GetTicketStatsHandler(h.Context, h.As(UserAId, "USUARIO_GENERAL").User, new FakeRolePermissions())
-            .Handle(new GetTicketStatsQuery(from, to), default);
-        var before = await new GetTicketStatsHandler(h.Context, h.As(AdminId, "ADMIN").User, new FakeRolePermissions())
-            .Handle(new GetTicketStatsQuery(from.AddDays(-10), from), default);
+        var all = await new TicketsService(h.Context, h.As(AdminId, "ADMIN").User, null!, null, new FakeRolePermissions(), Options.Create(new TicketOptions()), TestRunners.NoValidators, TestRunners.Inline)
+            .GetTicketStatsAsync(new GetTicketStatsQuery(from, to), default);
+        var own = await new TicketsService(h.Context, h.As(UserAId, "USUARIO_GENERAL").User, null!, null, new FakeRolePermissions(), Options.Create(new TicketOptions()), TestRunners.NoValidators, TestRunners.Inline)
+            .GetTicketStatsAsync(new GetTicketStatsQuery(from, to), default);
+        var before = await new TicketsService(h.Context, h.As(AdminId, "ADMIN").User, null!, null, new FakeRolePermissions(), Options.Create(new TicketOptions()), TestRunners.NoValidators, TestRunners.Inline)
+            .GetTicketStatsAsync(new GetTicketStatsQuery(from.AddDays(-10), from), default);
 
         Assert.Equal((3, 1, 2), (all.Created, all.Resolved, all.OpenNow));
         Assert.Equal((2, 1, 1), (own.Created, own.Resolved, own.OpenNow));

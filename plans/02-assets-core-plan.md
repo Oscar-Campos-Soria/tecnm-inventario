@@ -13,14 +13,14 @@
 - [ ] Escáner QR: generación de código y endpoint de resolución
 
 ### Módulos satélite
-- [ ] Componentes con historial de actualizaciones (`Features/Components`)
-- [ ] Software y control de licencias (`Features/Software`)
-- [ ] Mantenimiento preventivo/correctivo + calendario (`Features/Maintenance`)
-- [ ] Baja formal de activos con acta (`Features/AssetDisposal`)
-- [ ] Carga masiva Excel/CSV con validación (`Features/BulkImport`)
-- [ ] Adquisiciones, proveedores y garantías (`Features/Procurement`)
-- [ ] Historia/timeline y reportes (`Features/History`, `Features/Reports`)
-- [ ] Métricas de dashboard (`Features/Dashboard`)
+- [ ] Componentes con historial de actualizaciones (`Modules/Components`)
+- [ ] Software y control de licencias (`Modules/Software`)
+- [ ] Mantenimiento preventivo/correctivo + calendario (`Modules/Maintenance`)
+- [ ] Baja formal de activos con acta (`Modules/Disposals`)
+- [ ] Carga masiva Excel/CSV con validación (`Modules/BulkImport`)
+- [ ] Adquisiciones, proveedores y garantías (`Modules/Acquisitions`)
+- [ ] Historia/timeline y reportes (`Modules/History`, `Modules/Reports`)
+- [ ] Métricas de dashboard (`Modules/Dashboard`)
 
 ### Pruebas
 - [ ] Tests unitarios de validadores y reglas de transición de estado

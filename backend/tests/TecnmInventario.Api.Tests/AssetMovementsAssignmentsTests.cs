@@ -6,9 +6,7 @@ using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Assets.Assignments.CreateAssetAssignment;
-using TecnmInventario.Api.Features.Assets.Movements.CreateAssetMovement;
-using TecnmInventario.Api.Features.Assets.Shared;
+using TecnmInventario.Api.Modules.Assets;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -34,7 +32,7 @@ public class AssetMovementsAssignmentsTests
         var asset = h.AddAsset(AssetStatusCodes.EnMantenimiento);
 
         var ex = await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            h.Movement.Handle(new CreateAssetMovementCommand(asset.AssetId, 1, LocationB, 1, null, null), default).AsTask());
+            h.Movement.CreateAssetMovementAsync(new CreateAssetMovementCommand(asset.AssetId, 1, LocationB, 1, null, null), default));
 
         Assert.Contains(AssetStatusCodes.EnMantenimiento, ex.Message);
         Assert.Empty(h.Context.AssetMovements);
@@ -47,7 +45,7 @@ public class AssetMovementsAssignmentsTests
         var asset = h.AddAsset(AssetStatusCodes.ConFalla);
 
         var ex = await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            h.Movement.Handle(new CreateAssetMovementCommand(asset.AssetId, 1, LocationB, 1, null, null), default).AsTask());
+            h.Movement.CreateAssetMovementAsync(new CreateAssetMovementCommand(asset.AssetId, 1, LocationB, 1, null, null), default));
 
         Assert.Contains(AssetStatusCodes.ConFalla, ex.Message);
         Assert.Empty(h.Context.AssetMovements);
@@ -60,7 +58,7 @@ public class AssetMovementsAssignmentsTests
         var asset = h.AddAsset(AssetStatusCodes.DadoDeBaja);
 
         var ex = await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            h.Movement.Handle(new CreateAssetMovementCommand(asset.AssetId, 1, LocationB, 1, null, null), default).AsTask());
+            h.Movement.CreateAssetMovementAsync(new CreateAssetMovementCommand(asset.AssetId, 1, LocationB, 1, null, null), default));
 
         Assert.Contains(AssetStatusCodes.DadoDeBaja, ex.Message);
         Assert.Empty(h.Context.AssetMovements);
@@ -72,7 +70,7 @@ public class AssetMovementsAssignmentsTests
         using var h = AssetFlowsHarness.CreateInMemory();
         var asset = h.AddAsset(AssetStatusCodes.Disponible);
 
-        var result = await h.Movement.Handle(
+        var result = await h.Movement.CreateAssetMovementAsync(
             new CreateAssetMovementCommand(asset.AssetId, 1, LocationB, 1, null, null), default);
 
         Assert.Equal(LocationA, result.FromLocationId);
@@ -98,7 +96,7 @@ public class AssetMovementsAssignmentsTests
         using var h = AssetFlowsHarness.CreateInMemory();
         var asset = h.AddAsset(AssetStatusCodes.Asignado);
 
-        await h.Movement.Handle(new CreateAssetMovementCommand(asset.AssetId, 1, LocationB, 1, null, null), default);
+        await h.Movement.CreateAssetMovementAsync(new CreateAssetMovementCommand(asset.AssetId, 1, LocationB, 1, null, null), default);
 
         Assert.Equal(LocationB, h.StatusOf(asset.AssetId).CurrentLocationId);
     }
@@ -110,7 +108,7 @@ public class AssetMovementsAssignmentsTests
         var asset = h.AddAsset(AssetStatusCodes.Disponible);
 
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            h.Movement.Handle(new CreateAssetMovementCommand(asset.AssetId, 1, LocationA, 1, null, null), default).AsTask());
+            h.Movement.CreateAssetMovementAsync(new CreateAssetMovementCommand(asset.AssetId, 1, LocationA, 1, null, null), default));
     }
 
     // ---------- Asignaciones ----------
@@ -122,7 +120,7 @@ public class AssetMovementsAssignmentsTests
         var asset = h.AddAsset(AssetStatusCodes.EnMantenimiento);
 
         var ex = await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            h.Assign.Handle(new CreateAssetAssignmentCommand(asset.AssetId, 1, TechnicianId, 1, LocationA, null, null), default).AsTask());
+            h.Assign.CreateAssetAssignmentAsync(new CreateAssetAssignmentCommand(asset.AssetId, 1, TechnicianId, 1, LocationA, null, null), default));
 
         Assert.Contains(AssetStatusCodes.Disponible, ex.Message);
         Assert.Empty(h.Context.AssetAssignments);
@@ -136,7 +134,7 @@ public class AssetMovementsAssignmentsTests
         h.AddAssignment(asset.AssetId);
 
         var ex = await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            h.Assign.Handle(new CreateAssetAssignmentCommand(asset.AssetId, 1, TechnicianId, 1, LocationA, null, null), default).AsTask());
+            h.Assign.CreateAssetAssignmentAsync(new CreateAssetAssignmentCommand(asset.AssetId, 1, TechnicianId, 1, LocationA, null, null), default));
 
         Assert.Contains("asignación activa", ex.Message);
         Assert.Single(h.Context.AssetAssignments);
@@ -151,8 +149,8 @@ public class AssetMovementsAssignmentsTests
         var asset = h.AddAsset(AssetStatusCodes.Disponible);
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-            h.Movement.Handle(
-                new CreateAssetMovementCommand(asset.AssetId, 99, LocationB, 1, null, null), default).AsTask());
+            h.Movement.CreateAssetMovementAsync(
+                new CreateAssetMovementCommand(asset.AssetId, 99, LocationB, 1, null, null), default));
 
         Assert.Empty(h.Context.AssetMovements);
         Assert.Empty(h.Context.AuditLogs);
@@ -164,7 +162,7 @@ public class AssetMovementsAssignmentsTests
         using var h = AssetFlowsHarness.CreateInMemory();
         var asset = h.AddAsset(AssetStatusCodes.Disponible);
 
-        var result = await h.Movement.Handle(
+        var result = await h.Movement.CreateAssetMovementAsync(
             new CreateAssetMovementCommand(asset.AssetId, asset.Version, LocationB, 1, null, null), default);
 
         var fresh = await h.Context.Assets
@@ -181,8 +179,8 @@ public class AssetMovementsAssignmentsTests
         var asset = h.AddAsset(AssetStatusCodes.Disponible);
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-            h.Assign.Handle(
-                new CreateAssetAssignmentCommand(asset.AssetId, 99, TechnicianId, 1, LocationA, null, null), default).AsTask());
+            h.Assign.CreateAssetAssignmentAsync(
+                new CreateAssetAssignmentCommand(asset.AssetId, 99, TechnicianId, 1, LocationA, null, null), default));
 
         Assert.Empty(h.Context.AssetAssignments);
         Assert.Empty(h.Context.AuditLogs);

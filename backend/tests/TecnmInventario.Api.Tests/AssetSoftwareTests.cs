@@ -2,9 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Software.Installations.GetAssetSoftware;
-using TecnmInventario.Api.Features.Software.Installations.InstallSoftware;
-using TecnmInventario.Api.Features.Software.Installations.UninstallSoftware;
+using TecnmInventario.Api.Modules.Installations;
 using SoftwareEntity = TecnmInventario.Api.Core.Entities.Software;
 
 namespace TecnmInventario.Api.Tests;
@@ -30,15 +28,15 @@ public class AssetSoftwareTests : IDisposable
     public void Dispose() => _h.Dispose();
 
     private Task<InstallSoftwareResponse> Install(long assetId, string? version)
-        => new InstallSoftwareHandler(_h.Context, _user, _audit)
-            .Handle(new InstallSoftwareCommand(assetId, 1, version, null), default).AsTask();
+        => new InstallationsService(_h.Context, _user, _audit, TestRunners.NoValidators, TestRunners.Inline)
+            .InstallSoftwareAsync(new InstallSoftwareCommand(assetId, 1, version, null), default);
 
     private Task<UninstallSoftwareResponse> Uninstall(long assetId, long id, int version)
-        => new UninstallSoftwareHandler(_h.Context, _user, _audit)
-            .Handle(new UninstallSoftwareCommand(assetId, id, version), default).AsTask();
+        => new InstallationsService(_h.Context, _user, _audit, TestRunners.NoValidators, TestRunners.Inline)
+            .UninstallSoftwareAsync(new UninstallSoftwareCommand(assetId, id, version), default);
 
     private Task<IReadOnlyList<GetAssetSoftwareResponse>> List(long assetId, bool history)
-        => new GetAssetSoftwareHandler(_h.Context).Handle(new GetAssetSoftwareQuery(assetId, history), default).AsTask();
+        => new InstallationsService(_h.Context, null!, null!, TestRunners.NoValidators, TestRunners.Inline).GetAssetSoftwareAsync(new GetAssetSoftwareQuery(assetId, history), default);
 
     [Fact]
     public async Task Nueva_version_reemplaza_a_la_vigente_y_queda_historial()

@@ -68,7 +68,7 @@ public class CliDeployLogicTests
     public void Codigo_de_la_CLI_se_normaliza_y_hashea_como_la_API()
     {
         Assert.Equal(Deployment.HashCode("ABCD2345"), Deployment.HashCode(" abcd-2345 "));
-        Assert.Equal(TecnmInventario.Api.Features.Auth.Shared.AuthSessionIssuer.HashToken("ABCD2345"), Deployment.HashCode("abcd 2345"));
+        Assert.Equal(TecnmInventario.Api.Modules.Auth.AuthSessionIssuer.HashToken("ABCD2345"), Deployment.HashCode("abcd 2345"));
     }
 
     [Fact]

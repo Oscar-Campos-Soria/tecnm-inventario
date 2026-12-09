@@ -8,7 +8,8 @@ obligatorias del proyecto están en [AGENTS.md](AGENTS.md); esta guía no las su
 
 1. Revisar `git status` y la rama. Leer [README.md](README.md), [AGENTS.md](AGENTS.md),
    [BACKEND_ARCHITECTURE.md](BACKEND_ARCHITECTURE.md) o [FRONTEND_ARCHITECTURE.md](FRONTEND_ARCHITECTURE.md), y la spec
-   del módulo en [specs/](specs/).
+   del módulo en `backend/Modules/<Modulo>/specs/` (las transversales, en [specs/](specs/)). Para backend y frontend,
+   leer también [backend/AGENTS.md](backend/AGENTS.md) y [frontend/AGENTS.md](frontend/AGENTS.md).
 2. Definir objetivo, alcance y resultado comprobable. Explorar código y documentación; preguntar lo que cambie
    comportamiento, datos o contratos.
 3. Proponer el diseño y esperar aprobación antes de código de negocio nuevo (regla 1 de AGENTS.md).
@@ -22,14 +23,21 @@ obligatorias del proyecto están en [AGENTS.md](AGENTS.md); esta guía no las su
   requieren autorización explícita.
 - **Explorar.** El código actual y sus specs dicen qué existe; un plan en [plans/](plans/) no prueba que algo esté hecho.
   Si código y documentación discrepan, aclararlo antes de cambiar comportamiento.
-- **Especificar.** Requisitos, endpoints, permisos y criterios de aceptación en `specs/<modulo>.spec.md`; detalle de
+- **Especificar.** Requisitos, endpoints, permisos y criterios de aceptación en `backend/Modules/<Modulo>/specs/<modulo>.spec.md` (transversales: `specs/`); detalle de
   pantallas en `frontend/src/modules/<modulo>/README.md`. Para aclarar decisiones de producto se recomienda la skill
-  `grilling` (`npx skills add https://github.com/mattpocock/skills --skill grilling`); si no está, preguntar igual.
-- **Implementar.** Reutilizar lo existente (casos de uso con Mediator, `ITransactionalCommand`, `IAuditLogService`,
+  `grilling` ([instalación](#skill-grilling)); si no está, preguntar igual.
+- **Implementar.** Reutilizar lo existente (`Modules/<Modulo>/<Modulo>Service`, `IValidationRunner`, `ITransactionRunner`, `IAuditLogService`,
   componentes de `frontend/src/shared`). Sin librerías nuevas sin aprobación.
 - **Dar seguimiento.** Para trabajo extenso o que necesite continuidad entre sesiones, copiar
   [odd/tasks/TEMPLATE.md](odd/tasks/TEMPLATE.md) a `odd/tasks/<trabajo>.md` ([odd/README.md](odd/README.md)).
 - **Cerrar.** Separar lo comprobado de lo supuesto; un build no es una prueba funcional.
+
+## Skill grilling
+
+`grilling` aclara decisiones de producto, reglas de negocio y contratos antes de escribir una spec: se investigan primero
+los hechos y se pregunta solo lo pendiente. Se omite si el cambio es simple y claro. Instalación:
+`npx skills add https://github.com/mattpocock/skills --skill grilling`. Si no está disponible, informarlo y aclarar las
+decisiones igualmente con el responsable.
 
 ## Verificación por alcance
 

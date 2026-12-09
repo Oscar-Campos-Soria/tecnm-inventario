@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using TecnmInventario.Api.Common.Ai;
 using TecnmInventario.Api.Common.Authorization;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Assistant.Shared;
+using TecnmInventario.Api.Modules.Assistant;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -367,13 +367,14 @@ public class AssistantTests
         var ai = new ScriptedAi(Text("Hay 3 laptops."), Text("De esas, 1 tiene falla."));
         var orchestrator = new AssistantOrchestrator(ai, [], new RolePermissions(), null!, db, TimeProvider.System,
             NullLogger<AssistantOrchestrator>.Instance);
-        var handler = new Features.Assistant.AskAssistant.AskAssistantHandler(ai, new ConversationStore(TimeProvider.System), orchestrator,
+        var handler = new Modules.Assistant.AssistantService(ai, new ConversationStore(TimeProvider.System), orchestrator,
             new FakeCurrentUser(), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
-            NullLogger<Features.Assistant.AskAssistant.AskAssistantHandler>.Instance);
+            NullLogger<Modules.Assistant.AssistantService>.Instance, null!, null!,
+            Microsoft.Extensions.Options.Options.Create(new AiOptions()), TestRunners.NoValidators);
 
-        var first = await handler.Handle(new(null, "¿Cuántas  laptops hay?"), CancellationToken.None);
-        var again = await handler.Handle(new(null, "¿cuántas laptops hay?​"), CancellationToken.None);
-        var followUp = await handler.Handle(new(again.ConversationId, "¿Cuántas laptops hay?"), CancellationToken.None);
+        var first = await handler.AskAssistantAsync(new(null, "¿Cuántas  laptops hay?"), CancellationToken.None);
+        var again = await handler.AskAssistantAsync(new(null, "¿cuántas laptops hay?​"), CancellationToken.None);
+        var followUp = await handler.AskAssistantAsync(new(again.ConversationId, "¿Cuántas laptops hay?"), CancellationToken.None);
 
         Assert.Equal("Hay 3 laptops.", again.Answer);
         Assert.NotEqual(first.ConversationId, again.ConversationId);

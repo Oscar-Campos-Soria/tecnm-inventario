@@ -1,7 +1,7 @@
 using TecnmInventario.Api.Common.Authorization;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Locations.GetLocations;
+using TecnmInventario.Api.Modules.Locations;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -43,8 +43,8 @@ public class LocationsMapTests
     public async Task Con_assets_view_cuenta_directos_sin_bajas_y_los_que_requieren_atencion()
     {
         using var context = Seed();
-        var result = await new GetLocationsHandler(context, new FakeCurrentUser(), new Permissions(true))
-            .Handle(new GetLocationsQuery(), CancellationToken.None);
+        var result = await new LocationsService(context, new FakeCurrentUser(), null!, null!, new Permissions(true), TestRunners.NoValidators, TestRunners.Inline)
+            .GetLocationsAsync(new GetLocationsQuery(), CancellationToken.None);
 
         var a = result.Single(l => l.Code == "ED-A");
         Assert.Equal(3, a.AssetCount); // la baja no cuenta
@@ -58,8 +58,8 @@ public class LocationsMapTests
     public async Task Sin_assets_view_no_envia_conteos()
     {
         using var context = Seed();
-        var result = await new GetLocationsHandler(context, new FakeCurrentUser(), new Permissions(false))
-            .Handle(new GetLocationsQuery(), CancellationToken.None);
+        var result = await new LocationsService(context, new FakeCurrentUser(), null!, null!, new Permissions(false), TestRunners.NoValidators, TestRunners.Inline)
+            .GetLocationsAsync(new GetLocationsQuery(), CancellationToken.None);
 
         Assert.All(result, l => Assert.Null(l.AssetCount));
         Assert.All(result, l => Assert.Null(l.AttentionCount));

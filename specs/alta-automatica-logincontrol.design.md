@@ -1,6 +1,6 @@
 # Diseño — Alta automática por LoginControl
 
-Estado: **implementado**, revisado al pasar a "solo LoginControl". Detalle vigente: `specs/auth.spec.md`, secciones
+Estado: **implementado**, revisado al pasar a "solo LoginControl". Detalle vigente: `backend/Modules/Auth/specs/auth.spec.md`, secciones
 "Roles", "LoginControl" y "Validación de sesión central". Falta probar contra un LoginControl real desplegado.
 
 ## Contexto

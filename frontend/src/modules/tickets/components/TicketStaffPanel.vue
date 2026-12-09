@@ -49,6 +49,7 @@ watch(
 )
 
 async function run(key: string, action: () => Promise<unknown>) {
+  if (busy.value !== null) return
   error.value = ''
   busy.value = key
   try {

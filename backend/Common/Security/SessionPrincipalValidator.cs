@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Auth.CentralLogin;
+using TecnmInventario.Api.Modules.Auth;
 
 namespace TecnmInventario.Api.Common.Security;
 

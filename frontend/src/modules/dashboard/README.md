@@ -6,7 +6,7 @@ Inicio por rol y métricas del inventario.
 
 | Ruta | Página | Menú |
 | --- | --- | --- |
-| `/` | `pages/DashboardPage.vue` — saludo, accesos directos según permisos y, con `dashboard.view`, `DashboardMetrics` | "Inicio", orden 10, visible para todos |
+| `/` | `views/DashboardPage.vue` — saludo, accesos directos según permisos y, con `dashboard.view`, `DashboardMetrics` | "Inicio", orden 10, visible para todos |
 
 ## Métricas (`components/DashboardMetrics.vue`, `dashboard.view`)
 

@@ -1,9 +1,8 @@
 using TecnmInventario.Api.Common.Domain;
-using TecnmInventario.Api.Features.Maintenance.Shared;
+using TecnmInventario.Api.Modules.Maintenance;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Documents;
-using TecnmInventario.Api.Features.Documents.GetAssetDocuments;
+using TecnmInventario.Api.Modules.Documents;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -78,20 +77,20 @@ public sealed class AssetDocumentsIntegrationTests : PostgresTestBase
             Doc(DocumentOwnerTypes.Acquisition, acquisition.AcquisitionId, "factura.pdf"));
         h.Context.SaveChanges();
 
-        var all = await new GetAssetDocumentsHandler(h.Context, new DenyingAuthorizer())
-            .Handle(new GetAssetDocumentsQuery(asset.AssetId), default);
+        var all = await new DocumentsService(h.Context, new DenyingAuthorizer(), null!, null!, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .GetAssetDocumentsAsync(new GetAssetDocumentsQuery(asset.AssetId), default);
         Assert.Equal(new[] { "factura.pdf", "foto.pdf", "servicio.pdf" }, all.Select(d => d.FileName).Order());
         Assert.Equal("Compra OC OC-77", all.Single(d => d.FileName == "factura.pdf").OwnerLabel);
         Assert.StartsWith($"Incidente #{incidentId}:", all.Single(d => d.FileName == "foto.pdf").OwnerLabel);
 
         // Sin acceso a compras (p. ej. USUARIO_GENERAL sin procurement.manage): la factura no sale.
-        var limited = await new GetAssetDocumentsHandler(h.Context, new DenyingAuthorizer(DocumentOwnerTypes.Acquisition))
-            .Handle(new GetAssetDocumentsQuery(asset.AssetId), default);
+        var limited = await new DocumentsService(h.Context, new DenyingAuthorizer(DocumentOwnerTypes.Acquisition), null!, null!, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .GetAssetDocumentsAsync(new GetAssetDocumentsQuery(asset.AssetId), default);
         Assert.DoesNotContain(limited, d => d.OwnerType == DocumentOwnerTypes.Acquisition);
         Assert.Equal(2, limited.Count);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            new GetAssetDocumentsHandler(h.Context, new DenyingAuthorizer()).Handle(new GetAssetDocumentsQuery(999_999), default).AsTask());
+            new DocumentsService(h.Context, new DenyingAuthorizer(), null!, null!, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline).GetAssetDocumentsAsync(new GetAssetDocumentsQuery(999_999), default));
     }
 
     private sealed class DenyingAuthorizer(params string[] denied) : IDocumentAccessAuthorizer

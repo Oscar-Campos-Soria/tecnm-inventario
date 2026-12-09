@@ -57,6 +57,7 @@ function openForm(c: AssetComponentItem | null, kind: 'add' | 'replace' | 'edit'
 const toIso = (date: string) => (date ? new Date(`${date}T12:00:00`).toISOString() : null)
 
 async function submit() {
+  if (saving.value) return
   const f = form.value
   if (mode.value === 'add' && !f.typeId) return void (error.value = 'Elige el tipo de componente.')
   if (!f.description.trim() && !f.serial.trim()) return void (error.value = 'Describe el componente (marca, modelo, capacidad) o indica su número de serie.')
@@ -83,11 +84,13 @@ async function submit() {
 }
 
 async function act(c: AssetComponentItem, kind: 'remove' | 'delete') {
+  if (saving.value) return
   const question =
     kind === 'remove'
       ? `¿Registrar que se retiró ${label(c)} sin reemplazo?`
       : `¿Eliminar ${label(c)}? Úsalo solo si se capturó por error; queda en la bitácora de auditoría.`
   if (!await confirmDialog(question)) return
+  saving.value = true
   try {
     if (kind === 'remove') await assetsApi.removeComponent(props.assetId, c)
     else await assetsApi.deleteComponent(props.assetId, c)
@@ -96,6 +99,8 @@ async function act(c: AssetComponentItem, kind: 'remove' | 'delete') {
       err instanceof ApiError && err.status === 409
         ? 'Otra persona modificó ese componente. Recargamos la lista; intenta de nuevo.'
         : err instanceof ApiError ? err.message : 'No se pudo actualizar el componente.'
+  } finally {
+    saving.value = false
   }
   load()
 }
@@ -135,8 +140,8 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
           <div v-if="!disposed" class="flex flex-wrap gap-2">
             <UiButton :aria-label="`Editar datos de ${label(c)}`" @click="openForm(c, 'edit')">Editar</UiButton>
             <UiButton @click="openForm(c)">Reemplazar</UiButton>
-            <UiButton @click="act(c, 'remove')">Retirar</UiButton>
-            <UiButton variant="danger" :aria-label="`Eliminar ${label(c)} (captura errónea)`" @click="act(c, 'delete')">Eliminar</UiButton>
+            <UiButton :disabled="saving" @click="act(c, 'remove')">Retirar</UiButton>
+            <UiButton variant="danger" :disabled="saving" :aria-label="`Eliminar ${label(c)} (captura errónea)`" @click="act(c, 'delete')">Eliminar</UiButton>
           </div>
         </li>
       </ul>

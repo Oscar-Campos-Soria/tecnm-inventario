@@ -4,7 +4,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/procurement',
     name: 'procurement',
-    component: () => import('./pages/ProcurementPage.vue'),
+    component: () => import('./views/ProcurementPage.vue'),
     meta: {
       permission: 'procurement.manage',
       nav: {

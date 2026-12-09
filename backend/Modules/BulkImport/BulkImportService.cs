@@ -1,0 +1,205 @@
+using ClosedXML.Excel;
+using Microsoft.EntityFrameworkCore;
+using TecnmInventario.Api.Common.Ai;
+using TecnmInventario.Api.Common.Audit;
+using TecnmInventario.Api.Common.Behaviors;
+using TecnmInventario.Api.Common.Domain;
+using TecnmInventario.Api.Common.Errors;
+using TecnmInventario.Api.Common.Pdf;
+using TecnmInventario.Api.Common.Security;
+using TecnmInventario.Api.Core.Entities;
+using TecnmInventario.Api.Data;
+using TecnmInventario.Api.Modules.BulkImport;
+
+namespace TecnmInventario.Api.Modules.BulkImport;
+
+public sealed class BulkImportService
+{
+    private readonly TecnmInventarioDbContext _context;
+    private readonly AssetImportChecker _checker;
+    private readonly ICurrentUserService _currentUser;
+    private readonly IAuditLogService _auditLog;
+    private readonly AiImportJobs _jobs;
+    private readonly IAiClient _ai;
+    private readonly IValidationRunner _validation;
+    private readonly ITransactionRunner _transactions;
+
+    public BulkImportService(
+        TecnmInventarioDbContext context,
+        AssetImportChecker checker,
+        ICurrentUserService currentUser,
+        IAuditLogService auditLog,
+        AiImportJobs jobs,
+        IAiClient ai,
+        IValidationRunner validation,
+        ITransactionRunner transactions)
+    {
+        _context = context;
+        _checker = checker;
+        _currentUser = currentUser;
+        _auditLog = auditLog;
+        _jobs = jobs;
+        _ai = ai;
+        _validation = validation;
+        _transactions = transactions;
+    }
+
+    
+    public async Task<CommitImportResponse> CommitImportAsync(
+        CommitImportCommand command, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(command, cancellationToken);
+        return await _transactions.RunAsync<CommitImportResponse>(async () =>
+        {
+            var rows = await _checker.CheckAsync(AssetImportParser.Parse(command.File), cancellationToken);
+            var invalid = rows.Count(r => !r.IsValid);
+            if (invalid > 0)
+            {
+                throw new BusinessRuleViolationException(
+                    $"El archivo tiene {invalid} fila(s) con errores. Corrígelas y vuelve a revisar el archivo; no se creó ningún activo.");
+            }
+
+            var status = await _context.AssetStatuses
+                .FirstAsync(s => s.Code == AssetStatusCodes.Disponible && !s.IsDeleted, cancellationToken);
+            var now = DateTime.UtcNow;
+            var assets = rows.Select(r => new Asset
+            {
+                InventoryCode = r.InventoryCode!,
+                AssetTypeId = r.AssetTypeId,
+                AssetStatusId = status.AssetStatusId,
+                ManufacturerId = r.ManufacturerId,
+                ModelId = r.ModelId,
+                CurrentLocationId = r.LocationId,
+                SerialNumber = r.SerialNumber,
+                Hostname = r.Hostname,
+                Notes = r.Notes,
+                CreatedAt = now,
+                UpdatedAt = now,
+                CreatedBy = _currentUser.UserId,
+                Version = 1
+            }).ToList();
+
+            _context.Assets.AddRange(assets);
+            await _context.SaveChangesAsync(cancellationToken);
+
+            foreach (var a in assets)
+            {
+                await _auditLog.LogAsync(
+                    tableName: "assets",
+                    recordId: a.AssetId,
+                    action: "INSERT",
+                    oldData: null,
+                    newData: new
+                    {
+                        a.InventoryCode, a.AssetTypeId, a.AssetStatusId, a.ManufacturerId, a.ModelId,
+                        a.CurrentLocationId, a.SerialNumber, a.Hostname, a.Notes, a.Version,
+                        Source = "CARGA_MASIVA", File = command.File.FileName
+                    },
+                    cancellationToken);
+            }
+
+            return new CommitImportResponse(assets.Count, assets.Select(a => a.AssetId).ToList());
+    
+        }, cancellationToken);
+    }
+
+    
+    public async Task<GeneratedFile> GetAiJobResultAsync(
+        GetAiJobResultQuery query, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(query, cancellationToken);
+        var userId = _currentUser.UserId ?? throw new ForbiddenAccessException("Sesión no válida.");
+        var job = _jobs.Get(query.JobId, userId);
+        return (job.Result
+            ?? throw new BusinessRuleViolationException("La conversión todavía no termina."));
+    
+    }
+
+    
+    public async Task<AiJobSnapshot> GetAiJobAsync(
+        GetAiJobQuery query, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(query, cancellationToken);
+        var userId = _currentUser.UserId ?? throw new ForbiddenAccessException("Sesión no válida.");
+        return _jobs.Get(query.JobId, userId).Snapshot();
+    
+    }
+
+    
+    public async Task<GetAiStatusResponse> GetAiStatusAsync(
+        GetAiStatusQuery query, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(query, cancellationToken);
+        return new(await _ai.IsAvailableAsync(cancellationToken));
+    
+    }
+
+    
+    public async Task<GeneratedFile> GetImportTemplateAsync(
+        GetImportTemplateQuery query, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(query, cancellationToken);
+        var types = await _context.AssetTypes.AsNoTracking().Where(t => !t.IsDeleted).OrderBy(t => t.Name)
+            .Select(t => new { t.Code, t.Name }).ToListAsync(cancellationToken);
+        var locations = await _context.Locations.AsNoTracking().OrderBy(l => l.Code)
+            .Select(l => new { l.Code, l.Name }).ToListAsync(cancellationToken);
+        var manufacturers = await _context.Manufacturers.AsNoTracking().Where(m => !m.IsDeleted).OrderBy(m => m.Name)
+            .Select(m => m.Name).ToListAsync(cancellationToken);
+
+        using var book = new XLWorkbook();
+        var sheet = book.Worksheets.Add("Activos");
+        for (var c = 0; c < AssetImportParser.Columns.Length; c++)
+        {
+            sheet.Cell(1, c + 1).Value = AssetImportParser.Columns[c];
+            sheet.Cell(1, c + 1).Style.Font.SetBold();
+        }
+        sheet.Cell(1, 1).Style.Fill.SetBackgroundColor(XLColor.LightYellow);
+        sheet.Cell(1, 2).Style.Fill.SetBackgroundColor(XLColor.LightYellow);
+        var example = new[] { "TEC-0001", types.FirstOrDefault()?.Code ?? "PC", manufacturers.FirstOrDefault() ?? "", "", "SN123456", "lab-1-pc01", locations.FirstOrDefault()?.Code ?? "", "Borra esta fila de ejemplo" };
+        for (var c = 0; c < example.Length; c++) sheet.Cell(2, c + 1).Value = example[c];
+        sheet.Cell(4, 1).Value = "Amarillo = obligatorio. tipo: código o nombre; ubicacion: código; fabricante y modelo: nombre exacto.";
+        sheet.Cell(4, 1).Style.Font.SetItalic();
+        sheet.Columns().AdjustToContents();
+
+        var catalogs = book.Worksheets.Add("Catálogos");
+        catalogs.Cell(1, 1).Value = "Tipo (código)"; catalogs.Cell(1, 2).Value = "Tipo (nombre)";
+        catalogs.Cell(1, 4).Value = "Ubicación (código)"; catalogs.Cell(1, 5).Value = "Ubicación (nombre)";
+        catalogs.Cell(1, 7).Value = "Fabricante";
+        catalogs.Row(1).Style.Font.SetBold();
+        for (var i = 0; i < types.Count; i++) { catalogs.Cell(i + 2, 1).Value = types[i].Code; catalogs.Cell(i + 2, 2).Value = types[i].Name; }
+        for (var i = 0; i < locations.Count; i++) { catalogs.Cell(i + 2, 4).Value = locations[i].Code; catalogs.Cell(i + 2, 5).Value = locations[i].Name; }
+        for (var i = 0; i < manufacturers.Count; i++) catalogs.Cell(i + 2, 7).Value = manufacturers[i];
+        catalogs.Columns().AdjustToContents();
+
+        using var stream = new MemoryStream();
+        book.SaveAs(stream);
+        return new GeneratedFile(stream.ToArray(), GeneratedFile.Xlsx, "plantilla-carga-activos.xlsx");
+    
+    }
+
+    
+    public async Task<PreviewImportResponse> PreviewImportAsync(
+        PreviewImportQuery query, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(query, cancellationToken);
+        var rows = await _checker.CheckAsync(AssetImportParser.Parse(query.File), cancellationToken);
+        return new PreviewImportResponse(
+            rows.Count,
+            rows.Count(r => r.IsValid),
+            rows.Select(r => new PreviewRow(r.RowNumber, r.InventoryCode, r.TypeName, r.LocationName, r.Errors)).ToList());
+    
+    }
+
+    
+    public async Task<StartAiConvertResponse> StartAiConvertAsync(
+        StartAiConvertCommand command, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(command, cancellationToken);
+        var userId = _currentUser.UserId ?? throw new ForbiddenAccessException("Sesión no válida.");
+        if (!await _ai.IsAvailableAsync(cancellationToken))
+            throw new BusinessRuleViolationException("El asistente IA no está disponible. Usa la plantilla o pide al administrador que lo encienda.");
+        return new StartAiConvertResponse(_jobs.Enqueue(userId, command.File).Id);
+    
+    }
+
+}

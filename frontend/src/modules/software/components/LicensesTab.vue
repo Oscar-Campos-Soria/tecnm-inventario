@@ -94,6 +94,7 @@ async function openForm(id: number | null) {
 }
 
 async function submit() {
+  if (saving.value) return
   const f = form.value
   if (!editing.value && !f.softwareId) return void (formError.value = 'Elige el programa de la licencia.')
   if (!f.typeId) return void (formError.value = 'Elige el tipo de licencia.')
@@ -134,12 +135,16 @@ async function submit() {
 }
 
 async function remove(l: LicenseSummary) {
+  if (saving.value) return
   if (!await confirmDialog(`¿Eliminar la licencia de ${l.softwareName}?`)) return
+  saving.value = true
   try {
     await softwareApi.deleteLicense(l)
     load()
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'No se pudo eliminar la licencia.'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -199,7 +204,7 @@ const label = 'mb-1 block text-sm font-medium text-foreground'
               <div class="flex justify-end gap-2">
                 <UiButton @click="detailId = l.licenseId">Equipos</UiButton>
                 <UiButton @click="openForm(l.licenseId)">Editar</UiButton>
-                <UiButton variant="danger" @click="remove(l)">Eliminar</UiButton>
+                <UiButton variant="danger" :disabled="saving" @click="remove(l)">Eliminar</UiButton>
               </div>
             </td>
           </tr>

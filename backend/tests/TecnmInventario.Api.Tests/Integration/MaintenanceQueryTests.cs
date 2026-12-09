@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Maintenance.GetMaintenance;
+using TecnmInventario.Api.Modules.Maintenance;
 using Xunit.Abstractions;
 
 namespace TecnmInventario.Api.Tests.Integration;
@@ -529,15 +529,15 @@ public sealed class MaintenanceQueryTests : MaintenanceTestBase
         await using var context = new TecnmInventarioDbContext(options);
 
         var query = new GetMaintenanceQuery(2, 10, null, new[] { "PROGRAMADO", "EN_CURSO" }, null, null, null, null, "revisión", false);
-        var sql = GetMaintenanceHandler.BuildFilteredQuery(context, query).ToQueryString();
-        var page = GetMaintenanceHandler.ApplyPaging(
-            GetMaintenanceHandler.BuildFilteredQuery(context, query), query).ToQueryString();
+        var sql = MaintenanceService.BuildFilteredQuery(context, query).ToQueryString();
+        var page = MaintenanceService.ApplyPaging(
+            MaintenanceService.BuildFilteredQuery(context, query), query).ToQueryString();
         _output.WriteLine("SQL FILTRADO:\n" + sql);
         _output.WriteLine("SQL PAGINADO:\n" + page);
-        _output.WriteLine("SQL DE ITEMS (con proyección):\n" + GetMaintenanceHandler.ApplyPaging(
-            GetMaintenanceHandler.BuildFilteredQuery(context, query), query)
-            .Select(TecnmInventario.Api.Features.Maintenance.Shared.MaintenanceProjections.ListItem).ToQueryString());
-        _output.WriteLine("SQL DE TOTALCOUNT:\n" + GetMaintenanceHandler.BuildFilteredQuery(context, query)
+        _output.WriteLine("SQL DE ITEMS (con proyección):\n" + MaintenanceService.ApplyPaging(
+            MaintenanceService.BuildFilteredQuery(context, query), query)
+            .Select(TecnmInventario.Api.Modules.Maintenance.MaintenanceProjections.ListItem).ToQueryString());
+        _output.WriteLine("SQL DE TOTALCOUNT:\n" + MaintenanceService.BuildFilteredQuery(context, query)
             .Select(m => m.MaintenanceRecordId).ToQueryString());
 
         Assert.Contains("WHERE", sql);

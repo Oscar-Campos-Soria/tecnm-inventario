@@ -1,11 +1,7 @@
-using Mediator;
-
 namespace TecnmInventario.Api.Common.Behaviors;
 
 /// <summary>
-/// Registro del pipeline de negocio. Mediator resuelve
-/// IPipelineBehavior&lt;,&gt; como IEnumerable y respeta el orden de registro:
-/// primero validación (fuera de la transacción) y después transacción.
+/// Registro del pipeline de negocio: runners de validación y transacción, hooks y fábrica de scope.
 /// </summary>
 public static class PipelineRegistration
 {
@@ -13,8 +9,8 @@ public static class PipelineRegistration
     {
         services.AddScoped<ITransactionHooks, TransactionHooks>();
         services.AddScoped<ITransactionScopeFactory, DbContextTransactionScopeFactory>();
-        services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
-        services.AddScoped(typeof(IPipelineBehavior<,>), typeof(TransactionBehavior<,>));
+        services.AddScoped<IValidationRunner, ValidationRunner>();
+        services.AddScoped<ITransactionRunner, TransactionRunner>();
         return services;
     }
 }

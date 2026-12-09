@@ -10,7 +10,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/tickets',
     name: 'tickets',
-    component: () => import('./pages/TicketsPage.vue'),
+    component: () => import('./views/TicketsPage.vue'),
     meta: {
       nav: {
         label: 'Tickets',
@@ -32,7 +32,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/tickets/:ticketId',
     name: 'ticket-detail',
-    component: () => import('./pages/TicketDetailPage.vue'),
+    component: () => import('./views/TicketDetailPage.vue'),
     meta: { title: 'Ticket' },
   },
 ]

@@ -1,12 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Assets.CreateAsset;
-using TecnmInventario.Api.Features.Assets.UpdateAsset;
-using TecnmInventario.Api.Features.Locations.CreateLocation;
-using TecnmInventario.Api.Features.Locations.UpdateLocation;
-using TecnmInventario.Api.Features.Procurement.Suppliers.CreateSupplier;
-using TecnmInventario.Api.Features.Procurement.Suppliers.UpdateSupplier;
+using TecnmInventario.Api.Modules.Assets;
+using TecnmInventario.Api.Modules.Locations;
+using TecnmInventario.Api.Modules.Suppliers;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -21,7 +18,7 @@ public class AuditB1Tests
     // ---------------------------------------------------------------- Assets
 
     private static (TecnmInventario.Api.Data.TecnmInventarioDbContext Context,
-        UpdateAssetHandler Handler,
+        AssetsService Handler,
         RecordingAuditLogService Audit,
         SaveChangesCounter Counter,
         Asset Asset) CreateAssetHarness()
@@ -57,7 +54,7 @@ public class AuditB1Tests
         counter.Reset();
 
         var audit = new RecordingAuditLogService();
-        var handler = new UpdateAssetHandler(context, new FakeCurrentUser(), audit);
+        var handler = new AssetsService(context, new FakeCurrentUser(), audit, null!, TestRunners.NoValidators, TestRunners.Inline);
         return (context, handler, audit, counter, asset);
     }
 
@@ -67,7 +64,7 @@ public class AuditB1Tests
         var (context, handler, audit, counter, asset) = CreateAssetHarness();
         using var _ = context;
 
-        var response = await handler.Handle(
+        var response = await handler.UpdateAssetAsync(
             new UpdateAssetCommand(10, 1, null, null, null, "host-original", null),
             CancellationToken.None);
 
@@ -84,9 +81,9 @@ public class AuditB1Tests
         var (context, handler, audit, counter, _) = CreateAssetHarness();
         using var __ = context;
 
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => handler.Handle(
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => handler.UpdateAssetAsync(
             new UpdateAssetCommand(10, 99, null, null, null, "host-original", null),
-            CancellationToken.None).AsTask());
+            CancellationToken.None));
 
         Assert.Empty(audit.Entries);
         Assert.Equal(0, counter.Count);
@@ -98,7 +95,7 @@ public class AuditB1Tests
         var (context, handler, audit, counter, asset) = CreateAssetHarness();
         using var _ = context;
 
-        await handler.Handle(
+        await handler.UpdateAssetAsync(
             new UpdateAssetCommand(10, 1, null, null, "SER-1", "host-nuevo", "nota"),
             CancellationToken.None);
 
@@ -132,9 +129,9 @@ public class AuditB1Tests
         await context.SaveChangesAsync();
 
         var audit = new RecordingAuditLogService();
-        var handler = new CreateAssetHandler(context, new FakeCurrentUser(), audit);
+        var handler = new AssetsService(context, new FakeCurrentUser(), audit, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var response = await handler.Handle(
+        var response = await handler.CreateAssetAsync(
             new CreateAssetCommand("TEC-AUDIT-0011", 5, null, null, 7, null, "host-a", null),
             CancellationToken.None);
 
@@ -149,7 +146,7 @@ public class AuditB1Tests
     // ------------------------------------------------------------- Locations
 
     private static (TecnmInventario.Api.Data.TecnmInventarioDbContext Context,
-        UpdateLocationHandler Handler,
+        LocationsService Handler,
         RecordingAuditLogService Audit,
         SaveChangesCounter Counter,
         Location Location) CreateLocationHarness()
@@ -173,7 +170,7 @@ public class AuditB1Tests
         counter.Reset();
 
         var audit = new RecordingAuditLogService();
-        var handler = new UpdateLocationHandler(context, new FakeCurrentUser(), audit);
+        var handler = new LocationsService(context, new FakeCurrentUser(), audit, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
         return (context, handler, audit, counter, location);
     }
 
@@ -183,7 +180,7 @@ public class AuditB1Tests
         var (context, handler, audit, counter, location) = CreateLocationHarness();
         using var _ = context;
 
-        var response = await handler.Handle(
+        var response = await handler.UpdateLocationAsync(
             new UpdateLocationCommand(20, 1, "Laboratorio de auditoría", 2, null),
             CancellationToken.None);
 
@@ -199,9 +196,9 @@ public class AuditB1Tests
         var (context, handler, audit, counter, _) = CreateLocationHarness();
         using var __ = context;
 
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => handler.Handle(
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => handler.UpdateLocationAsync(
             new UpdateLocationCommand(20, 99, "Laboratorio de auditoría", 2, null),
-            CancellationToken.None).AsTask());
+            CancellationToken.None));
 
         Assert.Empty(audit.Entries);
         Assert.Equal(0, counter.Count);
@@ -213,7 +210,7 @@ public class AuditB1Tests
         var (context, handler, audit, _, location) = CreateLocationHarness();
         using var __ = context;
 
-        await handler.Handle(
+        await handler.UpdateLocationAsync(
             new UpdateLocationCommand(20, 1, "Laboratorio renombrado", 2, null),
             CancellationToken.None);
 
@@ -233,9 +230,9 @@ public class AuditB1Tests
         var context = TestDb.Create();
         using var _ = context;
         var audit = new RecordingAuditLogService();
-        var handler = new CreateLocationHandler(context, new FakeCurrentUser(), audit);
+        var handler = new LocationsService(context, new FakeCurrentUser(), audit, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var response = await handler.Handle(
+        var response = await handler.CreateLocationAsync(
             new CreateLocationCommand("AUD-LAB-2", "Laboratorio 2", 2, null),
             CancellationToken.None);
 
@@ -250,7 +247,7 @@ public class AuditB1Tests
     // ------------------------------------------------------------- Suppliers
 
     private static (TecnmInventario.Api.Data.TecnmInventarioDbContext Context,
-        UpdateSupplierHandler Handler,
+        SuppliersService Handler,
         RecordingAuditLogService Audit,
         SaveChangesCounter Counter,
         Supplier Supplier) CreateSupplierHarness()
@@ -273,7 +270,7 @@ public class AuditB1Tests
         counter.Reset();
 
         var audit = new RecordingAuditLogService();
-        var handler = new UpdateSupplierHandler(context, new FakeCurrentUser(), audit);
+        var handler = new SuppliersService(context, new FakeCurrentUser(), audit, null!, TestRunners.NoValidators, TestRunners.Inline);
         return (context, handler, audit, counter, supplier);
     }
 
@@ -283,7 +280,7 @@ public class AuditB1Tests
         var (context, handler, audit, counter, supplier) = CreateSupplierHarness();
         using var _ = context;
 
-        var response = await handler.Handle(
+        var response = await handler.UpdateSupplierAsync(
             new UpdateSupplierCommand(
                 30, 1, "Proveedor de auditoría", null, null, "proveedor@example.com",
                 null, null, null),
@@ -301,11 +298,11 @@ public class AuditB1Tests
         var (context, handler, audit, counter, _) = CreateSupplierHarness();
         using var __ = context;
 
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => handler.Handle(
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => handler.UpdateSupplierAsync(
             new UpdateSupplierCommand(
                 30, 99, "Proveedor de auditoría", null, null, "proveedor@example.com",
                 null, null, null),
-            CancellationToken.None).AsTask());
+            CancellationToken.None));
 
         Assert.Empty(audit.Entries);
         Assert.Equal(0, counter.Count);
@@ -317,7 +314,7 @@ public class AuditB1Tests
         var (context, handler, audit, _, supplier) = CreateSupplierHarness();
         using var __ = context;
 
-        await handler.Handle(
+        await handler.UpdateSupplierAsync(
             new UpdateSupplierCommand(
                 30, 1, "Proveedor de auditoría", null, null, "proveedor@example.com",
                 "555-0100", null, null),
@@ -339,9 +336,9 @@ public class AuditB1Tests
         var context = TestDb.Create();
         using var _ = context;
         var audit = new RecordingAuditLogService();
-        var handler = new CreateSupplierHandler(context, new FakeCurrentUser(), audit);
+        var handler = new SuppliersService(context, new FakeCurrentUser(), audit, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var response = await handler.Handle(
+        var response = await handler.CreateSupplierAsync(
             new CreateSupplierCommand("Proveedor nuevo", "RFC-1", null, null, null, null, null),
             CancellationToken.None);
 

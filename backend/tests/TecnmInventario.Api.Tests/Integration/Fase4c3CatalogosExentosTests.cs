@@ -5,12 +5,9 @@ using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Assets.CreateAsset;
-using TecnmInventario.Api.Features.Assets.GetAssetById;
-using TecnmInventario.Api.Features.Assets.UpdateAssetStatus;
-using TecnmInventario.Api.Features.Catalogs.GetCatalogs;
-using TecnmInventario.Api.Features.Locations.GetLocationById;
-using TecnmInventario.Api.Features.Locations.GetLocations;
+using TecnmInventario.Api.Modules.Assets;
+using TecnmInventario.Api.Modules.Catalogs;
+using TecnmInventario.Api.Modules.Locations;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -64,8 +61,8 @@ public sealed class Fase4c3CatalogosExentosTests : PostgresTestBase
         await db.ExecuteAsync($"UPDATE inventario.{table} SET is_deleted = true WHERE {idColumn} = {id}");
 
         await using var context = db.CreateContext();
-        var handler = new GetCatalogsHandler(context);
-        var result = await handler.Handle(new GetCatalogsQuery(), CancellationToken.None);
+        var handler = new CatalogsService(context, TestRunners.NoValidators, TestRunners.Inline);
+        var result = await handler.GetCatalogsAsync(new GetCatalogsQuery(), CancellationToken.None);
 
         Assert.DoesNotContain(selector(result), item => item.Id == id);
     }
@@ -96,9 +93,9 @@ public sealed class Fase4c3CatalogosExentosTests : PostgresTestBase
             """);
 
         await using var context = db.CreateContext();
-        var handler = new GetAssetByIdHandler(context);
+        var handler = new AssetsService(context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var result = await handler.Handle(new GetAssetByIdQuery(assetId), CancellationToken.None);
+        var result = await handler.GetAssetByIdAsync(new GetAssetByIdQuery(assetId), CancellationToken.None);
 
         Assert.Equal("SD4C3-A2-T", result.AssetTypeCode);
         Assert.Equal("SD4C3-A2-S", result.StatusCode);
@@ -124,10 +121,9 @@ public sealed class Fase4c3CatalogosExentosTests : PostgresTestBase
             $"UPDATE inventario.location_types SET is_deleted = true WHERE location_type_id = {typeId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetLocationsHandler(context, new FakeCurrentUser(),
-            new RolePermissionService(context, new MemoryCache(new MemoryCacheOptions())));
+        var handler = new LocationsService(context, new FakeCurrentUser(), null!, null!, new RolePermissionService(context, new MemoryCache(new MemoryCacheOptions())), TestRunners.NoValidators, TestRunners.Inline);
 
-        var result = await handler.Handle(new GetLocationsQuery(), CancellationToken.None);
+        var result = await handler.GetLocationsAsync(new GetLocationsQuery(), CancellationToken.None);
 
         var location = Assert.Single(result, l => l.LocationId == locationId);
         Assert.Equal("SD4C3-A3-T", location.LocationTypeCode);
@@ -153,9 +149,9 @@ public sealed class Fase4c3CatalogosExentosTests : PostgresTestBase
             $"UPDATE inventario.location_types SET is_deleted = true WHERE location_type_id = {typeId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetLocationByIdHandler(context);
+        var handler = new LocationsService(context, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var result = await handler.Handle(new GetLocationByIdQuery(locationId), CancellationToken.None);
+        var result = await handler.GetLocationByIdAsync(new GetLocationByIdQuery(locationId), CancellationToken.None);
 
         Assert.Equal("SD4C3-A4-T", result.LocationTypeCode);
     }
@@ -184,11 +180,11 @@ public sealed class Fase4c3CatalogosExentosTests : PostgresTestBase
         await using var context = db.CreateContext();
         var currentUser = new FakeCurrentUser();
         var audit = new AuditLogService(context, currentUser);
-        var handler = new UpdateAssetStatusHandler(context, currentUser, audit);
+        var handler = new AssetsService(context, currentUser, audit, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (F1/F2) y HOY (los catálogos nunca tuvieron filtro):
         // la transición se completa sin "activo no encontrado".
-        var result = await handler.Handle(
+        var result = await handler.UpdateAssetStatusAsync(
             new UpdateAssetStatusCommand(
                 assetId, 1, AssetStatusCodes.EnMantenimiento, "Reparación SD4C3 A5"),
             CancellationToken.None);

@@ -1,5 +1,5 @@
 // Lógica pura del módulo de mantenimiento: sin Vue ni http, para poder probarla
-// con node --test (logic.test.ts). Las reglas replican las del backend
+// con node --test (logic.spec.ts). Las reglas replican las del backend
 // (backend/Features/Maintenance) solo como ayuda en pantalla: el servidor manda.
 import type {
   CancelMaintenanceBody,

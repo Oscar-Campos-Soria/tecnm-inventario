@@ -13,8 +13,7 @@ using Microsoft.Extensions.Options;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Auth.Refresh;
-using TecnmInventario.Api.Features.Auth.Shared;
+using TecnmInventario.Api.Modules.Auth;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -85,11 +84,12 @@ public sealed class Fase53SesionTests : PostgresTestBase
         var issuer = new AuthSessionIssuer(
             context, new FakeTokenGenerator(), cookies, new NoCurrentUser(),
             new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, Options.Create(new AuthOptions()));
-        var handler = new RefreshSessionHandler(
-            context, issuer, cookies, Options.Create(new AuthOptions()), NullLogger<RefreshSessionHandler>.Instance);
+        var handler = new AuthService(
+            context, null!, null!, issuer, null!, Options.Create(new AuthOptions()), NullLogger<AuthService>.Instance, null!, null!, null!, cookies,
+            TestRunners.NoValidators, TestRunners.Inline);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.Handle(new RefreshSessionCommand(), CancellationToken.None).AsTask());
+            () => handler.RefreshSessionAsync(new RefreshSessionCommand(), CancellationToken.None));
 
         Assert.Equal(0, cookies.Writes);
     }

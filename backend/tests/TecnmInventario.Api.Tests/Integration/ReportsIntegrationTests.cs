@@ -3,9 +3,8 @@ using ClosedXML.Excel;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Pdf;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Reports.GetReport;
-using TecnmInventario.Api.Features.Maintenance.Shared;
-using TecnmInventario.Api.Features.Reports.Shared;
+using TecnmInventario.Api.Modules.Reports;
+using TecnmInventario.Api.Modules.Maintenance;
 using SoftwareEntity = TecnmInventario.Api.Core.Entities.Software;
 
 namespace TecnmInventario.Api.Tests.Integration;
@@ -51,13 +50,13 @@ public sealed class ReportsIntegrationTests : PostgresTestBase
         });
         h.Context.SaveChanges();
 
-        var handler = new GetReportHandler(h.Context);
+        var handler = new ReportsService(h.Context, TestRunners.NoValidators, TestRunners.Inline);
         foreach (var report in ReportCodes.All)
         {
-            var pdf = await handler.Handle(new GetReportQuery(report, ReportCodes.Pdf, null, null, null, null), default);
+            var pdf = await handler.GetReportAsync(new GetReportQuery(report, ReportCodes.Pdf, null, null, null, null), default);
             Assert.Equal("%PDF", Encoding.ASCII.GetString(pdf.Content, 0, 4));
 
-            var xlsx = await handler.Handle(new GetReportQuery(report, ReportCodes.Xlsx, null, null, null, null), default);
+            var xlsx = await handler.GetReportAsync(new GetReportQuery(report, ReportCodes.Xlsx, null, null, null, null), default);
             Assert.Equal(GeneratedFile.Xlsx, xlsx.ContentType);
             using var book = new XLWorkbook(new MemoryStream(xlsx.Content));
             var text = string.Join("|", book.Worksheet(1).CellsUsed().Select(c => c.GetString()));
@@ -82,8 +81,8 @@ public sealed class ReportsIntegrationTests : PostgresTestBase
         }
 
         // Sin dados de baja por omisión; con el filtro de estado sí salen.
-        var all = await handler.Handle(new GetReportQuery(ReportCodes.Assets, ReportCodes.Xlsx, null, null, null, null), default);
-        var retired = await handler.Handle(new GetReportQuery(ReportCodes.Assets, ReportCodes.Xlsx, AssetStatusCodes.DadoDeBaja, null, null, null), default);
+        var all = await handler.GetReportAsync(new GetReportQuery(ReportCodes.Assets, ReportCodes.Xlsx, null, null, null, null), default);
+        var retired = await handler.GetReportAsync(new GetReportQuery(ReportCodes.Assets, ReportCodes.Xlsx, AssetStatusCodes.DadoDeBaja, null, null, null), default);
         Assert.Equal(1, DataRows(all));
         Assert.Equal(1, DataRows(retired));
     }

@@ -49,6 +49,7 @@ async function openForm() {
 }
 
 async function submit() {
+  if (saving.value) return
   const f = form.value
   if (!f.softwareId) return void (error.value = 'Elige el programa instalado.')
   if (f.date && f.date > todayIso()) return void (error.value = 'La fecha de instalación no puede estar en el futuro.')
@@ -72,7 +73,9 @@ async function submit() {
 }
 
 async function uninstall(item: AssetSoftwareItem) {
+  if (saving.value) return
   if (!await confirmDialog(`¿Registrar que ${item.softwareName} se desinstaló de este equipo?`)) return
+  saving.value = true
   try {
     const r = await assetsApi.uninstallSoftware(props.assetId, item)
     notice.value = r.hasActiveLicense
@@ -83,6 +86,8 @@ async function uninstall(item: AssetSoftwareItem) {
       err instanceof ApiError && err.status === 409
         ? 'Otra persona modificó esa instalación. Recargamos la lista; intenta de nuevo.'
         : err instanceof ApiError ? err.message : 'No se pudo registrar la desinstalación.'
+  } finally {
+    saving.value = false
   }
   load()
 }
@@ -114,7 +119,7 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
             </p>
             <p class="text-xs text-muted-foreground">{{ i.softwareVendor ? `${i.softwareVendor}, instalado` : 'Instalado' }} el {{ formatDate(i.installedAt) }}</p>
           </div>
-          <UiButton v-if="!disposed" @click="uninstall(i)">Desinstalar</UiButton>
+          <UiButton v-if="!disposed" :disabled="saving" @click="uninstall(i)">Desinstalar</UiButton>
         </li>
       </ul>
 

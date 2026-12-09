@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Domain;
-using TecnmInventario.Api.Features.Assets.Assignments.EndAssetAssignment;
+using TecnmInventario.Api.Modules.Assets;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -27,7 +27,7 @@ public sealed class EndAssetAssignmentPostgresTests : PostgresTestBase
         var assignment = h.AddAssignment(asset.AssetId);
         h.AddIncident(asset.AssetId, IncidentStatusCodes.Abierto);
 
-        await h.Return.Handle(
+        await h.Return.EndAssetAssignmentAsync(
             new EndAssetAssignmentCommand(asset.AssetId, asset.Version, assignment.AssetAssignmentId),
             default);
 
@@ -46,7 +46,7 @@ public sealed class EndAssetAssignmentPostgresTests : PostgresTestBase
         var asset = h.AddAsset(AssetStatusCodes.ConFalla);
         var assignment = h.AddAssignment(asset.AssetId);
 
-        await h.Return.Handle(
+        await h.Return.EndAssetAssignmentAsync(
             new EndAssetAssignmentCommand(asset.AssetId, asset.Version, assignment.AssetAssignmentId),
             default);
 
@@ -61,7 +61,7 @@ public sealed class EndAssetAssignmentPostgresTests : PostgresTestBase
         var asset = h.AddAsset(AssetStatusCodes.Asignado);
         var assignment = h.AddAssignment(asset.AssetId);
 
-        await h.Return.Handle(
+        await h.Return.EndAssetAssignmentAsync(
             new EndAssetAssignmentCommand(asset.AssetId, asset.Version, assignment.AssetAssignmentId),
             default);
 
@@ -78,9 +78,9 @@ public sealed class EndAssetAssignmentPostgresTests : PostgresTestBase
         h.AddIncident(asset.AssetId, IncidentStatusCodes.Abierto);
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-            h.Return.Handle(
+            h.Return.EndAssetAssignmentAsync(
                 new EndAssetAssignmentCommand(asset.AssetId, 99, assignment.AssetAssignmentId),
-                default).AsTask());
+                default));
 
         var returned = await h.Context.AssetAssignments.AsNoTracking()
             .SingleAsync(a => a.AssetAssignmentId == assignment.AssetAssignmentId);
@@ -99,7 +99,7 @@ public sealed class EndAssetAssignmentPostgresTests : PostgresTestBase
         // AssetStatusChanger). El camino normal se cubre aparte.
         h.AddIncident(asset.AssetId, IncidentStatusCodes.Abierto);
 
-        var result = await h.Return.Handle(
+        var result = await h.Return.EndAssetAssignmentAsync(
             new EndAssetAssignmentCommand(asset.AssetId, asset.Version, assignment.AssetAssignmentId),
             default);
 

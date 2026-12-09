@@ -2,13 +2,9 @@ using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Assets.GetAssetById;
-using TecnmInventario.Api.Features.Assets.Shared;
-using TecnmInventario.Api.Features.Incidents.GetIncidentById;
-using TecnmInventario.Api.Features.Incidents.GetIncidents;
-using TecnmInventario.Api.Features.Incidents.ResolveIncident;
-using TecnmInventario.Api.Features.Incidents.UpdateIncidentStatus;
-using TecnmInventario.Api.Features.Procurement.Acquisitions.GetAcquisitionById;
+using TecnmInventario.Api.Modules.Assets;
+using TecnmInventario.Api.Modules.Incidents;
+using TecnmInventario.Api.Modules.Acquisitions;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -49,16 +45,15 @@ public sealed class Fase4b1AssetSoftDeleteReproTests : PostgresTestBase
         await using var context = db.CreateContext();
         var currentUser = new FakeCurrentUser();
         var audit = new AuditLogService(context, currentUser);
-        var handler = new ResolveIncidentHandler(
-            context, currentUser, audit, new AssetStatusChanger(context, currentUser, audit));
+        var handler = new IncidentsService(context, currentUser, audit, null!, new AssetStatusChanger(context, currentUser, audit), null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (4b.2): BusinessRuleViolationException mencionando el activo.
         // HOY: ningún check de Asset.IsDeleted → el handler resuelve el incidente
         // con éxito y ThrowsAsync FALLA con "No exception was thrown".
         var exception = await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            handler.Handle(
+            handler.ResolveIncidentAsync(
                 new ResolveIncidentCommand(incidentId, 1, "Solución de prueba", null),
-                CancellationToken.None).AsTask());
+                CancellationToken.None));
 
         Assert.Contains("activo", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
@@ -75,17 +70,16 @@ public sealed class Fase4b1AssetSoftDeleteReproTests : PostgresTestBase
         await using var context = db.CreateContext();
         var currentUser = new FakeCurrentUser();
         var audit = new AuditLogService(context, currentUser);
-        var handler = new UpdateIncidentStatusHandler(
-            context, currentUser, audit, new AssetStatusChanger(context, currentUser, audit));
+        var handler = new IncidentsService(context, currentUser, audit, null!, new AssetStatusChanger(context, currentUser, audit), null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Con el fix (4b.2): BusinessRuleViolationException mencionando el activo.
         // HOY: ningún check de Asset.IsDeleted → la transición ABIERTO -> EN_REPARACION
         // se completa con éxito y ThrowsAsync FALLA con "No exception was thrown".
         var exception = await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
-            handler.Handle(
+            handler.UpdateIncidentStatusAsync(
                 new UpdateIncidentStatusCommand(
                     incidentId, 1, IncidentStatusCodes.EnReparacion, "Reparación de prueba"),
-                CancellationToken.None).AsTask());
+                CancellationToken.None));
 
         Assert.Contains("activo", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
@@ -105,9 +99,9 @@ public sealed class Fase4b1AssetSoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.assets SET is_deleted = true WHERE asset_id = {assetId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetIncidentByIdHandler(context);
+        var handler = new IncidentsService(context, null!, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var result = await handler.Handle(new GetIncidentByIdQuery(incidentId), CancellationToken.None);
+        var result = await handler.GetIncidentByIdAsync(new GetIncidentByIdQuery(incidentId), CancellationToken.None);
 
         Assert.Equal(inventoryCode, result.AssetInventoryCode);
     }
@@ -122,12 +116,12 @@ public sealed class Fase4b1AssetSoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.assets SET is_deleted = true WHERE asset_id = {assetId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetIncidentsHandler(context);
+        var handler = new IncidentsService(context, null!, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         // Sin filtrar por AssetId: ese camino tiene un guard aparte
         // (comprobación `!a.IsDeleted` en GetIncidentsHandler) que no forma
         // parte del alcance de este checkpoint; ver nota en el informe.
-        var result = await handler.Handle(
+        var result = await handler.GetIncidentsAsync(
             new GetIncidentsQuery(1, 10, null, null, null, null, null, null, null),
             CancellationToken.None);
 
@@ -145,9 +139,9 @@ public sealed class Fase4b1AssetSoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.assets SET is_deleted = true WHERE asset_id = {assetId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetAcquisitionByIdHandler(context);
+        var handler = new AcquisitionsService(context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var result = await handler.Handle(new GetAcquisitionByIdQuery(acquisitionId), CancellationToken.None);
+        var result = await handler.GetAcquisitionByIdAsync(new GetAcquisitionByIdQuery(acquisitionId), CancellationToken.None);
 
         var line = Assert.Single(result.Assets);
         Assert.Equal(inventoryCode, line.InventoryCode);
@@ -176,9 +170,9 @@ public sealed class Fase4b1AssetSoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.manufacturers SET is_deleted = true WHERE manufacturer_id = {manufacturerId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetAssetByIdHandler(context);
+        var handler = new AssetsService(context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var result = await handler.Handle(new GetAssetByIdQuery(assetId), CancellationToken.None);
+        var result = await handler.GetAssetByIdAsync(new GetAssetByIdQuery(assetId), CancellationToken.None);
 
         Assert.Equal(manufacturerName, result.ManufacturerName);
     }
@@ -193,9 +187,9 @@ public sealed class Fase4b1AssetSoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.incidents SET is_deleted = true WHERE incident_id = {incidentId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetIncidentsHandler(context);
+        var handler = new IncidentsService(context, null!, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
-        var result = await handler.Handle(
+        var result = await handler.GetIncidentsAsync(
             new GetIncidentsQuery(1, 10, null, null, null, null, null, null, null),
             CancellationToken.None);
 
@@ -212,10 +206,10 @@ public sealed class Fase4b1AssetSoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.incidents SET is_deleted = true WHERE incident_id = {incidentId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetIncidentByIdHandler(context);
+        var handler = new IncidentsService(context, null!, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            handler.Handle(new GetIncidentByIdQuery(incidentId), CancellationToken.None).AsTask());
+            handler.GetIncidentByIdAsync(new GetIncidentByIdQuery(incidentId), CancellationToken.None));
     }
 
     [DockerFact]
@@ -228,10 +222,10 @@ public sealed class Fase4b1AssetSoftDeleteReproTests : PostgresTestBase
             $"UPDATE inventario.acquisitions SET is_deleted = true WHERE acquisition_id = {acquisitionId}");
 
         await using var context = db.CreateContext();
-        var handler = new GetAcquisitionByIdHandler(context);
+        var handler = new AcquisitionsService(context, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            handler.Handle(new GetAcquisitionByIdQuery(acquisitionId), CancellationToken.None).AsTask());
+            handler.GetAcquisitionByIdAsync(new GetAcquisitionByIdQuery(acquisitionId), CancellationToken.None));
     }
 
     private static async Task<(long AssetId, long IncidentId, string InventoryCode)>

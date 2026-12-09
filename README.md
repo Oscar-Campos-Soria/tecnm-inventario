@@ -99,15 +99,17 @@ flowchart LR
 - **Dos puertos, los dos en `web`**: `6010` sirve las pantallas y `6011` es la API (nginx la reenvía por dentro). La API
   y la base de datos **no publican puertos**; viven en redes internas de Docker. Solo si lo pides, la base se publica en
   `127.0.0.1` con `tecnm ports set --db <puerto>`. Los puertos se cambian con `tecnm ports`.
-- **Backend** en *vertical slices*: `Features/<Modulo>/<CasoDeUso>` con Command/Query, Validator, Handler y Response
-  (Mediator + FluentValidation). Los controllers solo despachan.
+- **Backend** en *vertical slices*: `Modules/<Modulo>/` con `<Modulo>Controller` (delgado), `<Modulo>Service`,
+  `<Modulo>DTOs`, `<Modulo>Validators` (FluentValidation) y `specs/`. Los services validan con `IValidationRunner` y
+  escriben dentro de `ITransactionRunner`. Sin SQL en código (vistas y funciones en `database.sql`) e idempotencia
+  opcional con el header `Idempotency-Key`. Cadena de conexión: `ConnectionStrings:DefaultConnection`.
 - **Base de datos primero**: `database.sql` es el esquema autoritativo y EF Core se genera a partir de él.
 - **Una escritura de negocio = una transacción** que incluye su registro en `audit_log`, con concurrencia optimista
   por `Version` (409 en conflicto).
 
 | Capa | Tecnología |
 | --- | --- |
-| Backend | C#, .NET 10, ASP.NET Core, EF Core (database-first), Mediator, FluentValidation, ClosedXML, QuestPDF, QRCoder, PdfPig |
+| Backend | C#, .NET 10, ASP.NET Core, EF Core (database-first), FluentValidation, ClosedXML, QuestPDF, QRCoder, PdfPig |
 | Frontend | Vue 3 (`<script setup lang="ts">`), TypeScript, Vite, Tailwind CSS 4, vue-router |
 | Datos | PostgreSQL 18 en Docker |
 | IA *(opcional)* | OmniRoute → proveedores externos. Sin modelo local: no hace falta tarjeta de video |
@@ -363,14 +365,14 @@ foreach ($m in Select-String -Path scripts/README.md -Pattern '^psql "\$DATABASE
 
 | Clave | Valor |
 | --- | --- |
-| `ConnectionStrings:Default` | Cadena de conexión a la BD del paso 1 |
+| `ConnectionStrings:DefaultConnection` | Cadena de conexión a la BD del paso 1 |
 | `Jwt:Secret` | Aleatorio, **al menos 32 bytes** (la API no arranca con menos) |
 | `Jwt:Issuer` | Por ejemplo `tecnm-inventario` |
 | `Jwt:Audience` | Por ejemplo `tecnm-inventario` |
 
 ```bash
 API=backend/TecnmInventario.Api.csproj
-dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5433;Database=<POSTGRES_DB>;Username=<POSTGRES_USER>;Password=<POSTGRES_PASSWORD>" --project $API
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5433;Database=<POSTGRES_DB>;Username=<POSTGRES_USER>;Password=<POSTGRES_PASSWORD>" --project $API
 dotnet user-secrets set "Jwt:Secret" "$(openssl rand -base64 64 | tr -d '\n')" --project $API
 dotnet user-secrets set "Jwt:Issuer" "tecnm-inventario" --project $API
 dotnet user-secrets set "Jwt:Audience" "tecnm-inventario" --project $API
@@ -464,7 +466,7 @@ definen; esta tabla es para quien despliega a mano.
 
 | Variable | Dónde | Obligatoria |
 | --- | --- | --- |
-| `ConnectionStrings:Default` | user-secrets / entorno | Sí |
+| `ConnectionStrings:DefaultConnection` | user-secrets / entorno | Sí |
 | `Jwt:Secret` | user-secrets / entorno | Sí (mín. 32 bytes) |
 | `Jwt:Issuer`, `Jwt:Audience` | user-secrets / entorno | Sí |
 | `AllowedHosts` | entorno | Sí fuera de Development (no puede ser `*` ni vacío) |
@@ -508,14 +510,14 @@ Variables obligatorias, proxy inverso y HTTPS: [`docs/DESPLIEGUE.md`](docs/DESPL
 ## Estructura del repositorio
 
 ```text
-├── backend/        # API REST: Common / Core / Data / Features/<Modulo>/<CasoDeUso>
-│   ├── Features/Assistant/   # asistente IA: herramientas de solo lectura, orquestación, manual (RAG)
+├── backend/        # API REST: Common / Core / Data / Modules/<Modulo>
+│   ├── Modules/Assistant/    # asistente IA: herramientas de solo lectura, orquestación, manual (RAG)
 │   ├── tests/                # xUnit (en memoria + Testcontainers con PostgreSQL real)
 │   └── tools/                # CLI tecnm (despliegue) y PasswordHasher
 ├── frontend/       # SPA Vue 3: app / modules / shared, rutas por módulo
 ├── database/       # docker-compose (desarrollo y producción) e instaladores
 ├── scripts/        # SQL de seeds y permisos, idempotentes (orden en scripts/README.md)
-├── specs/          # Especificaciones funcionales por módulo
+├── specs/          # Especificaciones transversales (despliegue, health); las de módulo: backend/Modules/<Modulo>/specs/
 ├── plans/          # Hojas de ruta y pendientes
 ├── docs/           # Despliegue y notas de seguridad
 ├── odd/            # Seguimiento de trabajos largos (flujo ODD del template TecNM)
@@ -543,7 +545,7 @@ registro retroactivo ───────────────────�
 - **Calendario** de vencidos, próximos y preventivos sin programar (30, 60 o 90 días).
 - Permisos: `maintenance.view`, `maintenance.manage`, `maintenance.delete`.
 
-Especificación: [`specs/maintenance.spec.md`](specs/maintenance.spec.md).
+Especificación: [`backend/Modules/Maintenance/specs/maintenance.spec.md`](backend/Modules/Maintenance/specs/maintenance.spec.md).
 
 </details>
 
@@ -552,7 +554,7 @@ Especificación: [`specs/maintenance.spec.md`](specs/maintenance.spec.md).
 ## Contribuir
 
 El trabajo sigue el flujo ODD + SDD del [template institucional TecNM](https://github.com/RubenTecNM/TecNM_Project_Template):
-primero una especificación en `specs/`, después el código. Antes de proponer un cambio lee
+primero una especificación (`backend/Modules/<Modulo>/specs/`), después el código. Antes de proponer un cambio lee
 [`CONTRIBUTING.md`](CONTRIBUTING.md) y [`AGENTS.md`](AGENTS.md); este último tiene las reglas obligatorias.
 
 Para activar el hook de seguridad: `git config core.hooksPath .githooks`.

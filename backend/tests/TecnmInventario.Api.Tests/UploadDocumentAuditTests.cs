@@ -1,13 +1,12 @@
 using System.Text;
 using System.Text.Json;
-using Mediator;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Storage;
-using TecnmInventario.Api.Features.Documents.UploadDocument;
+using TecnmInventario.Api.Modules.Documents;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -30,12 +29,14 @@ public class UploadDocumentAuditTests
         => new FakeFormFile(
             Encoding.UTF8.GetBytes("%PDF-1.4 prueba B2"), fileName, "application/pdf");
 
-    private static UploadDocumentHandler CreateHandler(
+    private static DocumentsService CreateHandler(
         TecnmInventario.Api.Data.TecnmInventarioDbContext context,
         IFileStorageService storage,
         ITransactionHooks hooks,
-        TecnmInventario.Api.Common.Audit.IAuditLogService audit)
-        => new(context, storage, new FakeDocumentAccessAuthorizer(), new FakeCurrentUser(), hooks, audit);
+        TecnmInventario.Api.Common.Audit.IAuditLogService audit,
+        ITransactionRunner? transactions = null)
+        => new(context, new FakeDocumentAccessAuthorizer(), null!, storage, null!, new FakeCurrentUser(), hooks, audit,
+            TestRunners.NoValidators, transactions ?? TestRunners.Inline);
 
     private static UploadDocumentCommand CreateCommand(IFormFile file)
         => new("ACQUISITION", 1, "evidencia B2", file);
@@ -70,11 +71,11 @@ public class UploadDocumentAuditTests
             var handler = CreateHandler(context, storage,
                 new TransactionHooks(NullLogger<TransactionHooks>.Instance), new RecordingAuditLogService());
 
-            var response = await handler.Handle(new UploadDocumentCommand("TICKET", 7, null, CreateFile()), CancellationToken.None);
+            var response = await handler.UploadDocumentAsync(new UploadDocumentCommand("TICKET", 7, null, CreateFile()), CancellationToken.None);
             Assert.True(response.DocumentId > 0);
 
             await Assert.ThrowsAnyAsync<Exception>(async () =>
-                await handler.Handle(new UploadDocumentCommand("TICKET", 999, null, CreateFile()), CancellationToken.None));
+                await handler.UploadDocumentAsync(new UploadDocumentCommand("TICKET", 999, null, CreateFile()), CancellationToken.None));
         }
         finally { Directory.Delete(root, true); }
     }
@@ -93,7 +94,7 @@ public class UploadDocumentAuditTests
             var handler = CreateHandler(context, storage, hooks, audit);
 
             var file = CreateFile();
-            var response = await handler.Handle(CreateCommand(file), CancellationToken.None);
+            var response = await handler.UploadDocumentAsync(CreateCommand(file), CancellationToken.None);
 
             var entry = Assert.Single(audit.Entries);
             Assert.Equal("documents", entry.TableName);
@@ -126,20 +127,13 @@ public class UploadDocumentAuditTests
             SeedAcquisition(context);
             var audit = new RecordingAuditLogService { FailOnLog = true };
             var hooks = new TransactionHooks(NullLogger<TransactionHooks>.Instance);
-            var handler = CreateHandler(context, storage, hooks, audit);
             var factory = new FakeTransactionScopeFactory();
-            var behavior = new TransactionBehavior<UploadDocumentCommand, UploadDocumentResponse>(
-                context,
-                factory,
-                hooks,
-                NullLogger<TransactionBehavior<UploadDocumentCommand, UploadDocumentResponse>>.Instance);
+            var handler = CreateHandler(context, storage, hooks, audit,
+                new TransactionRunner(context, factory, hooks, NullLogger<TransactionRunner>.Instance));
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() => behavior.Handle(
-                CreateCommand(CreateFile()),
-                (message, ct) => handler.Handle(message, ct),
-                CancellationToken.None).AsTask());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => handler.UploadDocumentAsync(CreateCommand(CreateFile()), CancellationToken.None));
 
-            // TransactionBehavior abrió la transacción (es el dueño) y el hook
+            // TransactionRunner abrió la transacción (es el dueño) y el hook
             // de rollback borró el archivo ya guardado: no queda huérfano.
             Assert.Equal(1, factory.BeginCount);
             Assert.NotNull(factory.Scope);
@@ -163,18 +157,11 @@ public class UploadDocumentAuditTests
         var audit = new RecordingAuditLogService { FailOnLog = true };
         var logger = new RecordingLogger<TransactionHooks>();
         var hooks = new TransactionHooks(logger);
-        var handler = CreateHandler(context, new ThrowingDeleteStorage(), hooks, audit);
         var factory = new FakeTransactionScopeFactory();
-        var behavior = new TransactionBehavior<UploadDocumentCommand, UploadDocumentResponse>(
-            context,
-            factory,
-            hooks,
-            NullLogger<TransactionBehavior<UploadDocumentCommand, UploadDocumentResponse>>.Instance);
+        var handler = CreateHandler(context, new ThrowingDeleteStorage(), hooks, audit,
+            new TransactionRunner(context, factory, hooks, NullLogger<TransactionRunner>.Instance));
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => behavior.Handle(
-            CreateCommand(CreateFile()),
-            (message, ct) => handler.Handle(message, ct),
-            CancellationToken.None).AsTask());
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.UploadDocumentAsync(CreateCommand(CreateFile()), CancellationToken.None));
 
         // La excepción original (auditoría) es la que llega al cliente.
         Assert.Equal("audit_log falló (simulado).", exception.Message);

@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Auth.Shared;
-using TecnmInventario.Api.Features.History.GetAssetTimeline;
+using TecnmInventario.Api.Modules.Auth;
+using TecnmInventario.Api.Modules.History;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -71,8 +71,8 @@ public sealed class SecurityHousekeepingIntegrationTests : PostgresTestBase
             VALUES ('acquisitions', 900, 'INSERT', '{"Assets":[{"AssetId":{{asset.AssetId}}}]}');
             """);
 
-        var timeline = await new GetAssetTimelineHandler(h.Context).Handle(new GetAssetTimelineQuery(asset.AssetId), default);
-        var otherTimeline = await new GetAssetTimelineHandler(h.Context).Handle(new GetAssetTimelineQuery(other.AssetId), default);
+        var timeline = await new HistoryService(h.Context, TestRunners.NoValidators, TestRunners.Inline).GetAssetTimelineAsync(new GetAssetTimelineQuery(asset.AssetId), default);
+        var otherTimeline = await new HistoryService(h.Context, TestRunners.NoValidators, TestRunners.Inline).GetAssetTimelineAsync(new GetAssetTimelineQuery(other.AssetId), default);
 
         Assert.Contains(timeline, e => e.TableName == "acquisitions" && e.RecordId == 900);
         Assert.DoesNotContain(otherTimeline, e => e.TableName == "acquisitions");

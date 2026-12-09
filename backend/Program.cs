@@ -1,6 +1,5 @@
 using System.Text;
 using FluentValidation;
-using Mediator;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -12,10 +11,10 @@ using TecnmInventario.Api.Common.Storage;
 using TecnmInventario.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using TecnmInventario.Api.Common.Authorization;
-using TecnmInventario.Api.Features.Documents;
+using TecnmInventario.Api.Modules.Documents;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Deletion;
-using TecnmInventario.Api.Features.Auth.Shared;
+using TecnmInventario.Api.Modules.Auth;
 
 // QuestPDF Community: gratis para instituciones públicas/educativas y organizaciones con
 // ingresos menores a 1 M USD (https://www.questpdf.com/license/). El TecNM califica.
@@ -23,18 +22,19 @@ QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
+builder.Services.AddControllers(o => o.Filters.Add<TecnmInventario.Api.Common.Idempotency.IdempotencyFilter>());
 builder.Services.AddOpenApi();
 
 builder.Services.AddDbContext<TecnmInventarioDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-builder.Services.AddMediator(options =>
-{
-    options.ServiceLifetime = ServiceLifetime.Scoped;
-});
 builder.Services.AddValidatorsFromAssembly(typeof(Program).Assembly);
 builder.Services.AddBusinessPipeline();
+
+// Services de cada módulo (Modules/<F>/<F>Service.cs), por convención.
+foreach (var t in typeof(Program).Assembly.GetTypes().Where(t => t is { IsClass: true, IsAbstract: false, Namespace: not null }
+         && t.Namespace.StartsWith("TecnmInventario.Api.Modules.") && t.Name == t.Namespace[(t.Namespace.LastIndexOf('.') + 1)..] + "Service"))
+    builder.Services.AddScoped(t);
 
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
 builder.Services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
@@ -109,8 +109,8 @@ builder.Services.AddScoped<IRolePermissionService, RolePermissionService>();
 builder.Services.AddScoped<IDocumentAccessAuthorizer, DocumentAccessAuthorizer>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<ISoftDeleteAuditor, SoftDeleteAuditor>();
-builder.Services.AddScoped<TecnmInventario.Api.Features.Assets.Shared.IAssetStatusChanger, TecnmInventario.Api.Features.Assets.Shared.AssetStatusChanger>();
-builder.Services.AddScoped<TecnmInventario.Api.Features.BulkImport.Shared.AssetImportChecker>();
+builder.Services.AddScoped<TecnmInventario.Api.Modules.Assets.IAssetStatusChanger, TecnmInventario.Api.Modules.Assets.AssetStatusChanger>();
+builder.Services.AddScoped<TecnmInventario.Api.Modules.BulkImport.AssetImportChecker>();
 // Asistente IA local (servicio "ia"): conversión de archivos para la carga masiva.
 builder.Services.Configure<TecnmInventario.Api.Common.Ai.AiOptions>(
     builder.Configuration.GetSection(TecnmInventario.Api.Common.Ai.AiOptions.SectionName));
@@ -119,33 +119,33 @@ builder.Services.AddHttpClient<TecnmInventario.Api.Common.Ai.IAiClient,
     TecnmInventario.Api.Common.Ai.AiClient>(c => c.Timeout = TimeSpan.FromMinutes(5));
 // LoginControl (canje del código con la API key): nunca sigue redirecciones, para que la
 // cabecera Authorization no termine en otro origen.
-builder.Services.AddHttpClient(nameof(TecnmInventario.Api.Features.Auth.CentralLogin.CentralLoginHandler))
+builder.Services.AddHttpClient("CentralLogin")
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
-builder.Services.AddScoped<TecnmInventario.Api.Features.Auth.CentralLogin.CentralSessionValidator>();
+builder.Services.AddScoped<TecnmInventario.Api.Modules.Auth.CentralSessionValidator>();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<TecnmInventario.Api.Features.BulkImport.Shared.Ai.AiImportJobs>();
-builder.Services.AddScoped<TecnmInventario.Api.Features.BulkImport.Shared.Ai.AiImportProcessor>();
-builder.Services.AddHostedService<TecnmInventario.Api.Features.BulkImport.Shared.Ai.AiImportWorker>();
+builder.Services.AddSingleton<TecnmInventario.Api.Modules.BulkImport.AiImportJobs>();
+builder.Services.AddScoped<TecnmInventario.Api.Modules.BulkImport.AiImportProcessor>();
+builder.Services.AddHostedService<TecnmInventario.Api.Modules.BulkImport.AiImportWorker>();
 // Asistente ("Pregúntale a la IA"): herramientas de solo lectura sobre queries existentes.
-builder.Services.AddSingleton<TecnmInventario.Api.Features.Assistant.Shared.ConversationStore>();
-builder.Services.AddSingleton<TecnmInventario.Api.Features.Assistant.Shared.ManualIndex>();
-builder.Services.AddScoped<TecnmInventario.Api.Features.Assistant.Shared.AssistantOrchestrator>();
+builder.Services.AddSingleton<TecnmInventario.Api.Modules.Assistant.ConversationStore>();
+builder.Services.AddSingleton<TecnmInventario.Api.Modules.Assistant.ManualIndex>();
+builder.Services.AddScoped<TecnmInventario.Api.Modules.Assistant.AssistantOrchestrator>();
 foreach (var tool in typeof(Program).Assembly.GetTypes().Where(t => t is { IsClass: true, IsAbstract: false }
-             && typeof(TecnmInventario.Api.Features.Assistant.Shared.IAssistantTool).IsAssignableFrom(t)))
-    builder.Services.AddScoped(typeof(TecnmInventario.Api.Features.Assistant.Shared.IAssistantTool), tool);
+             && typeof(TecnmInventario.Api.Modules.Assistant.IAssistantTool).IsAssignableFrom(t)))
+    builder.Services.AddScoped(typeof(TecnmInventario.Api.Modules.Assistant.IAssistantTool), tool);
 builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, ProblemDetailsAuthorizationResultHandler>();
 
-builder.Services.Configure<TecnmInventario.Api.Features.Tickets.Shared.TicketOptions>(
-    builder.Configuration.GetSection(TecnmInventario.Api.Features.Tickets.Shared.TicketOptions.SectionName));
-builder.Services.AddHostedService<TecnmInventario.Api.Features.Tickets.Shared.TicketAutoCloseService>();
+builder.Services.Configure<TecnmInventario.Api.Modules.Tickets.TicketOptions>(
+    builder.Configuration.GetSection(TecnmInventario.Api.Modules.Tickets.TicketOptions.SectionName));
+builder.Services.AddHostedService<TecnmInventario.Api.Modules.Tickets.TicketAutoCloseService>();
 builder.Services.AddHostedService<RefreshTokenCleanupService>();
 
 // Avisos por correo (apagados hasta que `tecnm mail setup` configure el buzón).
 builder.Services.Configure<TecnmInventario.Api.Common.Mail.MailOptions>(
     builder.Configuration.GetSection(TecnmInventario.Api.Common.Mail.MailOptions.SectionName));
 builder.Services.AddScoped<TecnmInventario.Api.Common.Mail.MailQueue>();
-builder.Services.AddScoped<TecnmInventario.Api.Features.Tickets.Shared.TicketMail>();
+builder.Services.AddScoped<TecnmInventario.Api.Modules.Tickets.TicketMail>();
 builder.Services.AddHostedService<TecnmInventario.Api.Common.Mail.MailOutboxSender>();
 
 // Producción: pantallas (nginx, :6010) y API (nginx -> api, :6011) en orígenes distintos.
@@ -157,7 +157,7 @@ if (corsOrigins.Length > 0)
     builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
         .WithOrigins(corsOrigins)
         .AllowCredentials()
-        .WithHeaders("Content-Type", AuthCookies.CsrfHeader)
+        .WithHeaders("Content-Type", AuthCookies.CsrfHeader, "Idempotency-Key")
         .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
         .WithExposedHeaders("Content-Disposition")));
 }
@@ -202,7 +202,7 @@ app.MapControllers();
 // Solo Development + Auth:LoginControl:DevStub (el validador de arranque lo impide en cualquier otro entorno).
 if (app.Environment.IsDevelopment() && authOptions.LoginControl.DevStub)
 {
-    TecnmInventario.Api.Features.Auth.CentralLogin.DevLoginControlStub.Map(app, authOptions);
+    TecnmInventario.Api.Modules.Auth.DevLoginControlStub.Map(app, authOptions);
 }
 
 // Salud para el CLI y Docker: API arriba y BD alcanzable. Sin datos del inventario.

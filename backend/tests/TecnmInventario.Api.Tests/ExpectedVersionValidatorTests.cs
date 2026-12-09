@@ -1,9 +1,8 @@
-using TecnmInventario.Api.Features.Documents.DeleteDocument;
-using TecnmInventario.Api.Features.Locations.DeleteLocation;
-using TecnmInventario.Api.Features.Procurement.Acquisitions.DeleteAcquisition;
-using TecnmInventario.Api.Features.Procurement.Suppliers.DeleteSupplier;
-using TecnmInventario.Api.Features.Procurement.Suppliers.UpdateSupplier;
-using TecnmInventario.Api.Features.Procurement.Warranties.DeleteAssetWarranty;
+using TecnmInventario.Api.Modules.Documents;
+using TecnmInventario.Api.Modules.Locations;
+using TecnmInventario.Api.Modules.Acquisitions;
+using TecnmInventario.Api.Modules.Suppliers;
+using TecnmInventario.Api.Modules.Warranties;
 
 namespace TecnmInventario.Api.Tests;
 

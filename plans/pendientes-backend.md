@@ -4,7 +4,7 @@
 
 - `POST /api/maintenance/record` (`maintenance.manage`), commit `a433876`: nace COMPLETADO, no cambia el estado
   del activo ni el del incidente (solo lo vincula); regla 19 (lock del activo primero); auditoría INSERT.
-  Código: `backend/Features/Maintenance/RecordMaintenance/`. Tests: `Integration/MaintenanceRecordTests.cs` (20).
+  Código: `backend/Modules/Maintenance/` (`MaintenanceService.RecordMaintenanceAsync`). Tests: `Integration/MaintenanceRecordTests.cs` (20).
 - Usado por el frontend desde "Registrar mantenimiento realizado" en la ficha del activo (commit `57ace8b`).
 
 ## HECHO: correctivo que resuelve su incidente en un paso
@@ -32,7 +32,7 @@ Todo HECHO en la rama `fix/pendientes-backend` salvo lo indicado.
    `USUARIO_GENERAL`; BulkImport por multipart).
 4. ~~**Tests de Inventory**~~ — **HECHO:** `Integration/InventoryFlowIntegrationTests.cs` (crear, escanear, repetido, sobrante,
    código inexistente, no encontrado con 409, cerrar, ajustes y sus reglas, auditoría).
-5. ~~**Regla 13 en Tickets e Inventory**~~ — **HECHO:** los 12 comandos son `ITransactionalCommand`; los handlers ya no abren
+5. ~~**Regla 13 en Tickets e Inventory**~~ — **HECHO:** los 12 comandos van en `ITransactionRunner`; los services ya no abren
    transacción.
 6. ~~**Historial de un activo borrado da 404**~~ — **HECHO:** `GetAssetTimeline` comprueba la existencia con
    `IgnoreQueryFilters(["SoftDelete"])`: el historial del activo borrado también se ve.

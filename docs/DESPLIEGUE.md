@@ -25,7 +25,7 @@ Además, para operar:
 
 | Variable | Uso |
 |---|---|
-| `ConnectionStrings__Default` | Conexión a PostgreSQL. Es un secreto: variable de entorno o user-secrets. No hay validación de arranque propia. |
+| `ConnectionStrings__DefaultConnection` | Conexión a PostgreSQL. Es un secreto: variable de entorno o user-secrets. No hay validación de arranque propia. |
 | `Auth__LoginControl__BaseUrl` / `Auth__LoginControl__ModuleId` / `Auth__LoginControl__ApiKey` | Inicio de sesión central (LoginControl). Fuera de Development `BaseUrl` debe ser https; con `BaseUrl` definido se exigen `ModuleId` y `ApiKey` (secreto). `Auth__LoginControl__DevStub` solo en Development. |
 | `Auth__AdminEmails__0` (`__1`, …) | Correos que reciben el rol ADMIN al entrar; cualquier otro es USUARIO_GENERAL. |
 | `Auth__SpaBaseUrl` | Origen de la SPA, destino de las redirecciones tras el inicio de sesión. |

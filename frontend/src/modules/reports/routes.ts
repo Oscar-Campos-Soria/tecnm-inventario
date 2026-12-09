@@ -4,7 +4,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/reports',
     name: 'reports',
-    component: () => import('./pages/ReportsPage.vue'),
+    component: () => import('./views/ReportsPage.vue'),
     meta: {
       permission: 'reports.view',
       nav: {

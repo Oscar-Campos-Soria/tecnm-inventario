@@ -12,8 +12,7 @@ using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
-using TecnmInventario.Api.Features.Auth.CentralLogin;
-using TecnmInventario.Api.Features.Auth.Shared;
+using TecnmInventario.Api.Modules.Auth;
 
 namespace TecnmInventario.Api.Tests;
 
@@ -99,7 +98,7 @@ public class CentralLoginTests
         public Task<CentralLoginResponse> Run(string? ticket, string? code, string? state, string? cookie = State,
             string[]? allowedDomains = null, string[]? admins = null)
         {
-            if (cookie is not null) Http.Request.Headers.Cookie = $"{CentralLoginHandler.StateCookie}={cookie}";
+            if (cookie is not null) Http.Request.Headers.Cookie = $"{AuthService.StateCookie}={cookie}";
             var options = Options.Create(new AuthOptions
             {
                 SpaBaseUrl = "https://inv.test",
@@ -107,9 +106,9 @@ public class CentralLoginTests
                 AdminEmails = admins ?? [],
                 LoginControl = new() { BaseUrl = "https://login.test", ModuleId = Guid.NewGuid().ToString(), ApiKey = new string('k', 64) },
             });
-            return new CentralLoginHandler(Context, new HttpContextAccessor { HttpContext = Http }, Central, Sessions, Audit, options,
-                    NullLogger<CentralLoginHandler>.Instance, Hooks)
-                .Handle(new CentralLoginCommand(ticket, code, state), default).AsTask();
+            return new AuthService(Context, new HttpContextAccessor { HttpContext = Http }, Central, Sessions, Audit, options,
+                    NullLogger<AuthService>.Instance, Hooks, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline)
+                .CentralLoginAsync(new CentralLoginCommand(ticket, code, state), default);
         }
 
         private static string Json(string? value) => value is null ? "null" : $"\"{value}\"";
@@ -126,7 +125,7 @@ public class CentralLoginTests
 
         Assert.StartsWith("https://login.test/api/modules/authorize?ticket=", result.RedirectUrl);
         var setCookie = h.Http.Response.Headers.SetCookie.ToString();
-        Assert.Contains(CentralLoginHandler.StateCookie, setCookie);
+        Assert.Contains(AuthService.StateCookie, setCookie);
         Assert.Contains("path=/auth/remote-login", setCookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("httponly", setCookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("samesite=lax", setCookie, StringComparison.OrdinalIgnoreCase);
@@ -140,7 +139,7 @@ public class CentralLoginTests
         var h = new Harness("juan.perez@tecnm.mx");
         var result = await h.Run(null, Code, State, cookie: "otro-estado-que-no-coincide-con-el-recibido");
 
-        Assert.EndsWith($"/login?error={CentralLoginHandler.ErrorFailed}", result.RedirectUrl);
+        Assert.EndsWith($"/login?error={AuthService.ErrorFailed}", result.RedirectUrl);
         Assert.Equal(0, h.Central.Exchanges);
         Assert.Empty(h.Sessions.Issued);
     }
@@ -160,13 +159,13 @@ public class CentralLoginTests
         Assert.Equal([1L], h.Sessions.CookiesWritten);
         Assert.StartsWith("Bearer ", h.Central.Authorization);
         var link = Assert.Single(h.Context.UserExternalLogins);
-        Assert.Equal((CentralLoginHandler.Provider, CentralId.ToString(), 1L), (link.Provider, link.Subject, link.UserId));
+        Assert.Equal((AuthService.Provider, CentralId.ToString(), 1L), (link.Provider, link.Subject, link.UserId));
         Assert.Equal(("user_external_logins", "INSERT"), (h.Audit.Entries.Single().TableName, h.Audit.Entries.Single().Action));
 
         // Ya ligado: entra aunque LoginControl ya no traiga un correo que coincida, y no se vuelve a auditar.
         var again = new Harness("otro@correo.mx");
         again.Context.UserExternalLogins.Add(new UserExternalLogin
-            { UserId = 2, Provider = CentralLoginHandler.Provider, Subject = CentralId.ToString(), Email = "ana@tecnm.mx", LinkedAt = DateTime.UtcNow });
+            { UserId = 2, Provider = AuthService.Provider, Subject = CentralId.ToString(), Email = "ana@tecnm.mx", LinkedAt = DateTime.UtcNow });
         again.Context.SaveChanges();
         await again.Run(null, Code, State, allowedDomains: ["tecnm.mx"]);
         Assert.Equal([2L], again.Sessions.Issued);
@@ -179,7 +178,7 @@ public class CentralLoginTests
         // Mismo escenario pero la respuesta no trae "session": no hay cómo validar la vigencia central.
         var result = await new Harness("juan.perez@tecnm.mx", noSession: true).Run(null, Code, State, allowedDomains: ["tecnm.mx"]);
 
-        Assert.EndsWith($"/login?error={CentralLoginHandler.ErrorFailed}", result.RedirectUrl);
+        Assert.EndsWith($"/login?error={AuthService.ErrorFailed}", result.RedirectUrl);
     }
 
     [Fact]
@@ -213,7 +212,7 @@ public class CentralLoginTests
     {
         var h = new Harness("juan.perez@tecnm.mx");
         h.Context.UserExternalLogins.Add(new UserExternalLogin
-            { UserId = 1, Provider = CentralLoginHandler.Provider, Subject = CentralId.ToString(), Email = "juan.perez@tecnm.mx", LinkedAt = DateTime.UtcNow });
+            { UserId = 1, Provider = AuthService.Provider, Subject = CentralId.ToString(), Email = "juan.perez@tecnm.mx", LinkedAt = DateTime.UtcNow });
         h.Context.SaveChanges();
 
         await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"], admins: ["juan.perez@tecnm.mx"]);
@@ -235,7 +234,7 @@ public class CentralLoginTests
         var h = new Harness("ajeno@gmail.com");
         var result = await h.Run(null, Code, State, allowedDomains: [Domain], admins: ["ajeno@gmail.com"]);
 
-        Assert.EndsWith($"/login?error={CentralLoginHandler.ErrorNoAccess}", result.RedirectUrl);
+        Assert.EndsWith($"/login?error={AuthService.ErrorNoAccess}", result.RedirectUrl);
         Assert.Equal(3, h.Context.AppUsers.Count());
         Assert.Empty(h.Context.UserExternalLogins);
         Assert.Empty(h.Sessions.Issued);
@@ -247,7 +246,7 @@ public class CentralLoginTests
         var h = new Harness("nuevo@monclova.tecnm.mx");
         var result = await h.Run(null, Code, State);
 
-        Assert.EndsWith($"/login?error={CentralLoginHandler.ErrorNoAccess}", result.RedirectUrl);
+        Assert.EndsWith($"/login?error={AuthService.ErrorNoAccess}", result.RedirectUrl);
         Assert.Equal(3, h.Context.AppUsers.Count());
     }
 
@@ -257,7 +256,7 @@ public class CentralLoginTests
         var h = new Harness("ana@tecnm.mx");
         var result = await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"]);
 
-        Assert.EndsWith($"/login?error={CentralLoginHandler.ErrorNoAccess}", result.RedirectUrl);
+        Assert.EndsWith($"/login?error={AuthService.ErrorNoAccess}", result.RedirectUrl);
         Assert.Empty(h.Sessions.Issued);
     }
 
@@ -269,7 +268,7 @@ public class CentralLoginTests
         h.Context.SaveChanges();
         var result = await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"]);
 
-        Assert.EndsWith($"/login?error={CentralLoginHandler.ErrorNoAccess}", result.RedirectUrl);
+        Assert.EndsWith($"/login?error={AuthService.ErrorNoAccess}", result.RedirectUrl);
         Assert.Equal(3, h.Context.AppUsers.Count());
         Assert.Empty(h.Sessions.Issued);
     }
@@ -280,7 +279,7 @@ public class CentralLoginTests
         var h = new Harness("juan.perez@tecnm.mx", status: HttpStatusCode.BadRequest);
         var result = await h.Run(null, Code, State);
 
-        Assert.EndsWith($"/login?error={CentralLoginHandler.ErrorFailed}", result.RedirectUrl);
+        Assert.EndsWith($"/login?error={AuthService.ErrorFailed}", result.RedirectUrl);
         Assert.Equal(1, h.Central.Exchanges);
         Assert.Empty(h.Sessions.Issued);
         Assert.DoesNotContain("autorizar", result.RedirectUrl);
@@ -292,7 +291,7 @@ public class CentralLoginTests
         var h = new Harness("juan.perez@tecnm.mx", status: HttpStatusCode.Forbidden);
         var result = await h.Run(null, Code, State);
 
-        Assert.EndsWith($"/login?error={CentralLoginHandler.ErrorNoAccess}", result.RedirectUrl);
+        Assert.EndsWith($"/login?error={AuthService.ErrorNoAccess}", result.RedirectUrl);
         Assert.Equal("application/json", h.Central.Accept);
         Assert.Empty(h.Sessions.Issued);
     }

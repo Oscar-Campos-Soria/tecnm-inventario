@@ -11,10 +11,10 @@ más el registro retroactivo de algo ya hecho. Especificación: `specs/maintenan
 | `api.ts` | Llamadas a `/api/maintenance` (todas las de la tabla de endpoints) |
 | `types.ts` | Tipos de listado, detalle, calendario, cuerpos y respuestas |
 | `logic.ts` | Lógica pura sin Vue ni `http`: acciones por estado y permiso, fechas, validaciones, cuerpos, filtros ↔ URL, avisos |
-| `logic.test.ts` | Tests de `logic.ts` con `node --test` (`npm test`), sin paquetes |
+| `logic.spec.ts` | Tests de `logic.ts` con `node --test` (`npm test`), sin paquetes |
 | `useMaintenanceAction.ts` | Envío de una acción: sin doble envío y error clasificado (409 de versión / documentos / resto); catálogo de tipos |
-| `pages/MaintenancePage.vue` | Pestañas Calendario y Lista; botones "Iniciar ahora" y "Programar mantenimiento" (manage) |
-| `pages/MaintenanceDetailPage.vue` | Detalle con las acciones del estado actual y las evidencias |
+| `views/MaintenancePage.vue` | Pestañas Calendario y Lista; botones "Iniciar ahora" y "Programar mantenimiento" (manage) |
+| `views/MaintenanceDetailPage.vue` | Detalle con las acciones del estado actual y las evidencias |
 | `components/MaintenanceCalendar.vue` | Vencidos, próximos y preventivos sin programar (ventana 30/60/90 días) |
 | `components/MaintenanceList.vue` | Lista paginada con filtros sincronizados con la URL |
 | `components/MaintenanceStatusChip.vue` | Chip de estado |
@@ -98,5 +98,5 @@ registro retroactivo ───────────────────�
 
 ## Tests
 
-`npm test` (desde `frontend/`): `node --test` sobre `src/**/*.test.ts`, revisados también por `vue-tsc -b`
+`npm test` (desde `frontend/`): `node --test` sobre `src/**/*.spec.ts`, revisados también por `vue-tsc -b`
 (`tsconfig.test.json`). Cubren la lógica pura; los componentes no tienen tests (ver `plans/pendientes-frontend.md`).

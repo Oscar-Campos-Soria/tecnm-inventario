@@ -1,5 +1,5 @@
 /**
- * Cliente HTTP base para consumir la API (.NET 10).
+ * Cliente HTTP base (Axios) para consumir la API (.NET 10).
  *
  * - sesión en cookies HttpOnly (tecnm_at / tecnm_rt): el JS nunca ve el token
  * - mismo origen: en desarrollo el proxy de Vite manda /api a :5112
@@ -12,6 +12,8 @@
  * - errores: mensajes en español por estado (./problem.ts, docs/FRONTEND-PENDIENTES-SEGURIDAD.md)
  */
 
+import axios from 'axios'
+import type { AxiosRequestConfig, AxiosResponse } from 'axios'
 import { NETWORK_ERROR, SESSION_EXPIRED, problemFrom } from './problem'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -23,6 +25,15 @@ const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS']
 // Rutas que no deben disparar el refresh automático ante un 401
 // (son las que abren, renuevan o cierran la sesión).
 const NO_REFRESH_PATHS = ['/api/auth/refresh', '/api/auth/logout']
+
+// Instancia única. validateStatus acepta todo: el manejo por estado (401, ProblemDetails) es
+// de este archivo, no de Axios. withXSRFToken false: el CSRF es el header propio de arriba.
+const client = axios.create({
+  baseURL: BASE_URL,
+  withCredentials: true,
+  withXSRFToken: false,
+  validateStatus: () => true,
+})
 
 /** Perfil de la sesión (GET /api/auth/me); no incluye el token. */
 export interface AuthSession {
@@ -74,14 +85,18 @@ export class ApiError extends Error {
   }
 }
 
-async function toApiError(response: Response): Promise<ApiError> {
-  let body: unknown
-  try {
-    body = JSON.parse(await response.text())
-  } catch {
-    body = undefined
+async function toApiError(response: AxiosResponse): Promise<ApiError> {
+  let body: unknown = response.data
+  // Descargas (responseType blob): el cuerpo del error llega como Blob; se lee como texto JSON.
+  if (body instanceof Blob) {
+    try {
+      body = JSON.parse(await body.text())
+    } catch {
+      body = undefined
+    }
   }
-  const problem = problemFrom(response.status, body, response.headers.get('retry-after'))
+  const retryAfter = (response.headers['retry-after'] as string | undefined) ?? null
+  const problem = problemFrom(response.status, body, retryAfter)
   return new ApiError(problem.message, response.status, problem.errors, problem.retryAfterSeconds)
 }
 
@@ -124,13 +139,10 @@ function sessionLost(): void {
 type RefreshResult = { kind: 'ok' } | { kind: 'expired' } | { kind: 'failed'; error: ApiError }
 
 function callRefresh(): Promise<RefreshResult> {
-  return fetch(`${BASE_URL}/api/auth/refresh`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: csrfHeaders('POST'),
-  })
+  return client
+    .post('/api/auth/refresh', undefined, { headers: csrfHeaders('POST') })
     .then(async (response): Promise<RefreshResult> => {
-      if (response.ok) return { kind: 'ok' }
+      if (response.status >= 200 && response.status < 300) return { kind: 'ok' }
       if (response.status === 401) return { kind: 'expired' }
       return { kind: 'failed', error: await toApiError(response) }
     })
@@ -159,19 +171,23 @@ function csrfHeaders(method: string): Record<string, string> {
   return token ? { [CSRF_HEADER]: token } : {}
 }
 
-// fetch con cookies + CSRF y, ante un 401, un refresh y UN reintento.
-async function send(path: string, init: RequestInit = {}): Promise<Response> {
-  const method = init.method ?? 'GET'
-  const doFetch = () =>
-    fetch(`${BASE_URL}${path}`, {
-      ...init,
-      credentials: 'include',
-      headers: { ...csrfHeaders(method), ...init.headers },
-    }).catch(() => {
-      throw new ApiError(NETWORK_ERROR, 0)
-    })
+// Petición con cookies + CSRF y, ante un 401, un refresh y UN reintento.
+async function send(path: string, config: AxiosRequestConfig = {}): Promise<AxiosResponse> {
+  const method = config.method ?? 'GET'
+  // Una clave por acción; el reintento tras 401 la reutiliza (el 401 llega antes de ejecutar nada).
+  const idempotency = SAFE_METHODS.includes(method.toUpperCase()) ? {} : { 'Idempotency-Key': crypto.randomUUID() }
+  const doRequest = () =>
+    client
+      .request({
+        ...config,
+        url: path,
+        headers: { ...csrfHeaders(method), ...idempotency, ...config.headers },
+      })
+      .catch(() => {
+        throw new ApiError(NETWORK_ERROR, 0)
+      })
 
-  const response = await doFetch()
+  const response = await doRequest()
   if (response.status !== 401 || NO_REFRESH_PATHS.includes(path)) {
     return response
   }
@@ -180,74 +196,63 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   if (refresh.kind === 'failed') throw refresh.error
   if (refresh.kind === 'ok') onSessionRefreshed?.()
   // Tras un 401 del refresh también se reintenta: otra pestaña pudo rotar ya las cookies.
-  return doFetch()
+  return doRequest()
 }
 
 // En las rutas de sesión un 401 es un error normal (credenciales inválidas, refresh vencido)
 // que la pantalla muestra; en el resto, tras el reintento, la sesión terminó.
-async function ensureOk(response: Response, path: string): Promise<void> {
+async function ensureOk(response: AxiosResponse, path: string): Promise<void> {
   if (response.status === 401 && !NO_REFRESH_PATHS.includes(path)) {
     sessionLost()
     throw new ApiError(SESSION_EXPIRED, response.status)
   }
-  if (!response.ok) throw await toApiError(response)
+  if (response.status < 200 || response.status >= 300) throw await toApiError(response)
 }
 
-async function handleResponse<T>(response: Response, path: string): Promise<T> {
+async function handleResponse<T>(response: AxiosResponse, path: string): Promise<T> {
   await ensureOk(response, path)
   if (response.status === 204) {
     return undefined as T
   }
-  return (await response.json()) as T
+  return response.data as T
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await send(path, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
-  })
-  return handleResponse<T>(response, path)
+function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return send(path, { method, data: body, headers: { 'Content-Type': 'application/json' } }).then((response) =>
+    handleResponse<T>(response, path),
+  )
 }
 
 export const http = {
   get<T>(path: string): Promise<T> {
-    return request<T>(path)
+    return request<T>('GET', path)
   },
   post<T>(path: string, body?: unknown): Promise<T> {
-    return request<T>(path, {
-      method: 'POST',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    return request<T>('POST', path, body)
   },
   put<T>(path: string, body?: unknown): Promise<T> {
-    return request<T>(path, {
-      method: 'PUT',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    return request<T>('PUT', path, body)
   },
   // PATCH (cambios de estado): mismo cuerpo JSON que PUT.
   patch<T>(path: string, body?: unknown): Promise<T> {
-    return request<T>(path, {
-      method: 'PATCH',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    return request<T>('PATCH', path, body)
   },
   delete<T>(path: string): Promise<T> {
-    return request<T>(path, { method: 'DELETE' })
+    return request<T>('DELETE', path)
   },
   // POST multipart (evidencias): el navegador fija Content-Type
   // con el boundary del FormData, así que no se envía desde aquí.
   async postForm<T>(path: string, formData: FormData): Promise<T> {
-    return handleResponse<T>(await send(path, { method: 'POST', body: formData }), path)
+    return handleResponse<T>(await send(path, { method: 'POST', data: formData }), path)
   },
   // Descarga binaria (evidencias): misma lógica de 401 y errores que el resto.
   // El llamador revoca el blob URL tras usarlo.
   async download(path: string): Promise<DownloadedFile> {
-    const response = await send(path)
+    const response = await send(path, { responseType: 'blob' })
     await ensureOk(response, path)
     return {
-      blob: await response.blob(),
-      fileName: fileNameFrom(response.headers.get('content-disposition')),
+      blob: response.data as Blob,
+      fileName: fileNameFrom((response.headers['content-disposition'] as string | undefined) ?? null),
     }
   },
 }

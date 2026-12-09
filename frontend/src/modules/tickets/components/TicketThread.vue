@@ -33,6 +33,7 @@ const placeholder = computed(() => {
 })
 
 async function send() {
+  if (sending.value) return
   error.value = ''
   if (!body.value.trim()) return
   sending.value = true

@@ -40,16 +40,17 @@ public class DevLoginsProvidersTests
         public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
     }
 
-    private static async Task<TecnmInventario.Api.Features.Auth.GetProviders.GetProvidersResponse> Providers(string environment, bool devStub)
+    private static async Task<TecnmInventario.Api.Modules.Auth.GetProvidersResponse> Providers(string environment, bool devStub)
     {
         var options = new AuthOptions
         {
             AdminEmails = ["admin@test.local"],
             LoginControl = { DevStub = devStub, DevAdminEmail = "admin@test.local", DevUserEmail = "usuario@test.local" },
         };
-        var handler = new TecnmInventario.Api.Features.Auth.GetProviders.GetProvidersHandler(
-            Microsoft.Extensions.Options.Options.Create(options), new Env(environment));
-        return await handler.Handle(new TecnmInventario.Api.Features.Auth.GetProviders.GetProvidersQuery(), default);
+        var service = new TecnmInventario.Api.Modules.Auth.AuthService(
+            null!, null!, null!, null!, null!, Microsoft.Extensions.Options.Options.Create(options), null!, null!, null!, new Env(environment), null!,
+            TestRunners.NoValidators, TestRunners.Inline);
+        return await service.GetProvidersAsync(new TecnmInventario.Api.Modules.Auth.GetProvidersQuery(), default);
     }
 
     [Fact]

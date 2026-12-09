@@ -43,7 +43,7 @@ Módulos con pantallas: `auth`, `dashboard`, `assets`, `locations`, `inventory`,
 1. **`modules/` es soberano:** cada módulo contiene sus páginas, componentes, tipos, llamadas a API y rutas. No importa de otro módulo ni de `app/`; lo compartido vive en `shared/`. Para enlazar a otro módulo se usa una ruta (`RouterLink to="/tickets?nuevo=1&assetId=5"`), no un import.
 2. **Rutas descentralizadas:** cada módulo exporta `routes.ts` (default `RouteRecordRaw[]`). `app/router` las recoge con `import.meta.glob('../../modules/*/routes.ts')`; un módulo nuevo no requiere tocar `app/`. Las páginas se cargan con `() => import(...)` (un chunk por página).
 3. **Menú desde las rutas:** la ruta principal de un módulo declara `meta.nav` (`label`, `group`, `icon`, `order`, `permission`); `group` es el área del menú (`NAV_GROUPS` en `app/router/route-meta.ts`: Soporte, Equipos, Gestión, Sistema) y `order` la posición dentro de ella; `MainLayout` arma el menú con `router.getRoutes()` y filtra por permisos efectivos de `/api/auth/me` (solo UX; la API valida).
-4. **Spec por slice:** `modules/<modulo>/README.md` describe rutas, permisos, endpoints y reglas del slice. La especificación funcional completa sigue en `specs/<modulo>.spec.md`.
+4. **Spec por slice:** `modules/<modulo>/README.md` describe rutas, permisos, endpoints y reglas del slice. La especificación funcional completa sigue en `backend/Modules/<Modulo>/specs/<modulo>.spec.md`.
 5. **`shared/` no conoce el dominio:** UI kit, cliente HTTP, composables genéricos y utilidades. `documents.ts` / `DocumentList.vue` viven aquí porque Documentos es transversal en el backend (`Features/Documents`, cualquier `ownerType`).
 6. **`app/` orquesta:** layouts, router y bootstrap.
 

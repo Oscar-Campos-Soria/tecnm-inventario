@@ -4,8 +4,7 @@ using TecnmInventario.Api.Common.Ai;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Data;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.BulkImport.Shared;
-using TecnmInventario.Api.Features.BulkImport.Shared.Ai;
+using TecnmInventario.Api.Modules.BulkImport;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.Fonts.Standard14Fonts;
@@ -155,7 +154,8 @@ public class BulkImportAiTests
             """);
         var job = new AiImportJob(1, new ImportFile("inventario.xlsx", MessyExcel()), DateTime.UtcNow);
 
-        await new AiImportProcessor(ai, context, new AssetImportChecker(context)).ProcessAsync(job, CancellationToken.None);
+        await new AiImportProcessor(ai, context, new AssetImportChecker(context),
+            new BulkImportService(context, null!, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline)).ProcessAsync(job, CancellationToken.None);
 
         var snap = job.Snapshot();
         Assert.Equal(AiJobStatus.Done, snap.Status);

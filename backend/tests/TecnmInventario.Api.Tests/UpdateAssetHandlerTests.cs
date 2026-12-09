@@ -1,13 +1,13 @@
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Core.Entities;
-using TecnmInventario.Api.Features.Assets.UpdateAsset;
+using TecnmInventario.Api.Modules.Assets;
 
 namespace TecnmInventario.Api.Tests;
 
 public class UpdateAssetHandlerTests
 {
-    private static (TecnmInventario.Api.Data.TecnmInventarioDbContext Context, UpdateAssetHandler Handler)
+    private static (TecnmInventario.Api.Data.TecnmInventarioDbContext Context, AssetsService Handler)
         CreateHarness()
     {
         var context = TestDb.Create();
@@ -26,7 +26,7 @@ public class UpdateAssetHandlerTests
             });
         context.SaveChanges();
 
-        return (context, new UpdateAssetHandler(context, new FakeCurrentUser(), new RecordingAuditLogService()));
+        return (context, new AssetsService(context, new FakeCurrentUser(), new RecordingAuditLogService(), null!, TestRunners.NoValidators, TestRunners.Inline));
     }
 
     private static Asset AddAsset(
@@ -62,7 +62,7 @@ public class UpdateAssetHandlerTests
         var command = new UpdateAssetCommand(999, 1, null, null, null, null, null);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(
-            () => handler.Handle(command, CancellationToken.None).AsTask());
+            () => handler.UpdateAssetAsync(command, CancellationToken.None));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public class UpdateAssetHandlerTests
         var command = new UpdateAssetCommand(10, 1, null, null, null, null, null);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(
-            () => handler.Handle(command, CancellationToken.None).AsTask());
+            () => handler.UpdateAssetAsync(command, CancellationToken.None));
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public class UpdateAssetHandlerTests
         var command = new UpdateAssetCommand(10, 1, null, null, "nuevo-host", null, null);
 
         var exception = await Assert.ThrowsAsync<BusinessRuleViolationException>(
-            () => handler.Handle(command, CancellationToken.None).AsTask());
+            () => handler.UpdateAssetAsync(command, CancellationToken.None));
 
         Assert.Contains("dado de baja", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
@@ -102,7 +102,7 @@ public class UpdateAssetHandlerTests
 
         var command = new UpdateAssetCommand(10, 1, null, null, null, "host-nuevo", "nota");
 
-        await handler.Handle(command, CancellationToken.None);
+        await handler.UpdateAssetAsync(command, CancellationToken.None);
 
         var updated = context.Assets.Single(a => a.AssetId == 10);
         Assert.Equal("host-nuevo", updated.Hostname);

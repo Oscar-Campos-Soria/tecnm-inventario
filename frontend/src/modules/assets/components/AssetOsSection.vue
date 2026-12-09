@@ -45,6 +45,7 @@ function openForm() {
 }
 
 async function submit() {
+  if (saving.value) return
   const f = form.value
   if (!f.name.trim()) return void (error.value = 'Indica el sistema operativo (p. ej. Windows 11 Pro).')
   if (f.date && f.date > todayIso()) return void (error.value = 'La fecha no puede estar en el futuro.')

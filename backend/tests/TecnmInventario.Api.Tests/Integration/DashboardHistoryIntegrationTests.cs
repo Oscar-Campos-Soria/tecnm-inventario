@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Caching.Memory;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Pdf;
-using TecnmInventario.Api.Features.Dashboard.GetHistory;
+using TecnmInventario.Api.Modules.Dashboard;
 
 namespace TecnmInventario.Api.Tests.Integration;
 
@@ -42,6 +42,6 @@ public sealed class DashboardHistoryIntegrationTests : PostgresTestBase
 
     // Caché nueva en cada llamada: el handler cachea 60 s.
     private static async Task<GetDashboardHistoryResponse> Run(AssetFlowsHarness h, int months)
-        => await new GetDashboardHistoryHandler(h.Context, new MemoryCache(new MemoryCacheOptions()), TimeProvider.System)
-            .Handle(new GetDashboardHistoryQuery(months), default);
+        => await new DashboardService(h.Context, new MemoryCache(new MemoryCacheOptions()), TimeProvider.System, null!, TestRunners.NoValidators, TestRunners.Inline)
+            .GetDashboardHistoryAsync(new GetDashboardHistoryQuery(months), default);
 }
