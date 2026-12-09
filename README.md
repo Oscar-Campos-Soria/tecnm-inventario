@@ -41,7 +41,7 @@ cd tecnm-inventario
 bash database/instalar.sh --host localhost
 ```
 
-El instalador hace todo y solo te pregunta los **dominios de correo permitidos** y los **correos de los administradores**
+El instalador hace todo sin pedirte datos de acceso; esos se capturan [después de instalar](#después-de-instalar-el-acceso)
 (todos entran por LoginControl; no hay usuarios ni contraseñas locales):
 
 1. Revisa Docker y compila el comando `tecnm`.
@@ -54,6 +54,21 @@ programar, ve a [Desarrollo](#desarrollo): ahí no necesitas esta instalación.)
 (`-HostName <IP-o-nombre>` en Windows, `--host <IP-o-nombre>` en Linux). Volver a ejecutar el instalador es seguro.
 
 > El instalador de Linux todavía no se ha probado en un servidor Linux real.
+
+### Después de instalar: el acceso
+
+Hasta completar esto **nadie puede entrar**. Registra el sitio (`https://<host>:6010`) en LoginControl y captura en
+`database/.env.prod` lo que te entregue, más los correos de quienes administran:
+
+```env
+LOGINCONTROL_BASE_URL=https://<LoginControl>
+LOGINCONTROL_MODULE_ID=<id del módulo>
+LOGINCONTROL_API_KEY=<clave del módulo>
+ADMIN_EMAILS=<correo institucional>,<otro>
+```
+
+Aplícalo con `tecnm start` (no `restart`, que no relee el archivo). `tecnm admin` muestra lo que falte.
+`ALLOWED_EMAIL_DOMAINS` ya viene con los dos dominios institucionales.
 
 ---
 

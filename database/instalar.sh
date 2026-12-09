@@ -3,13 +3,13 @@
 #   1. Revisa Docker y Docker Compose.
 #   2. Compila tecnm dentro de un contenedor del SDK de .NET (el servidor solo necesita Docker y Git).
 #   3. Crea el lanzador /usr/local/bin/tecnm (o ~/.local/bin/tecnm sin sudo) con TECNM_ROOT.
-#   4. Ejecuta "tecnm install" (pide los correos de los administradores y los dominios permitidos: todos entran por LoginControl).
+#   4. Ejecuta "tecnm install". Los accesos (ADMIN_EMAILS y LOGINCONTROL_*) se capturan después en database/.env.prod.
 # Se puede volver a ejecutar: recompila el CLI y la instalación se salta lo que ya existe.
 #
 # Uso: database/instalar.sh [--host IP] [--admin-emails A,B] [--domains D] [--solo-cli]
 #   --host IP     IP o nombre con el que entrarán los usuarios (por omisión, la IP detectada)
-#   --admin-emails  correos que entran como ADMIN, separados por comas (primera instalación; se pregunta si falta)
-#   --domains       dominios de correo permitidos, separados por comas (primera instalación; se pregunta si falta)
+#   --admin-emails  correos que entran como ADMIN, separados por comas (opcional; primera instalación)
+#   --domains       dominios de correo permitidos, separados por comas (opcional; por omisión, los dos institucionales)
 #   --solo-cli    solo compila y registra el comando tecnm (actualizar el CLI sin tocar el sistema)
 set -euo pipefail
 
@@ -82,12 +82,8 @@ step "Instalando el sistema"
 ARGS=(install)
 [ -n "$HOST_NAME" ] && ARGS+=(--host "$HOST_NAME")
 if [ ! -f "$ROOT/database/.env.prod" ]; then
-  if [ -t 0 ] && [ -t 1 ]; then
-    [ -n "$DOMAINS" ] || read -r -p "Dominios de correo institucional permitidos (separados por comas, p. ej. monclova.tecnm.mx): " DOMAINS
-    [ -n "$ADMIN_EMAILS" ] || read -r -p "Correos de los administradores (separados por comas; entran por LoginControl): " ADMIN_EMAILS
-  fi
-  [ -n "$ADMIN_EMAILS" ] && ARGS+=(--admin-emails "$ADMIN_EMAILS")
-  [ -n "$DOMAINS" ] && ARGS+=(--domains "$DOMAINS")
+  if [ -n "$ADMIN_EMAILS" ]; then ARGS+=(--admin-emails "$ADMIN_EMAILS"); fi
+  if [ -n "$DOMAINS" ]; then ARGS+=(--domains "$DOMAINS"); fi
 fi
 "$TARGET" "${ARGS[@]}"
 

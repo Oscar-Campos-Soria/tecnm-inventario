@@ -58,11 +58,11 @@ internal static class BackupFiles
         .OrderByDescending(s => s, StringComparer.Ordinal)
         .ToList();
 
-    /// <summary>Archivos que sobran al conservar solo los <see cref="Keep"/> respaldos más nuevos.</summary>
-    public static IReadOnlyList<string> ToDelete(IEnumerable<string> fileNames)
+    /// <summary>Archivos que sobran al conservar solo los <see cref="Keep"/> respaldos más nuevos (y <paramref name="protect"/>, el que se va a restaurar).</summary>
+    public static IReadOnlyList<string> ToDelete(IEnumerable<string> fileNames, string? protect = null)
     {
         var names = fileNames.ToList();
-        var old = Stamps(names).Skip(Keep).ToHashSet();
+        var old = Stamps(names).Skip(Keep).Where(s => s != protect).ToHashSet();
         return names.Where(f => old.Any(s => f == DbFile(s) || f == DocsFile(s))).ToList();
     }
 }
@@ -73,7 +73,10 @@ internal static class ProdEnv
     public const int MinDbPassword = 24;
     public const int MinJwtSecret = 64;
 
-    public static string Generate(string publicHost, string adminEmails = "", string domains = "") => string.Join('\n',
+    /// <summary>Los dos dominios institucionales que acepta LoginControl; se cambian con tecnm admin --domains.</summary>
+    public const string DefaultDomains = "itsmva.edu.mx,monclova.tecnm.mx";
+
+    public static string Generate(string publicHost, string adminEmails = "", string domains = DefaultDomains) => string.Join('\n',
         "# Generado por tecnm. No se versiona ni se comparte.",
         $"PUBLIC_HOST={publicHost}",
         // Quién entra como ADMIN y con qué dominios de correo (listas separadas por comas); se entra solo por LoginControl.
@@ -132,6 +135,20 @@ internal static class ProdEnv
         problems.AddRange(admins.Where(a => !System.Text.RegularExpressions.Regex.IsMatch(a, @"^[^@\s]+@[^@\s]+$")
                 || (domains.Length > 0 && !domains.Contains(a[(a.IndexOf('@') + 1)..])))
             .Select(a => $"El correo {a} no es válido o no pertenece a un dominio permitido."));
+        return problems;
+    }
+
+    /// <summary>Conexión con LoginControl, el único acceso (mismas reglas que SecurityStartupValidator de la API). Vacío = válido.</summary>
+    public static IReadOnlyList<string> CentralLoginProblems(IReadOnlyDictionary<string, string> env)
+    {
+        var problems = new[] { "LOGINCONTROL_BASE_URL", "LOGINCONTROL_MODULE_ID", "LOGINCONTROL_API_KEY" }
+            .Where(k => string.IsNullOrWhiteSpace(env.GetValueOrDefault(k))).Select(k => $"Falta {k}.").ToList();
+        var url = env.GetValueOrDefault("LOGINCONTROL_BASE_URL");
+        if (string.IsNullOrWhiteSpace(url)) return problems;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            problems.Add("LOGINCONTROL_BASE_URL debe ser una URL https completa.");
+        else if (uri.IsLoopback)
+            problems.Add("LOGINCONTROL_BASE_URL no puede ser localhost: dentro del contenedor de la API apunta a sí mismo.");
         return problems;
     }
 

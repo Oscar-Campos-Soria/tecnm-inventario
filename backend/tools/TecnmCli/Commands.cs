@@ -17,7 +17,7 @@ internal static class Commands
         ("status", "Contenedores, salud, URL, certificado, último respaldo e IA (sale con 1 si no está en línea)"),
         ("start | stop | restart", "Iniciar, detener o reiniciar el sistema"),
         ("logs [--tail N]", "Últimas líneas de api y web (80 por omisión)"),
-        ("install [--host IP] --admin-emails A,B --domains D", "Instalar por primera vez (host: la IP detectada si no se indica; correos ADMIN y dominios de correo permitidos)"),
+        ("install [--host IP] [--admin-emails A,B] [--domains D]", "Instalar por primera vez (host: la IP detectada si no se indica; los accesos se pueden capturar después)"),
         ("update --yes", "Respaldar, reconstruir y reiniciar con el código actual"),
         ("backup", "Respaldar ahora (base de datos y documentos)"),
         ("backup list", "Respaldos disponibles"),

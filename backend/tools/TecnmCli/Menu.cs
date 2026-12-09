@@ -97,13 +97,7 @@ internal static class Menu
             case "8": Admins(d); break;
             case "9":
                 var host = d.IsInstalled ? null : Ui.Ask("IP o nombre con el que entrarán los usuarios (sin puerto)", Deployment.DefaultHost);
-                string? emails = null, domains = null;
-                if (!d.IsInstalled)
-                {
-                    domains = Ui.Ask("Dominios de correo institucional permitidos (separados por comas, p. ej. monclova.tecnm.mx)");
-                    emails = Ui.Ask("Correos de los administradores (separados por comas; entran por LoginControl)");
-                }
-                d.Install(host, emails, domains);
+                d.Install(host);
                 break;
             case "C": Certificate(d); break;
             case "O": Ports(d); break;

@@ -60,8 +60,30 @@ public class CliDeployLogicTests
     {
         var ok = ProdEnv.Parse(ProdEnv.Generate("192.168.1.50", "Ana@Ejemplo.edu.mx, luis@ejemplo.edu.mx", "ejemplo.edu.mx"));
         Assert.Empty(ProdEnv.AccessProblems(ok));
-        Assert.NotEmpty(ProdEnv.AccessProblems(ProdEnv.Parse(ProdEnv.Generate("h"))));
+        // Sin indicar nada quedan los dominios institucionales: solo falta el administrador.
+        Assert.Contains("ADMIN_EMAILS", Assert.Single(ProdEnv.AccessProblems(ProdEnv.Parse(ProdEnv.Generate("h")))));
         Assert.NotEmpty(ProdEnv.AccessProblems(ProdEnv.Parse(ProdEnv.Generate("h", "ana@otro.com", "ejemplo.edu.mx"))));
+    }
+
+    [Fact]
+    public void Conexion_con_LoginControl_exige_las_tres_variables_y_https_alcanzable()
+    {
+        Dictionary<string, string> With(string url) => new()
+        {
+            ["LOGINCONTROL_BASE_URL"] = url, ["LOGINCONTROL_MODULE_ID"] = "m", ["LOGINCONTROL_API_KEY"] = "k",
+        };
+        Assert.Empty(ProdEnv.CentralLoginProblems(With("https://login.ejemplo.mx")));
+        Assert.Equal(3, ProdEnv.CentralLoginProblems(ProdEnv.Parse(ProdEnv.Generate("h"))).Count);
+        Assert.Single(ProdEnv.CentralLoginProblems(With("http://login.ejemplo.mx")));
+        Assert.Single(ProdEnv.CentralLoginProblems(With("https://localhost:7001")));
+    }
+
+    [Fact]
+    public void El_respaldo_que_se_va_a_restaurar_no_se_borra_por_antiguo()
+    {
+        var files = Enumerable.Range(1, BackupFiles.Keep + 1).Select(d => BackupFiles.DbFile($"202612{d:00}-020000")).ToList();
+        Assert.Equal([files[0]], BackupFiles.ToDelete(files));
+        Assert.Empty(BackupFiles.ToDelete(files, protect: "20261201-020000"));
     }
 
     [Fact]

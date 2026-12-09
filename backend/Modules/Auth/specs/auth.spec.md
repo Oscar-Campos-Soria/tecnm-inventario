@@ -59,7 +59,8 @@ Contrato: `specs/module-access.spec.md` y `module-integration.md` de RubenTecNM/
 - Paso 2 (`code` 64 hex + `state`): borra la cookie **antes** de canjear y compara en tiempo constante; sin
   coincidencia no canjea. Canje `POST {BaseUrl}/api/modules/exchange` con `Authorization: Bearer ApiKey` y
   `{moduleId, code}` (10 s). `403` (módulo deshabilitado o usuario sin acceso) → `/login?error=central_sin_acceso`;
-  cualquier otro error (400/401/409, red, timeout) → `/login?error=central_fallido`, sin detalles.
+  red, timeout o 5xx → `/login?error=central_no_disponible`; cualquier otro error (400/401/409) →
+  `/login?error=central_fallido`, sin detalles.
 - **Quién entra**: el acceso en LoginControl es *opt-out*: cualquier cuenta institucional de un dominio permitido
   entra salvo exclusión del superadmin (o módulo `adminOnly`). Por eso los porteros reales del inventario son
   `Auth:AllowedEmailDomains` (el correo debe ser de un dominio permitido, igualdad exacta; fuera de Development la

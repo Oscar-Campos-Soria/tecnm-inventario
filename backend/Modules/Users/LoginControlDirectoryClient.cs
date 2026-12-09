@@ -10,7 +10,7 @@ using TecnmInventario.Api.Common.Security;
 
 namespace TecnmInventario.Api.Modules.Users;
 
-public sealed record CentralStudent(string? EnrollmentNumber, string? Career, int? Semester);
+public sealed record CentralStudent(string? EnrollmentNumber, string? CareerName, int? Semester);
 
 public sealed record CentralPerson(
     Guid Id, string? FirstNames, string? PaternalLastName, string? MaternalLastName,

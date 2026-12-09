@@ -23,7 +23,7 @@ public class UsersDirectoryTests
     private static string Person(Guid id, string? google, string? microsoft = null, bool student = false) =>
         "{\"id\":\"" + id + "\",\"firstNames\":\"Laura\",\"paternalLastName\":\"Ramírez\",\"maternalLastName\":\"Soto\","
         + $"\"googleEmail\":{Q(google)},\"microsoftEmail\":{Q(microsoft)}"
-        + (student ? ",\"student\":{\"enrollmentNumber\":\"22050341\",\"career\":\"ISC\",\"semester\":6}" : "") + "}";
+        + (student ? ",\"student\":{\"enrollmentNumber\":\"22050341\",\"careerId\":\"00000000-0000-4000-8000-000000000101\",\"careerName\":\"ISC\",\"semester\":6}" : "") + "}";
 
     private static string Q(string? v) => v is null ? "null" : $"\"{v}\"";
 

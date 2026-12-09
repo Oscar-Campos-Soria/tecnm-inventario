@@ -80,6 +80,8 @@ public sealed partial class AuthService
 
     public const string ErrorNoAccess = "central_sin_acceso";
 
+    public const string ErrorUnavailable = "central_no_disponible";
+
     private const string AdminRole = "ADMIN";
 
     private const string GeneralRole = "USUARIO_GENERAL";
@@ -146,7 +148,7 @@ public sealed partial class AuthService
 
     private bool IsAllowedEmailDomain(string email) => CentralAccounts.IsAllowedEmailDomain(_options.AllowedEmailDomains, email);
 
-    private async Task<(ExchangeResponse? Exchange, bool Forbidden)> ExchangeAsync(AuthOptions.LoginControlOptions central, string code, CancellationToken cancellationToken)
+    private async Task<(ExchangeResponse? Exchange, string Error)> ExchangeAsync(AuthOptions.LoginControlOptions central, string code, CancellationToken cancellationToken)
     {
         try
         {
@@ -162,17 +164,18 @@ public sealed partial class AuthService
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("LoginControl rechazó el canje ({Status})", (int)response.StatusCode);
-                return (null, response.StatusCode == System.Net.HttpStatusCode.Forbidden);
+                return (null, response.StatusCode == System.Net.HttpStatusCode.Forbidden ? ErrorNoAccess
+                    : (int)response.StatusCode >= 500 ? ErrorUnavailable : ErrorFailed);
             }
             var body = await response.Content.ReadFromJsonAsync<ExchangeResponse>(cancellationToken: timeout.Token);
             // Sin session no hay cómo validar la vigencia central después: se trata como canje fallido.
-            return (body is { User.Id: var id, Session.Id: var sid } && id != Guid.Empty && sid != Guid.Empty ? body : null, false);
+            return (body is { User.Id: var id, Session.Id: var sid } && id != Guid.Empty && sid != Guid.Empty ? body : null, ErrorFailed);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or NotSupportedException)
         {
-            // Sin detalles al navegador: el canje falló y punto.
+            // Sin detalles al navegador: solo si LoginControl no respondió o si el canje falló.
             _logger.LogWarning("No se pudo canjear el código con LoginControl: {Error}", ex.GetType().Name);
-            return (null, false);
+            return (null, ex is HttpRequestException or TaskCanceledException ? ErrorUnavailable : ErrorFailed);
         }
     }
 
@@ -242,9 +245,9 @@ public sealed partial class AuthService
                 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(command.State)))
                 return Fail(ErrorFailed);
 
-            var (exchange, forbidden) = await ExchangeAsync(central, command.Code, cancellationToken);
-            // 403 = módulo deshabilitado o persona sin asignación vigente; lo demás (400/401/409, red) = reintentar desde LoginControl.
-            if (exchange is null) return Fail(forbidden ? ErrorNoAccess : ErrorFailed);
+            var (exchange, error) = await ExchangeAsync(central, command.Code, cancellationToken);
+            // 403 = módulo deshabilitado o persona sin asignación vigente; red, timeout o 5xx = no disponible; lo demás (400/401/409) = reintentar desde LoginControl.
+            if (exchange is null) return Fail(error);
             var identity = exchange.User!;
             var centralSession = new CentralSession(identity.Id, exchange.Session!.Id, exchange.Session.ExpiresAt);
 

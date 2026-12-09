@@ -124,7 +124,7 @@ public sealed class UsersService
                 ?? byEmail.FirstOrDefault(u => x.Emails.Contains(u.Email))?.UserId;
             return new DirectoryUserResponse(
                 x.Person.Id, FullName(x.Person), x.Emails[0], x.Person.Student?.EnrollmentNumber,
-                x.Person.Student?.Career, x.Person.Student?.Semester, local);
+                x.Person.Student?.CareerName, x.Person.Student?.Semester, local);
         }).ToList();
     }
 
