@@ -89,7 +89,8 @@ export function toCreatePayload(draft: TicketDraft) {
   return {
     categoryId: draft.categoria_id,
     priorityId: draft.prioridad_id ?? undefined,
-    title: draft.titulo,
+    // Una sola línea: la API rechaza saltos de línea en el título (va al asunto del aviso por correo).
+    title: draft.titulo.replace(/\s+/g, ' ').trim(),
     description,
     assetId: draft.activo_id ?? undefined,
     locationId: draft.ubicacion_id ?? undefined,

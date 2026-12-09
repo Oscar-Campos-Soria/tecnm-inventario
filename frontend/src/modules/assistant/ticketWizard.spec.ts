@@ -54,4 +54,8 @@ describe('ticket guiado', () => {
   test('sin equipo: la descripción solo trae la marca de Tecsito', () => {
     assert.equal(toCreatePayload(buildDraft({ ...complete(), asset: null })!).description, TECSITO_TAG)
   })
+
+  test('el título va en una sola línea (la API rechaza saltos de línea)', () => {
+    assert.equal(toCreatePayload(buildDraft({ ...complete(), title: ' No prende\r\nni enciende\tel led ' })!).title, 'No prende ni enciende el led')
+  })
 })

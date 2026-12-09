@@ -35,7 +35,9 @@ public class CreateTicketValidator : AbstractValidator<CreateTicketCommand>
 
         RuleFor(x => x.Title)
             .NotEmpty().WithMessage("El título es obligatorio.")
-            .MaximumLength(200);
+            .MaximumLength(200)
+            // Va al asunto de los avisos por correo: una sola línea.
+            .Must(t => t is null || t.IndexOfAny(['\r', '\n']) < 0).WithMessage("El título debe ir en una sola línea.");
 
         RuleFor(x => x.Description)
             .MaximumLength(4000)

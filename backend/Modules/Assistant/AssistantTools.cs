@@ -394,7 +394,10 @@ public sealed class ProposeTicketTool : IAssistantTool
         var code = args.Enum("categoria", categories.Select(c => c.Code))
             ?? throw new ToolArgumentException("Falta la categoría del ticket.");
         var category = categories.First(c => c.Code == code);
-        var title = Clip(args.Str("titulo"), 200) ?? throw new ToolArgumentException("Falta el título del ticket.");
+        // Una sola línea: POST /api/tickets rechaza saltos de línea en el título (va al asunto del correo).
+        var title = Clip(args.Str("titulo") is { } t ? Common.Text.TextLines.SingleLine(t) : null, 200) is { Length: > 0 } clipped
+            ? clipped
+            : throw new ToolArgumentException("Falta el título del ticket.");
         var description = Clip(args.Str("descripcion"), 4000);
 
         long? assetId = null;

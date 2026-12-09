@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using TecnmInventario.Api.Common.Text;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
 
@@ -24,6 +25,9 @@ public sealed class MailQueue
     public async Task EnqueueAsync(string? to, string subject, string body, CancellationToken cancellationToken)
     {
         if (!_options.Enabled || string.IsNullOrWhiteSpace(to)) return;
+        // El asunto sale de texto del usuario (título del ticket): CR/LF romperían MailMessage
+        // (y serían inyección de cabeceras).
+        subject = TextLines.SingleLine(subject);
         _context.Set<MailOutbox>().Add(new MailOutbox
         {
             ToAddress = to.Trim(),

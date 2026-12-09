@@ -53,32 +53,44 @@ public sealed class MailOutboxSender : BackgroundService
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<TecnmInventarioDbContext>();
+        using var client = CreateClient(_options.Value);
+        await SendPendingAsync(context, _options.Value, (message, ct) => client.SendMailAsync(message, ct), _logger, cancellationToken);
+    }
+
+    /// <summary>
+    /// Una pasada sobre los pendientes cuyo turno llegó. <paramref name="send"/> es el envío SMTP real
+    /// (los tests lo sustituyen). Un correo que falla, por la causa que sea, solo afecta a ese correo.
+    /// </summary>
+    public static async Task SendPendingAsync(
+        TecnmInventarioDbContext context, MailOptions options, Func<MailMessage, CancellationToken, Task> send,
+        ILogger logger, CancellationToken cancellationToken)
+    {
         var now = DateTime.UtcNow;
         var pending = await context.Set<MailOutbox>()
             .Where(m => m.SentAt == null && m.Attempts < MaxAttempts && m.NextAttemptAt <= now)
             .OrderBy(m => m.MailOutboxId)
             .Take(50)
             .ToListAsync(cancellationToken);
-        if (pending.Count == 0) return;
 
-        using var client = CreateClient(_options.Value);
         foreach (var mail in pending)
         {
             try
             {
-                using var message = CreateMessage(_options.Value, mail.ToAddress, mail.Subject, mail.Body);
-                await client.SendMailAsync(message, cancellationToken);
+                using var message = CreateMessage(options, mail.ToAddress, mail.Subject, mail.Body);
+                await send(message, cancellationToken);
                 mail.SentAt = DateTime.UtcNow;
                 mail.LastError = null;
             }
-            catch (Exception ex) when (ex is SmtpException or InvalidOperationException or FormatException)
+            // Cualquier fallo de ESTE correo (SMTP, asunto o dirección inválidos, ArgumentException de MailMessage…)
+            // cuenta como intento: nunca aborta la pasada ni deja el correo primero en la cola para siempre.
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 mail.Attempts++;
                 mail.NextAttemptAt = DateTime.UtcNow.AddMinutes(mail.Attempts * mail.Attempts);
                 // "Failure sending mail." no dice nada: la causa real (conexión, autenticación) viene en la interna.
                 var error = ex.InnerException is null ? ex.Message : $"{ex.Message} {ex.InnerException.Message}";
                 mail.LastError = error.Length > 500 ? error[..500] : error;
-                _logger.LogWarning("Correo {Id} a {To} no salió (intento {N}): {Error}", mail.MailOutboxId, mail.ToAddress, mail.Attempts, mail.LastError);
+                logger.LogWarning("Correo {Id} a {To} no salió (intento {N}): {Error}", mail.MailOutboxId, mail.ToAddress, mail.Attempts, mail.LastError);
             }
             await context.SaveChangesAsync(cancellationToken);
         }

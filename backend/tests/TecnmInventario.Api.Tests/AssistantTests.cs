@@ -297,6 +297,20 @@ public class AssistantTests
     }
 
     [Fact]
+    public async Task Proponer_ticket_deja_el_titulo_en_una_sola_linea()
+    {
+        var catalog = new AiCatalog([], [], [(3, "RED_INTERNET", "Red e internet")]);
+        var ctx = new ToolContext(null!, TestDb.Create(), catalog, DateTime.UtcNow);
+
+        var result = await new ProposeTicketTool().ExecuteAsync(new ToolArgs(new JsonObject
+        {
+            ["categoria"] = "red internet", ["titulo"] = "Sin red\r\nen el aula 12",
+        }), ctx, CancellationToken.None);
+
+        Assert.Equal("Sin red en el aula 12", (string)result.Data["borrador"]!["titulo"]!);
+    }
+
+    [Fact]
     public async Task Proponer_incidente_solo_arma_el_borrador_con_ids_y_no_escribe()
     {
         using var h = AssetFlowsHarness.CreateInMemory();
