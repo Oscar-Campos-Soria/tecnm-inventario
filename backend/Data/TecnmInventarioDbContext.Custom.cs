@@ -12,6 +12,9 @@ public partial class TecnmInventarioDbContext
 
     public virtual DbSet<CliAuthCode> CliAuthCodes { get; set; }
 
+    // Correo saliente (scripts/add-mail-outbox.sql).
+    public virtual DbSet<MailOutbox> MailOutbox { get; set; }
+
     public virtual DbSet<UserExternalLogin> UserExternalLogins { get; set; }
 
     // Mesa de ayuda (scripts/add-tickets.sql). Mismo criterio que arriba:
@@ -238,6 +241,22 @@ public partial class TecnmInventarioDbContext
             entity.Property(e => e.CodeHash).HasMaxLength(64).IsFixedLength().HasColumnName("code_hash");
             entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
             entity.Property(e => e.UsedAt).HasColumnName("used_at");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").HasColumnName("created_at");
+        });
+
+        modelBuilder.Entity<MailOutbox>(entity =>
+        {
+            entity.HasKey(e => e.MailOutboxId);
+            entity.ToTable("mail_outbox", "inventario");
+
+            entity.Property(e => e.MailOutboxId).UseIdentityAlwaysColumn().HasColumnName("mail_outbox_id");
+            entity.Property(e => e.ToAddress).HasMaxLength(254).HasColumnName("to_address");
+            entity.Property(e => e.Subject).HasMaxLength(200).HasColumnName("subject");
+            entity.Property(e => e.Body).HasColumnName("body");
+            entity.Property(e => e.Attempts).HasColumnName("attempts");
+            entity.Property(e => e.NextAttemptAt).HasColumnName("next_attempt_at");
+            entity.Property(e => e.SentAt).HasColumnName("sent_at");
+            entity.Property(e => e.LastError).HasMaxLength(500).HasColumnName("last_error");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").HasColumnName("created_at");
         });
 

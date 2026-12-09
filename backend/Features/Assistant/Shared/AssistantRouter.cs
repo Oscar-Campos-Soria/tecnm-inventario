@@ -46,7 +46,7 @@ public static class AssistantRouter
         En consulta y accion elige solo las herramientas necesarias (normalmente una). En charla responde breve y amable (si el tema es ajeno, di que solo ayudas con el inventario y la mesa de ayuda); en aclarar haz una pregunta concreta.
         Herramientas del rol {roleCode}:
         {string.Join("\n", tools.Select(t => $"- {t.Name}: {t.Summary}"))}
-        Áreas sin permiso para el rol {roleCode}: {(deniedAreas.Count == 0 ? "ninguna" : string.Join(", ", deniedAreas))}.
+        Áreas sin permiso para el rol {roleCode}: {(deniedAreas.Count == 0 ? "ninguna" : string.Join(", ", deniedAreas))}.{(roleCode != "USUARIO_GENERAL" ? "" : "\n        Con este rol el asistente (Tecsito) es la mesa de ayuda: en charla, si saluda, preséntate como Tecsito y ofrece levantar un ticket o revisar cómo van los suyos; no ofrezcas consultar el inventario.")}
         """;
 
     public static JsonObject Schema(IReadOnlyList<IAssistantTool> tools, IReadOnlyList<string> deniedAreas)

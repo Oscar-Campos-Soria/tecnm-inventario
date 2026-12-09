@@ -153,7 +153,8 @@ async function printLabels() {
             id="asset-search"
             v-model="search"
             type="search"
-            placeholder="Código, serie, hostname o serie de componente"
+            placeholder="Código, serie u hostname"
+            title="También busca por la serie de un componente"
             class="min-h-[44px] w-full rounded-md border border-border bg-background px-3 text-sm text-foreground"
           />
         </div>

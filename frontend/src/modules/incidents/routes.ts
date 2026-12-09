@@ -19,6 +19,7 @@ const routes: RouteRecordRaw[] = [
     path: '/incidents/:incidentId',
     name: 'incident-detail',
     component: () => import('./pages/IncidentDetailPage.vue'),
+    meta: { title: 'Incidente' },
   },
 ]
 

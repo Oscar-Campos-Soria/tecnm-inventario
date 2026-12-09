@@ -5,7 +5,7 @@ const routes: RouteRecordRaw[] = [
     path: '/login',
     name: 'login',
     component: () => import('./pages/LoginPage.vue'),
-    meta: { public: true, layout: 'auth' },
+    meta: { public: true, layout: 'auth', title: 'Inicia sesión' },
   },
 ]
 

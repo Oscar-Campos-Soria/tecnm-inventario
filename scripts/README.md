@@ -32,6 +32,7 @@ psql "$DATABASE_URL" -f add-maintenance-permissions.sql   # permisos maintenance
 psql "$DATABASE_URL" -f add-sso-auth-source.sql   # alta automática por LoginControl: auth_source, welcome_seen, password_hash NULL en SSO
 psql "$DATABASE_URL" -f add-central-session.sql   # refresh_tokens: sesión central de LoginControl (validate-session)
 psql "$DATABASE_URL" -f add-cli-auth-codes.sql   # códigos de un solo uso para que un ADMIN abra la CLI tecnm
+psql "$DATABASE_URL" -f add-mail-outbox.sql   # bandeja de salida de correo (avisos de tickets por SMTP, apagado por defecto)
 psql "$DATABASE_URL" -f solo-logincontrol.sql   # SIEMPRE AL FINAL: solo LoginControl, roles ADMIN/USUARIO_GENERAL y su matriz exacta
 psql "$DATABASE_URL" -f seed-locations-demo.sql  # OPCIONAL, solo desarrollo: árbol de ejemplo (Edificio B)
 psql "$DATABASE_URL" -f seed-assistant-demo.sql  # OPCIONAL, solo desarrollo: fabricantes y modelos de ejemplo (asistente IA, carga masiva)
@@ -63,6 +64,7 @@ psql "$DATABASE_URL" -f seed-assistant-demo.sql  # OPCIONAL, solo desarrollo: fa
 | `seed-locations-demo.sql` | **Opcional, solo desarrollo:** árbol de ejemplo (Edificio B → Plantas → Laboratorios/Oficinas → Rack); idempotente por `code`, no toca ED-A ni PRUEBA-LAB |
 | `add-central-session.sql` | `refresh_tokens.central_user_id`, `central_session_id`, `central_session_expires_at` (nulos fuera de LoginControl) e índice parcial por `central_session_id`: la API valida la sesión central con `POST /api/modules/validate-session` y revoca por sesión |
 | `add-cli-auth-codes.sql` | Tabla `cli_auth_codes` (solo hash SHA-256 del código, `expires_at`, `used_at`): un ADMIN genera un código en su perfil y la CLI lo canjea una vez en 5 minutos (`ai keys …`) |
+| `add-mail-outbox.sql` | Tabla `mail_outbox` (destinatario, asunto, cuerpo, `attempts`, `next_attempt_at`, `sent_at`, `last_error`) e índice parcial de pendientes: la API encola avisos de tickets y `MailOutboxSender` los manda por SMTP con reintentos. Sin uso mientras `Mail:Enabled=false` |
 | `solo-logincontrol.sql` | **Siempre el último de producción.** Solo LoginControl: usuarios de cualquier otro rol (TECNICO, RESPONSABLE_AREA, roles creados a mano) pasan a USUARIO_GENERAL y esos roles se borran; ADMIN se recalcula en cada login por `Auth:AdminEmails`. Borra `users.manage`, `users.register`, `roles.manage` y todos los permisos por usuario; deja ADMIN = todos los permisos y USUARIO_GENERAL = `tickets.create`, `locations.view`, `assistant.use`, `assistant.tickets.propose`. Toda cuenta queda `auth_source='sso'` sin contraseña y `welcome_seen=true`; borra vínculos `microsoft`/`google`. La primera vez revoca los refresh tokens (re-login). No borra usuarios. Idempotente; reiniciar la API después (caché de permisos) |
 
 El esquema autoritativo del sistema es `database.sql` en la raíz del repo.

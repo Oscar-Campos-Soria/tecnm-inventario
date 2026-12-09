@@ -3,6 +3,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { ApiError } from '../../../shared/api/http'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { assistantApi } from '../api'
+import { assetsApi } from '../../assets/api'
+import { ticketsApi } from '../../tickets/api'
+import { ticketNumber } from '../../tickets/labels'
+import type { TicketSummary } from '../../tickets/types'
 import type { AssistantStatus, Briefing, ChatMessage, IncidentDraft, TicketDraft } from '../types'
 import AdminBriefing from './AdminBriefing.vue'
 import TecsitoIcon from './TecsitoIcon.vue'
@@ -40,13 +44,32 @@ const launcher = ref<HTMLButtonElement | null>(null)
 const input = ref<HTMLTextAreaElement | null>(null)
 const scroller = ref<HTMLElement | null>(null)
 
+// Quien pide ayuda: sus tickets que esperan algo de él (responder al técnico o confirmar la solución).
+const waiting = ref<TicketSummary[]>([])
+async function refreshWaiting() {
+  if (isManager.value) return
+  const [reply, confirm] = await Promise.all([
+    ticketsApi.list({ status: 'ESPERANDO_USUARIO' }, 1, 5),
+    ticketsApi.list({ status: 'RESUELTO' }, 1, 5),
+  ]).catch(() => [null, null])
+  if (reply && confirm) waiting.value = [...reply.items, ...confirm.items]
+}
+
 async function refreshBriefing() {
   if (!isManager.value || document.visibilityState !== 'visible') return
   briefing.value = await assistantApi.briefing().catch(() => briefing.value)
 }
 
 onMounted(() => {
-  assistantApi.status().then((s) => (status.value = s)).catch(() => (status.value = null))
+  assistantApi
+    .status()
+    .then((s) => {
+      status.value = s
+      // "¿Qué equipo tengo asignado?" solo cuando ya tiene alguno.
+      if (s.tools.includes('mis_equipos')) assetsApi.mine().then((mine) => (hasAssets.value = mine.length > 0)).catch(() => {})
+      if (s.enabled) refreshWaiting()
+    })
+    .catch(() => (status.value = null))
   if (isManager.value) {
     refreshBriefing()
     timer = setInterval(refreshBriefing, BRIEFING_EVERY_MS)
@@ -62,16 +85,19 @@ onBeforeUnmount(() => {
 // Modelo que contestó el último mensaje (lo informa el gateway); si aún no hay, el combo configurado.
 const model = computed(() => messages.value.findLast((m) => m.model)?.model ?? status.value?.model ?? null)
 const canGuideTicket = computed(() => status.value?.tools.includes('proponer_ticket') ?? false)
+const hasAssets = ref(false)
+// Sin el inventario completo (usuario general): Tecsito es la mesa de ayuda.
+const isClient = computed(() => !!status.value && !status.value.tools.includes('buscar_activos'))
 
 // Sugerencias según lo que el rol puede consultar (las herramientas que el servidor le permite).
 const suggestions = computed(() => {
   const tools = new Set(status.value?.tools ?? [])
   const list: string[] = []
   if (tools.has('buscar_activos')) list.push('¿Qué equipos tienen falla?')
-  else if (tools.has('mis_equipos')) list.push('¿Qué equipo tengo asignado?')
+  else if (tools.has('mis_equipos') && hasAssets.value) list.push('¿Qué equipo tengo asignado?')
   if (tools.has('buscar_incidentes')) list.push('¿Qué hay de nuevo hoy?')
-  if (tools.has('buscar_tickets')) list.push(tools.has('buscar_incidentes') ? '¿Cuántos tickets sin asignar hay?' : '¿Cuáles son mis tickets?')
-  if (tools.has('buscar_manual')) list.push('¿Cómo doy de baja un equipo?')
+  if (tools.has('buscar_tickets')) list.push(tools.has('buscar_incidentes') ? '¿Cuántos tickets sin asignar hay?' : '¿Cómo van mis tickets?')
+  if (tools.has('buscar_manual')) list.push(isClient.value ? '¿Qué hago si mi equipo no enciende?' : '¿Cómo doy de baja un equipo?')
   return list.slice(0, 4)
 })
 
@@ -94,6 +120,7 @@ async function scrollToEnd() {
 
 async function openPanel() {
   open.value = true
+  refreshWaiting()
   await nextTick()
   input.value?.focus()
 }
@@ -155,7 +182,7 @@ function onKeydown(event: KeyboardEvent) {
       type="button"
       :aria-expanded="open"
       :aria-controls="panelId"
-      :aria-label="`Pregúntale a Tecsito${briefing?.unassigned ? `. ${briefing.unassigned} tickets sin asignar` : ''}`"
+      :aria-label="`Pregúntale a Tecsito${briefing?.unassigned ? `. ${briefing.unassigned} tickets sin asignar` : ''}${waiting.length ? `. ${waiting.length} tickets esperan tu respuesta` : ''}`"
       class="tecsito-launcher fixed bottom-4 right-4 z-40 flex min-h-[52px] cursor-pointer items-center gap-2 rounded-full bg-primary px-4 font-semibold text-on-primary shadow-lg transition-colors duration-150 hover:bg-secondary sm:bottom-6 sm:right-6"
       @click="openPanel"
     >
@@ -168,6 +195,13 @@ function onKeydown(event: KeyboardEvent) {
         aria-hidden="true"
       >
         {{ briefing.unassigned > 99 ? '99+' : briefing.unassigned }}
+      </span>
+      <span
+        v-else-if="waiting.length"
+        class="tecsito-badge absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full bg-destructive px-1.5 text-xs font-bold text-on-destructive"
+        aria-hidden="true"
+      >
+        {{ waiting.length }}
       </span>
     </button>
 
@@ -205,6 +239,22 @@ function onKeydown(event: KeyboardEvent) {
         <div ref="scroller" class="flex-1 space-y-4 overflow-y-auto px-4 py-4" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversación con Tecsito">
           <div v-if="messages.length === 0 && !wizard" class="space-y-3">
             <AdminBriefing v-if="isManager && briefing" :briefing="briefing" @assigned="refreshBriefing" />
+            <template v-else-if="isClient">
+              <p class="text-sm text-foreground">
+                ¡Hola! Soy Tecsito, de la mesa de ayuda. ¿Algo falla? Te ayudo a levantar un ticket o a ver cómo van los tuyos.
+              </p>
+              <div v-if="waiting.length" class="rounded-md border border-priority-high/40 bg-priority-high/5 p-3">
+                <p class="text-sm font-semibold text-foreground">Esto espera algo de ti:</p>
+                <ul class="mt-1.5 space-y-1">
+                  <li v-for="t in waiting" :key="t.ticketId">
+                    <RouterLink :to="`/tickets/${t.ticketId}`" class="text-sm text-primary underline-offset-2 hover:underline" @click="closePanel">
+                      <span class="font-mono tabular-nums">{{ ticketNumber(t.ticketId) }}</span> {{ t.title }}:
+                      {{ t.status === 'RESUELTO' ? 'confirma si quedó resuelto' : 'el técnico espera tu respuesta' }}
+                    </RouterLink>
+                  </li>
+                </ul>
+              </div>
+            </template>
             <p v-else class="text-sm text-foreground">
               ¡Hola! Soy Tecsito. Pregúntame por equipos, tickets o cómo se hace algo en el sistema. Puedes seguir la plática: "¿y cuáles de esas…?".
             </p>
@@ -297,11 +347,8 @@ function onKeydown(event: KeyboardEvent) {
 <style scoped>
 /* Todo el movimiento solo si la persona no pidió reducirlo (prefers-reduced-motion). */
 @media (prefers-reduced-motion: no-preference) {
-  .tecsito-launcher {
-    animation: tecsito-breathe 3.2s ease-in-out infinite;
-  }
   .tecsito-badge {
-    animation: tecsito-pop 350ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation: tecsito-pop 220ms var(--ease-firm);
   }
   .tecsito-panel-enter-active,
   .tecsito-panel-leave-active {
@@ -325,12 +372,6 @@ function onKeydown(event: KeyboardEvent) {
   }
   .assistant-dot {
     animation: assistant-pulse 1s ease-in-out infinite;
-  }
-}
-
-@keyframes tecsito-breathe {
-  50% {
-    transform: scale(1.05);
   }
 }
 

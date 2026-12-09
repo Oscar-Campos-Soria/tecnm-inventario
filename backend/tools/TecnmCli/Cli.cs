@@ -36,7 +36,7 @@ internal sealed class CliArgs
     {
         ["respaldar"] = "backup", ["estado"] = "status", ["iniciar"] = "start", ["detener"] = "stop", ["reiniciar"] = "restart",
         ["ia"] = "ai", ["instalar"] = "install", ["probar"] = "test", ["desactivar"] = "disable", ["actualizar"] = "update",
-        ["restaurar"] = "restore", ["ayuda"] = "help", ["-h"] = "--help", ["--ayuda"] = "--help",
+        ["restaurar"] = "restore", ["correo"] = "mail", ["configurar"] = "setup", ["ayuda"] = "help", ["-h"] = "--help", ["--ayuda"] = "--help",
     };
 
     public IReadOnlyList<string> Words { get; }

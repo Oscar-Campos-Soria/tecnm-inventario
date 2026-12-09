@@ -61,7 +61,11 @@ const SHORTCUTS: Shortcut[] = [
   },
 ]
 
-const shortcuts = computed(() => SHORTCUTS.filter((s) => hasPermission(s.permission)))
+const shortcuts = computed(() =>
+  SHORTCUTS.filter((s) => hasPermission(s.permission)).map((s) =>
+    s.to === '/tickets' && !hasPermission('tickets.manage') ? { ...s, text: 'Sigue tus solicitudes y responde al técnico.' } : s,
+  ),
+)
 // El título nombra el contexto (qué y cuándo), no saluda: "Inventario, diciembre de 2026".
 const period = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric' }).format(new Date())
 </script>
@@ -69,7 +73,10 @@ const period = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric'
 <template>
   <div class="space-y-8">
     <header>
-      <h1 class="font-display text-3xl font-medium text-foreground text-balance">Inventario, {{ period }}</h1>
+      <!-- Quien solo pide ayuda no administra inventario: su inicio es la mesa de ayuda. -->
+      <h1 class="font-display text-3xl font-medium text-foreground text-balance">
+        {{ hasPermission('assets.view') ? 'Inventario' : 'Mesa de ayuda' }}, {{ period }}
+      </h1>
       <p class="mt-1 text-sm text-muted-foreground">
         {{ session?.firstName ?? session?.username }}<template v-if="session?.roleName">, {{ session.roleName }}</template>
       </p>

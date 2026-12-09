@@ -42,7 +42,7 @@ onMounted(() => {
 
     <h1 class="font-display text-2xl font-semibold text-foreground">Inicia sesión</h1>
     <p class="mt-1.5 text-sm text-muted-foreground">
-      Inventario de activos tecnológicos del TecNM.
+      Mesa de ayuda e inventario de activos tecnológicos del TecNM.
     </p>
 
     <p v-if="error" role="alert" class="mt-6 rounded-lg bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive-ink">

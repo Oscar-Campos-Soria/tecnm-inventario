@@ -20,7 +20,7 @@ const routes: RouteRecordRaw[] = [
     path: '/inventory/:sessionId',
     name: 'inventory-session',
     component: () => import('./pages/InventorySessionPage.vue'),
-    meta: { permission: 'inventory.manage' },
+    meta: { permission: 'inventory.manage', title: 'Conteo' },
   },
 ]
 

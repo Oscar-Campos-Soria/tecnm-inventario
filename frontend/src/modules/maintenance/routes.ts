@@ -21,7 +21,7 @@ const routes: RouteRecordRaw[] = [
     path: '/maintenance/:maintenanceId',
     name: 'maintenance-detail',
     component: () => import('./pages/MaintenanceDetailPage.vue'),
-    meta: { permission: 'maintenance.view' },
+    meta: { permission: 'maintenance.view', title: 'Mantenimiento' },
   },
 ]
 

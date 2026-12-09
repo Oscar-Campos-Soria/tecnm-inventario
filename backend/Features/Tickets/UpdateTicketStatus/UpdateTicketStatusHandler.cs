@@ -16,17 +16,20 @@ public sealed class UpdateTicketStatusHandler : ICommandHandler<UpdateTicketStat
     private readonly ICurrentUserService _currentUser;
     private readonly IAuditLogService _auditLog;
     private readonly IRolePermissionService _rolePermissions;
+    private readonly TicketMail? _mail;
 
     public UpdateTicketStatusHandler(
         TecnmInventarioDbContext context,
         ICurrentUserService currentUser,
         IAuditLogService auditLog,
-        IRolePermissionService rolePermissions)
+        IRolePermissionService rolePermissions,
+        TicketMail? mail = null)
     {
         _context = context;
         _currentUser = currentUser;
         _auditLog = auditLog;
         _rolePermissions = rolePermissions;
+        _mail = mail;
     }
 
     public async ValueTask<UpdateTicketStatusResponse> Handle(
@@ -92,6 +95,9 @@ public sealed class UpdateTicketStatusHandler : ICommandHandler<UpdateTicketStat
                 newData: new { comment.TicketCommentId, comment.TicketId, comment.AuthorId, comment.IsInternal },
                 cancellationToken);
         }
+
+        if (_mail is not null && newStatus == TicketStatusCodes.EsperandoUsuario)
+            await _mail.ToRequesterAsync(ticket, userId, "El técnico espera tu respuesta", reason, cancellationToken);
 
         return new UpdateTicketStatusResponse(ticket.TicketId, previousStatus, ticket.Status, ticket.Version);
     }

@@ -31,6 +31,7 @@ internal static class Commands
         ("sandbox urls", "URLs para entrar al sandbox como ADMIN y como USUARIO_GENERAL (simulador de LoginControl)"),
         ("ai status | ai install | ai test | ai disable", "Asistente IA por OmniRoute (proveedores externos)"),
         ("ai keys list|add P|remove P --code-stdin", "API keys de proveedores (solo ADMIN: código de Perfil > Generar código para la CLI; stdin: el código y, en add, la key; --model M si no es nvidia/gemini)"),
+        ("mail setup | mail test <correo> | mail disable", "Avisos de tickets por correo (SMTP; Microsoft 365: smtp.office365.com:587 con SMTP AUTH)"),
         ("help", "Esta ayuda"),
     ];
 
@@ -177,6 +178,14 @@ internal static class Commands
                     case "disable": return new CommandResult(d.AiDisable());
                 }
                 throw CliException.Usage("ai: usa ai status, ai install, ai test o ai disable.");
+            case "mail":
+                switch (args.Sub)
+                {
+                    case "setup": NoMoreWords(args, 2); return new CommandResult(d.MailSetup());
+                    case "test" when args.Words.Count == 3: return new CommandResult(d.MailTest(args.Words[2]));
+                    case "disable": NoMoreWords(args, 2); return new CommandResult(d.MailDisable());
+                }
+                throw CliException.Usage("mail: usa mail setup, mail test <correo> o mail disable.");
         }
         throw CliException.Usage($"Comando desconocido: {args.Command}.");
     }

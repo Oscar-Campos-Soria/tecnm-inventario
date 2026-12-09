@@ -21,7 +21,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       permission: 'dashboard.view',
       nav: {
-        label: 'Panel',
+        label: 'Indicadores',
         order: 11,
         permission: 'dashboard.view',
         icon: ['M4 20V10M10 20V4M16 20v-7M22 20H2'],

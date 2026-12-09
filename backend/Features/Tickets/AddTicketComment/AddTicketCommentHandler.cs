@@ -16,17 +16,20 @@ public sealed class AddTicketCommentHandler : ICommandHandler<AddTicketCommentCo
     private readonly ICurrentUserService _currentUser;
     private readonly IAuditLogService _auditLog;
     private readonly IRolePermissionService _rolePermissions;
+    private readonly TicketMail? _mail;
 
     public AddTicketCommentHandler(
         TecnmInventarioDbContext context,
         ICurrentUserService currentUser,
         IAuditLogService auditLog,
-        IRolePermissionService rolePermissions)
+        IRolePermissionService rolePermissions,
+        TicketMail? mail = null)
     {
         _context = context;
         _currentUser = currentUser;
         _auditLog = auditLog;
         _rolePermissions = rolePermissions;
+        _mail = mail;
     }
 
     public async ValueTask<AddTicketCommentResponse> Handle(
@@ -86,6 +89,9 @@ public sealed class AddTicketCommentHandler : ICommandHandler<AddTicketCommentCo
                 newData: new { ticket.Status, Reason = "Respuesta del solicitante" },
                 cancellationToken);
         }
+
+        if (_mail is not null && !comment.IsInternal)
+            await _mail.ToRequesterAsync(ticket, userId, "Nuevo comentario en tu ticket", comment.Body, cancellationToken);
 
         return new AddTicketCommentResponse(
             comment.TicketCommentId, ticket.TicketId, comment.IsInternal, comment.CreatedAt,

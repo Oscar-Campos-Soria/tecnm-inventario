@@ -15,12 +15,15 @@ export interface NavEntry {
   permission?: string
   // Oculta la entrada a quien tenga este permiso (p. ej. "Mis equipos" no aparece a quien ve "Activos").
   hideWithPermission?: string
+  // La entrada aparece solo si esto resuelve true (p. ej. "Mis equipos" cuando ya tiene alguno asignado).
+  // Se reevalúa al cambiar de ruta, como badge.
+  showIf?: () => Promise<boolean>
   // Contador junto a la etiqueta (p. ej. tickets sin asignar). Solo se pide si el
   // usuario tiene badgePermission; se refresca al cambiar de ruta.
   badge?: () => Promise<number>
   badgePermission?: string
-  // Texto para lectores de pantalla: "3 sin asignar".
-  badgeLabel?: string
+  // Texto para lectores de pantalla: "3 sin asignar". Función si cambia con el rol.
+  badgeLabel?: string | (() => string)
 }
 
 declare module 'vue-router' {
@@ -32,5 +35,7 @@ declare module 'vue-router' {
     // Permiso para entrar a la ruta (solo UX; la API valida). Sin él, al panel.
     permission?: string
     nav?: NavEntry
+    // Título de la pestaña cuando la ruta no está en el menú (fichas, perfil); si no, nav.label.
+    title?: string
   }
 }

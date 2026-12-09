@@ -61,6 +61,14 @@ services:
       Ia__BaseUrl: http://omniroute:20128
       Ia__ApiKey: ${IA_API_KEY:-}
       Ia__Model: ${IA_MODEL:-tecnm-asistente}
+      # Avisos de tickets por correo: apagados hasta `tecnm mail setup` (escribe MAIL_*).
+      Mail__Enabled: ${MAIL_ENABLED:-false}
+      Mail__Host: ${MAIL_HOST:-smtp.office365.com}
+      Mail__Port: ${MAIL_PORT:-587}
+      Mail__User: ${MAIL_USER:-}
+      Mail__Password: ${MAIL_PASSWORD:-}
+      Mail__From: ${MAIL_FROM:-}
+      Mail__HelpdeskAddress: ${MAIL_HELPDESK:-}
     volumes:
       - documents:/data/documents
     read_only: true

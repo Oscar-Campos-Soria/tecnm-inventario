@@ -17,7 +17,7 @@ const TABS = [
       <p class="mt-1 text-sm text-muted-foreground">Compras de equipo y los proveedores que las surten.</p>
     </header>
 
-    <div role="tablist" aria-label="Secciones de adquisiciones" class="flex gap-1 border-b border-border">
+    <div role="tablist" aria-label="Secciones de adquisiciones" class="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-border">
       <button
         v-for="t in TABS"
         :id="`tab-${t.id}`"

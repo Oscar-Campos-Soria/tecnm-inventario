@@ -8,6 +8,7 @@ using TecnmInventario.Api.Common.Persistence;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
+using TecnmInventario.Api.Features.Tickets.Shared;
 
 namespace TecnmInventario.Api.Features.Tickets.CreateTicket;
 
@@ -17,17 +18,20 @@ public sealed class CreateTicketHandler : ICommandHandler<CreateTicketCommand, C
     private readonly ICurrentUserService _currentUser;
     private readonly IAuditLogService _auditLog;
     private readonly IRolePermissionService _permissions;
+    private readonly TicketMail? _mail;
 
     public CreateTicketHandler(
         TecnmInventarioDbContext context,
         ICurrentUserService currentUser,
         IAuditLogService auditLog,
-        IRolePermissionService permissions)
+        IRolePermissionService permissions,
+        TicketMail? mail = null)
     {
         _context = context;
         _currentUser = currentUser;
         _auditLog = auditLog;
         _permissions = permissions;
+        _mail = mail;
     }
 
     public async ValueTask<CreateTicketResponse> Handle(
@@ -118,6 +122,9 @@ public sealed class CreateTicketHandler : ICommandHandler<CreateTicketCommand, C
                 ticket.Title
             },
             cancellationToken);
+
+        if (_mail is not null)
+            await _mail.NewTicketAsync(ticket, _currentUser.Username ?? "Alguien", cancellationToken);
 
         return new CreateTicketResponse(
             ticket.TicketId, ticket.Status, priority.Code, ticket.CreatedAt, ticket.Version);

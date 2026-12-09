@@ -14,7 +14,7 @@ const moduleRoutes = import.meta.glob<{ default: RouteRecordRaw[] }>(
 
 const routes: RouteRecordRaw[] = [
   ...Object.values(moduleRoutes).flatMap((module) => module.default),
-  { path: '/:pathMatch(.*)*', redirect: '/' },
+  { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('../NotFoundPage.vue'), meta: { title: 'Página no encontrada' } },
 ]
 
 export const router = createRouter({
@@ -42,4 +42,11 @@ router.beforeEach(async (to) => {
   }
 
   return true
+})
+
+// Cada pestaña dice dónde estás (WCAG 2.4.2): "Tickets · TecNM Tickets and Inv".
+const APP_NAME = 'TecNM Tickets and Inv'
+router.afterEach((to) => {
+  const page = to.meta.nav?.label ?? to.meta.title
+  document.title = page ? `${page} · ${APP_NAME}` : APP_NAME
 })

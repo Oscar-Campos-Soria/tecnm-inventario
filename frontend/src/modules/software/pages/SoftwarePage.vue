@@ -17,7 +17,7 @@ const TABS = [
       <p class="mt-1 text-sm text-muted-foreground">Programas del inventario y las licencias que ocupa cada equipo.</p>
     </header>
 
-    <div role="tablist" aria-label="Secciones de software" class="flex gap-1 border-b border-border">
+    <div role="tablist" aria-label="Secciones de software" class="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-border">
       <button
         v-for="t in TABS"
         :id="`tab-${t.id}`"

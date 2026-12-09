@@ -5,6 +5,7 @@ import UiButton from '../../../shared/components/UiButton.vue'
 import { formatBytes } from '../../../shared/utils/format'
 import { bulkImportApi, type PreviewResult } from '../api'
 import { confirmDialog } from '../../../shared/hooks/useConfirm'
+import { downloadFile } from '../../../shared/utils/download'
 
 const MAX_BYTES = 5 * 1024 * 1024
 const fileId = useId()
@@ -15,6 +16,23 @@ const onlyErrors = ref(false)
 const busy = ref<'template' | 'preview' | 'commit' | null>(null)
 const error = ref('')
 const created = ref<number | null>(null)
+const createdIds = ref<number[]>([])
+
+// GET /api/assets/labels.pdf acepta a lo más 90 equipos (tres hojas carta).
+const LABELS_PER_PDF = 90
+const labelBatches = computed(() =>
+  Array.from({ length: Math.ceil(createdIds.value.length / LABELS_PER_PDF) }, (_, i) =>
+    createdIds.value.slice(i * LABELS_PER_PDF, (i + 1) * LABELS_PER_PDF),
+  ),
+)
+async function printLabels(ids: number[]) {
+  error.value = ''
+  try {
+    await downloadFile(`/api/assets/labels.pdf?${ids.map((id) => `ids=${id}`).join('&')}`)
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : 'No se pudieron generar las etiquetas.'
+  }
+}
 
 const invalid = computed(() => (preview.value ? preview.value.totalRows - preview.value.validRows : 0))
 const shownRows = computed(() => preview.value?.rows.filter((r) => !onlyErrors.value || r.errors.length > 0) ?? [])
@@ -36,6 +54,7 @@ async function onFile(event: Event) {
   const chosen = input.files?.[0] ?? null
   preview.value = null
   created.value = null
+  createdIds.value = []
   error.value = ''
   file.value = null
   if (!chosen) return
@@ -62,6 +81,7 @@ async function commit() {
   try {
     const r = await bulkImportApi.commit(file.value)
     created.value = r.created
+    createdIds.value = r.assetIds
     preview.value = null
     file.value = null
   } catch (err) {
@@ -110,6 +130,18 @@ async function commit() {
     <p v-if="created !== null" role="status" class="rounded-md bg-success/10 px-3 py-2 text-sm text-success">
       Se crearon {{ created }} activos. <RouterLink to="/assets" class="font-medium underline">Ver activos</RouterLink>
     </p>
+    <!-- Sus etiquetas con QR, en hojas de 90 (el máximo por PDF). -->
+    <div v-if="labelBatches.length" class="flex flex-wrap items-center gap-2">
+      <span class="text-sm text-secondary">Etiquetas para pegar en los equipos:</span>
+      <UiButton
+        v-for="(batch, i) in labelBatches"
+        :key="i"
+        :disabled="busy !== null"
+        @click="printLabels(batch)"
+      >
+        {{ labelBatches.length === 1 ? 'Imprimir etiquetas' : `Etiquetas ${i * LABELS_PER_PDF + 1}–${i * LABELS_PER_PDF + batch.length}` }}
+      </UiButton>
+    </div>
 
     <section v-if="preview" aria-labelledby="revision" class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-3">

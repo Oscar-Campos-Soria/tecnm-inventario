@@ -141,6 +141,13 @@ builder.Services.Configure<TecnmInventario.Api.Features.Tickets.Shared.TicketOpt
 builder.Services.AddHostedService<TecnmInventario.Api.Features.Tickets.Shared.TicketAutoCloseService>();
 builder.Services.AddHostedService<RefreshTokenCleanupService>();
 
+// Avisos por correo (apagados hasta que `tecnm mail setup` configure el buzón).
+builder.Services.Configure<TecnmInventario.Api.Common.Mail.MailOptions>(
+    builder.Configuration.GetSection(TecnmInventario.Api.Common.Mail.MailOptions.SectionName));
+builder.Services.AddScoped<TecnmInventario.Api.Common.Mail.MailQueue>();
+builder.Services.AddScoped<TecnmInventario.Api.Features.Tickets.Shared.TicketMail>();
+builder.Services.AddHostedService<TecnmInventario.Api.Common.Mail.MailOutboxSender>();
+
 // Producción: pantallas (nginx, :6010) y API (nginx -> api, :6011) en orígenes distintos.
 // Solo los orígenes listados pueden llamar con cookies; Content-Disposition se expone
 // para que las descargas conserven el nombre del archivo.

@@ -1,4 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router'
+import { http } from '../../shared/api/http'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -26,6 +27,8 @@ const routes: RouteRecordRaw[] = [
         group: 'Equipos',
         order: 20,
         hideWithPermission: 'assets.view',
+        // Solo cuando ya tiene algún equipo asignado.
+        showIf: () => http.get<unknown[]>('/api/assets/mine').then((mine) => mine.length > 0),
         icon: ['M4 5h16v10H4z', 'M8 19h8', 'M12 15v4'],
       },
     },
@@ -34,6 +37,7 @@ const routes: RouteRecordRaw[] = [
     path: '/assets/:assetId',
     name: 'asset-detail',
     component: () => import('./pages/AssetDetailPage.vue'),
+    meta: { title: 'Activo' },
   },
 ]
 

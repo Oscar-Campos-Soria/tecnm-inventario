@@ -119,6 +119,21 @@ CREATE TABLE IF NOT EXISTS app_users (
     OR (auth_source = 'sso' AND password_hash IS NULL)
   )
 );
+-- Una BD anterior ya tiene la tabla sin estas columnas (CREATE TABLE IF NOT EXISTS no las agrega)
+-- y el INSERT del usuario 'system' (sección 17) usa auth_source: mismo cambio que scripts/add-sso-auth-source.sql.
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS auth_source varchar(16) NOT NULL DEFAULT 'password';
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS welcome_seen boolean NOT NULL DEFAULT true;
+ALTER TABLE app_users ALTER COLUMN password_hash DROP NOT NULL;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                 WHERE conname = 'app_users_auth_source_hash_chk' AND conrelid = 'app_users'::regclass) THEN
+    ALTER TABLE app_users ADD CONSTRAINT app_users_auth_source_hash_chk CHECK (
+      (auth_source = 'password' AND password_hash IS NOT NULL)
+      OR (auth_source = 'sso' AND password_hash IS NULL)
+    );
+  END IF;
+END $$;
 
 -- Permisos delegados (scripts/add-user-permission-grants.sql): ya no se conceden y la tabla queda vacía;
 -- se conserva mientras la API la lea.
@@ -1043,3 +1058,21 @@ CREATE TABLE IF NOT EXISTS cli_auth_codes (
   created_at       timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ix_cli_auth_codes_user ON cli_auth_codes(user_id);
+
+-- ============================================================
+-- 20. BANDEJA DE SALIDA DE CORREO (scripts/add-mail-outbox.sql)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS mail_outbox (
+  mail_outbox_id  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  to_address      varchar(254) NOT NULL,
+  subject         varchar(200) NOT NULL,
+  body            text NOT NULL,
+  attempts        int NOT NULL DEFAULT 0,
+  next_attempt_at timestamptz NOT NULL DEFAULT now(),
+  sent_at         timestamptz,
+  last_error      varchar(500),
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+-- Lo que el proceso busca en cada pasada: pendientes cuyo turno ya llegó.
+CREATE INDEX IF NOT EXISTS ix_mail_outbox_pending ON mail_outbox(next_attempt_at) WHERE sent_at IS NULL;

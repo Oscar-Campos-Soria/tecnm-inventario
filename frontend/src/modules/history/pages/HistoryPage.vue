@@ -107,7 +107,7 @@ const input = 'min-h-[44px] rounded-md border border-border bg-background px-2.5
       <li v-for="item in result.items" :key="item.auditLogId" class="rounded-lg border border-border bg-card px-4 py-3">
         <div class="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <span :class="['chip', ACTION_CHIP[item.action]]">{{ ACTION_LABEL[item.action] ?? item.action }}</span>
-          <span class="font-medium text-foreground">{{ TABLE_LABEL[item.tableName] ?? item.tableName }} {{ item.recordId }}</span>
+          <span class="font-medium text-foreground">{{ TABLE_LABEL[item.tableName] ?? item.tableName }} #{{ item.recordId }}</span>
           <span class="text-muted-foreground">{{ item.performedByUsername ?? 'sistema' }}, {{ formatDateTime(item.performedAt) }}</span>
         </div>
         <AuditChanges :old-data="item.oldData" :new-data="item.newData" />

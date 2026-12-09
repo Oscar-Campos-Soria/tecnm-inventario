@@ -20,6 +20,7 @@ const routes: RouteRecordRaw[] = [
     path: '/locations/:locationId',
     name: 'location-detail',
     component: () => import('./pages/LocationDetailPage.vue'),
+    meta: { title: 'Ubicación' },
   },
 ]
 

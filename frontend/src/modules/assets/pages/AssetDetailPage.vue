@@ -18,6 +18,7 @@ import { formatDate, formatDateTime } from '../../../shared/utils/format'
 import { assetsApi, catalogName } from '../api'
 import { assetStatusView } from '../status'
 import AssetTag from '../../../shared/components/AssetTag.vue'
+import { downloadFile } from '../../../shared/utils/download'
 import type {
   AssetAssignment,
   AssetDetail,
@@ -32,6 +33,21 @@ type LoadState = 'loading' | 'not-found' | 'error' | 'ready'
 
 const route = useRoute()
 const { hasPermission } = useAuth()
+
+const printingLabel = ref(false)
+const labelError = ref('')
+async function printLabel() {
+  if (!detail.value) return
+  printingLabel.value = true
+  labelError.value = ''
+  try {
+    await downloadFile(`/api/assets/labels.pdf?ids=${detail.value.assetId}`)
+  } catch (err) {
+    labelError.value = err instanceof ApiError ? err.message : 'No se pudo generar la etiqueta.'
+  } finally {
+    printingLabel.value = false
+  }
+}
 const numericId = computed(() => Number(route.params.assetId))
 const isValidId = computed(() => Number.isInteger(numericId.value))
 
@@ -241,15 +257,28 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
         <h1><AssetTag :code="detail.inventoryCode" size="lg" /></h1>
         <span class="chip chip-plain">{{ assetTypeName }}</span>
         <span :class="['chip', statusView.chip]">{{ assetStatusName }}</span>
-        <!-- Ticket de soporte con este equipo ya elegido (módulo tickets). -->
-        <RouterLink
-          v-if="hasPermission('tickets.create') && !isDisposed"
-          :to="{ path: '/tickets', query: { nuevo: '1', assetId: String(detail.assetId) } }"
-          class="ml-auto inline-flex min-h-[44px] items-center rounded-md border border-border bg-card px-4 text-sm text-foreground transition-colors duration-150 hover:bg-muted"
-        >
-          Reportar problema
-        </RouterLink>
+        <span class="ml-auto flex flex-wrap gap-2">
+          <!-- La etiqueta con QR (código de inventario) para pegar en el equipo; misma hoja que en Activos. -->
+          <button
+            v-if="!isDisposed"
+            type="button"
+            :disabled="printingLabel"
+            class="inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-border bg-card px-4 text-sm text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-wait disabled:opacity-60"
+            @click="printLabel"
+          >
+            {{ printingLabel ? 'Generando…' : 'Imprimir etiqueta' }}
+          </button>
+          <!-- Ticket de soporte con este equipo ya elegido (módulo tickets). -->
+          <RouterLink
+            v-if="hasPermission('tickets.create') && !isDisposed"
+            :to="{ path: '/tickets', query: { nuevo: '1', assetId: String(detail.assetId) } }"
+            class="inline-flex min-h-[44px] items-center rounded-md border border-border bg-card px-4 text-sm text-foreground transition-colors duration-150 hover:bg-muted"
+          >
+            Reportar problema
+          </RouterLink>
+        </span>
       </div>
+      <p v-if="labelError" role="alert" class="text-sm text-destructive-ink">{{ labelError }}</p>
       <!-- Qué significa el estado y qué se puede hacer: antes solo se sabía al chocar con el error. -->
       <p v-if="statusView.help" class="flex items-stretch gap-3 pt-2 text-sm text-secondary">
         <span :class="['w-1 shrink-0 rounded-full', statusView.fill]" aria-hidden="true" />

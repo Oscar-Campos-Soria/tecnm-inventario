@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AssistantWidget from '../../modules/assistant/components/AssistantWidget.vue'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '../../shared/components/BrandMark.vue'
 import ThemeToggle from '../../shared/components/ThemeToggle.vue'
@@ -13,8 +13,8 @@ const router = useRouter()
 const route = useRoute()
 const menuOpen = ref(false)
 
-// Entradas activas: las que cada módulo declara en meta.nav (rutas descentralizadas).
-const activeItems = computed(() =>
+// Entradas que el rol puede ver: las que cada módulo declara en meta.nav (rutas descentralizadas).
+const allowedItems = computed(() =>
   router
     .getRoutes()
     .filter((record) => record.meta.nav)
@@ -23,6 +23,20 @@ const activeItems = computed(() =>
     .filter((item) => !item.hideWithPermission || !hasPermission(item.hideWithPermission))
     .sort((a, b) => a.order - b.order),
 )
+
+// Entradas con showIf: ocultas hasta que su condición confirme (sin parpadeo); un fallo conserva lo último.
+const shownIf = ref<Set<string>>(new Set())
+async function refreshShowIf() {
+  const checks = await Promise.all(
+    allowedItems.value
+      .filter((item) => item.showIf)
+      .map(async (item) => [item.to, await item.showIf!().catch(() => shownIf.value.has(item.to))] as const),
+  )
+  shownIf.value = new Set(checks.filter(([, show]) => show).map(([to]) => to))
+}
+watch(() => route.path, refreshShowIf, { immediate: true })
+
+const activeItems = computed(() => allowedItems.value.filter((item) => !item.showIf || shownIf.value.has(item.to)))
 
 // Por áreas, para ubicar cada pantalla sin leer toda la lista; un área sin entradas para el rol no aparece.
 const groups = computed(() =>
@@ -61,6 +75,15 @@ async function refreshBadges() {
   )
   badges.value = Object.fromEntries(entries)
 }
+
+// También al volver a la pestaña: el aviso llega sin tener que navegar.
+function refreshOnReturn() {
+  if (document.visibilityState !== 'visible') return
+  refreshBadges()
+  refreshShowIf()
+}
+onMounted(() => document.addEventListener('visibilitychange', refreshOnReturn))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', refreshOnReturn))
 watch(() => route.path, refreshBadges, { immediate: true })
 
 async function handleLogout() {
@@ -104,7 +127,7 @@ async function handleLogout() {
     >
       <div class="flex items-center gap-3 px-5 pb-3 pt-5">
         <BrandMark inverted />
-        <span class="font-display text-base font-semibold">TecNM Tickets and Inv</span>
+        <span class="whitespace-nowrap font-display text-sm font-semibold">TecNM Tickets and Inv</span>
       </div>
 
       <!-- Sin barra de desplazamiento visible: cortaría la pestaña activa (se desplaza igual). -->
@@ -141,7 +164,7 @@ async function handleLogout() {
                   v-if="badges[item.to]"
                   class="ml-auto mr-2 rounded-md bg-state-maintenance px-1.5 py-0.5 text-xs font-semibold text-foreground tabular-nums"
                 >
-                  {{ badges[item.to] }}<span class="sr-only"> {{ item.badgeLabel ?? 'pendientes' }}</span>
+                  {{ badges[item.to] }}<span class="sr-only"> {{ (typeof item.badgeLabel === 'function' ? item.badgeLabel() : item.badgeLabel) ?? 'pendientes' }}</span>
                 </span>
               </RouterLink>
             </li>
@@ -176,12 +199,8 @@ async function handleLogout() {
     </aside>
 
     <div class="flex min-w-0 flex-1 flex-col">
-      <!-- Barra superior (escritorio): quién eres y el selector de tema; en móvil van en la barra fija y el menú. -->
+      <!-- Barra superior (escritorio): el selector de tema (quién eres va abajo en el menú); en móvil van en la barra fija y el menú. -->
       <div class="hidden items-center justify-end gap-3 px-10 pt-3 md:flex">
-        <span v-if="session" class="text-right text-xs leading-tight text-muted-foreground">
-          <span class="block text-sm font-medium text-foreground">{{ session.firstName }} {{ session.lastName }}</span>
-          {{ session.roleName }}
-        </span>
         <ThemeToggle />
       </div>
       <!-- pb: el botón del asistente no tapa el final de la página. -->
