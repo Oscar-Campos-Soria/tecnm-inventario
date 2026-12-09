@@ -21,6 +21,10 @@ Tecnológico Nacional de México: de la compra a la baja formal, con auditoría 
 
 </div>
 
+> **En desarrollo (diciembre de 2026).** Seguimos haciendo cambios y falta probar el acceso con el LoginControl real.
+> Para actualizar: cierra `tecnm`, haz `git pull` y vuelve a ejecutar el instalador; conserva tus datos y tu
+> `database/.env.prod`. Instala desde una sola copia del repositorio por equipo.
+
 ---
 
 ## Instalación en 5 minutos
