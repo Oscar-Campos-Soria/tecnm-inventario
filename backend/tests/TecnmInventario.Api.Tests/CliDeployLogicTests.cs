@@ -65,6 +65,15 @@ public class CliDeployLogicTests
         Assert.NotEmpty(ProdEnv.AccessProblems(ProdEnv.Parse(ProdEnv.Generate("h", "ana@otro.com", "ejemplo.edu.mx"))));
     }
 
+    [Theory]
+    [InlineData("localhost", true)]
+    [InlineData("192.168.1.50", true)]
+    [InlineData("inventario.tecnm.mx", true)]
+    [InlineData("6010", false)]
+    [InlineData("localhost:6010", false)]
+    [InlineData("https://localhost", false)]
+    public void Host_no_acepta_un_puerto(string host, bool valid) => Assert.Equal(valid, Deployment.HostPattern().IsMatch(host));
+
     [Fact]
     public void Conexion_con_LoginControl_exige_las_tres_variables_y_https_alcanzable()
     {

@@ -64,7 +64,7 @@ confirma, el modo directo (`Commands.cs`) los toma de las opciones. Un requisito
 | 1 | La operación falló (o `status`: no responde) | `OPERATION_FAILED`, `UNHEALTHY`, `NO_CERTIFICATE`, `AI_UNHEALTHY` |
 | 2 | Uso incorrecto: comando, opción o dato inválido o faltante | `USAGE`, `BACKUP_NOT_FOUND` |
 | 3 | Operación que reemplaza datos o reinicia sin `--yes` | `CONFIRMATION_REQUIRED` |
-| 4 | Falta un requisito | `DOCKER_UNAVAILABLE`, `NOT_INSTALLED`, `ENV_INVALID`, `ROOT_NOT_FOUND`, `CLI_NOT_PUBLISHED` |
+| 4 | Falta un requisito | `DOCKER_UNAVAILABLE`, `NOT_INSTALLED`, `ENV_INVALID`, `DATABASE_EXISTS` (hay una base de otra instalación y falta su `.env.prod`), `ROOT_NOT_FOUND`, `CLI_NOT_PUBLISHED` |
 
 | Menú | Comando directo | Qué hace |
 | --- | --- | --- |

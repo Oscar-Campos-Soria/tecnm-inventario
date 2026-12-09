@@ -262,8 +262,21 @@ internal sealed partial class Deployment(string root)
 
     // ------------------------------------------------------ instalar/actualizar
 
-    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")]
-    private static partial Regex HostPattern();
+    // Solo dígitos no es un host: casi siempre es el puerto escrito por error.
+    [GeneratedRegex("^(?![0-9]+$)[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")]
+    internal static partial Regex HostPattern();
+
+    private const string DbVolume = "tecnm-prod_pgdata";
+
+    /// <summary>PostgreSQL conserva la contraseña con la que se creó: un .env.prod nuevo sobre esa base deja a la API sin conexión.</summary>
+    private static void OrphanDatabaseGuard()
+    {
+        if (Shell.Capture("docker", ["volume", "inspect", DbVolume]).Code != 0) return;
+        throw new CliException(ExitCodes.NotReady, "DATABASE_EXISTS",
+            "Ya existe la base de datos de una instalación anterior, pero falta su database/.env.prod (ahí está su contraseña).",
+            "Recupera ese archivo. Si NO necesitas esos datos, bórralos: "
+            + $"docker rm -f tecnm-prod-web-1 tecnm-prod-api-1 tecnm-prod-db-1; docker volume rm {DbVolume}");
+    }
 
     public static string DefaultHost => Shell.LocalIPv4() ?? "localhost";
 
@@ -275,7 +288,8 @@ internal sealed partial class Deployment(string root)
         if (!File.Exists(EnvFile))
         {
             host = string.IsNullOrWhiteSpace(host) ? DefaultHost : host.Trim();
-            if (!HostPattern().IsMatch(host)) throw CliException.Usage($"«{host}» no es una IP o nombre válido (sin https:// ni puerto).", null);
+            if (!HostPattern().IsMatch(host)) throw CliException.Usage($"«{host}» no es una IP o nombre válido (sin https:// ni puerto; p. ej. localhost).", null);
+            OrphanDatabaseGuard();
             var fresh = ProdEnv.Generate(host, string.Join(',', ProdEnv.SplitList(adminEmails)), domains is null ? ProdEnv.DefaultDomains : string.Join(',', ProdEnv.SplitList(domains)));
             // Los accesos se pueden capturar después de instalar; si vienen, deben ser válidos.
             if (adminEmails is not null || domains is not null) AccessGuard(ProdEnv.Parse(fresh));
