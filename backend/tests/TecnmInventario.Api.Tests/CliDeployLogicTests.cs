@@ -65,6 +65,26 @@ public class CliDeployLogicTests
         Assert.NotEmpty(ProdEnv.AccessProblems(ProdEnv.Parse(ProdEnv.Generate("h", "ana@otro.com", "ejemplo.edu.mx"))));
     }
 
+    [Fact]
+    public void Contrasena_de_Admin_solo_acepta_la_correcta()
+    {
+        var hash = AdminPassword.Hash("una-clave-larga");
+        Assert.DoesNotContain("una-clave", hash);
+        Assert.True(AdminPassword.Verify("una-clave-larga", hash));
+        Assert.False(AdminPassword.Verify("otra-clave-larga", hash));
+        Assert.False(AdminPassword.Verify("", null));
+        Assert.False(AdminPassword.Verify("x", "no.es-un-hash"));
+    }
+
+    [Fact]
+    public void LoginControl_cuenta_como_conectado_solo_con_sus_tres_datos()
+    {
+        var env = new Dictionary<string, string> { ["LOGINCONTROL_BASE_URL"] = "https://login.test", ["LOGINCONTROL_API_KEY"] = "k" };
+        Assert.False(Deployment.IsCentralConfigured(env));
+        env["LOGINCONTROL_MODULE_ID"] = Guid.NewGuid().ToString();
+        Assert.True(Deployment.IsCentralConfigured(env));
+    }
+
     [Theory]
     [InlineData("localhost", true)]
     [InlineData("192.168.1.50", true)]

@@ -10,6 +10,8 @@ const ERRORS: Record<string, string> = {
   central_fallido: 'No se pudo completar el acceso desde LoginControl. Vuelve a abrir el inventario desde tu panel.',
   central_no_disponible: 'LoginControl no responde en este momento. Espera unos minutos y vuelve a intentarlo.',
   central_no_configurado: 'El acceso con cuenta institucional no está habilitado en este servidor.',
+  local_bloqueado: 'El acceso directo está bloqueado porque LoginControl ya está conectado. Entra con tu cuenta institucional.',
+  local_vencido: 'El enlace de administrador ya se usó o venció. Genera otro con tecnm, opción Admin.',
 }
 
 const route = useRoute()

@@ -82,6 +82,13 @@ public sealed partial class AuthService
 
     public const string ErrorUnavailable = "central_no_disponible";
 
+    public const string ErrorLocalBlocked = "local_bloqueado";
+
+    public const string ErrorLocalCode = "local_vencido";
+
+    /// <summary>Cuenta que crea la CLI (TecnmCli.Deployment.LocalAdminSql). El ":" impide que un correo genere el mismo usuario.</summary>
+    public const string LocalAdminUsername = "admin:local";
+
     private const string AdminRole = "ADMIN";
 
     private const string GeneralRole = "USUARIO_GENERAL";
@@ -326,7 +333,44 @@ public sealed partial class AuthService
         }, cancellationToken);
     }
 
-    
+    /// <summary>Canjea el código de la CLI por una sesión del administrador local. Con LoginControl configurado siempre se rechaza.</summary>
+    public async Task<CentralLoginResponse> LocalAdminLoginAsync(
+        LocalAdminLoginCommand command, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(command, cancellationToken);
+        return await _transactions.RunAsync<CentralLoginResponse>(async () =>
+        {
+            var http = _httpContextAccessor.HttpContext ?? throw new InvalidOperationException("No hay una petición HTTP activa.");
+            http.Response.Headers["Referrer-Policy"] = "no-referrer";
+            if (_options.LoginControl.IsConfigured) return Fail(ErrorLocalBlocked);
+            if (command.Code is null || !Secret().IsMatch(command.Code)) return Fail(ErrorLocalCode);
+
+            var user = await _context.AppUsers.Include(u => u.Role).FirstOrDefaultAsync(
+                u => u.Username == LocalAdminUsername && !u.IsDeleted && u.Status == "activo", cancellationToken);
+            if (user is null) return Fail(ErrorLocalCode);
+
+            var hash = AuthSessionIssuer.HashToken(command.Code);
+            var now = DateTime.UtcNow;
+            var codes = _context.CliAuthCodes.Where(c => c.CodeHash == hash && c.UserId == user.UserId);
+            // UPDATE condicionado: de dos peticiones simultáneas con el mismo código solo una entra.
+            if (await codes.Where(c => c.UsedAt == null && c.ExpiresAt > now)
+                    .ExecuteUpdateAsync(s => s.SetProperty(c => c.UsedAt, now), cancellationToken) != 1)
+                return Fail(ErrorLocalCode);
+
+            await _auditLog.LogAsync("cli_auth_codes", await codes.Select(c => c.CliAuthCodeId).SingleAsync(cancellationToken), "UPDATE",
+                new { Used = false }, new { Used = true, user.UserId, Source = "acceso local" }, cancellationToken);
+            _logger.LogWarning("Entrada del administrador local (LoginControl sin configurar)");
+
+            var session = await _sessions.IssueAsync(user, familyId: null, cancellationToken);
+            _hooks.OnCommit(() =>
+            {
+                _sessions.WriteCookies(session);
+                return Task.CompletedTask;
+            });
+            return new CentralLoginResponse(SpaUrl("/"));
+        }, cancellationToken);
+    }
+
     public async Task<AuthUserResponse> GetMeAsync(
         GetMeQuery query, CancellationToken cancellationToken)
     {
@@ -443,7 +487,8 @@ public sealed partial class AuthService
         }
 
         var user = current.User;
-        if (user.IsDeleted || user.Status != "activo")
+        if (user.IsDeleted || user.Status != "activo"
+            || (user.Username == LocalAdminUsername && _options.LoginControl.IsConfigured))
         {
             current.RevokedAt = now;
             await _context.SaveChangesAsync(cancellationToken);

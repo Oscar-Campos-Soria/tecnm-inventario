@@ -98,6 +98,13 @@ El simulador de desarrollo (`DevStub`) también responde `GET /api/modules/users
 sin el código. La CLI `tecnm` (en el servidor) lo canjea con un `UPDATE ... WHERE used_at IS NULL AND expires_at > now() ... RETURNING`
 que exige usuario activo con rol ADMIN y audita el uso (UPDATE); rechazo genérico si falla. La SPA lo ofrece en Perfil.
 
+## Administrador local (solo sin LoginControl)
+
+`GET /api/auth/local-admin?code=` abre la sesión de la cuenta `admin:local` con un código de 64 hex, de un solo uso y 1 minuto, que
+solo crea la CLI en el servidor (`tecnm` → Admin; inserta la cuenta la primera vez y el hash en `cli_auth_codes`). Se audita la
+creación y el uso. Si `Auth:LoginControl` está configurado se rechaza el enlace (`local_bloqueado`) y también cada petición y cada
+refresh de una sesión local que siguiera abierta. Código inválido, usado o vencido → `local_vencido`.
+
 ## Entradas de prueba (solo desarrollo)
 
 Con `Auth:LoginControl:DevStub=true` en Development, `GET /api/auth/providers` añade `devLogins`

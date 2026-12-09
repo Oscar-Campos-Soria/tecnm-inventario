@@ -70,9 +70,9 @@ Ok "tecnm.exe en $Dist"
 Step 'Registrando el comando tecnm'
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (-not $userPath) { $userPath = '' }
-if (-not (($userPath -split ';') -contains $Dist)) {
-    [Environment]::SetEnvironmentVariable('Path', ($userPath.TrimEnd(';') + ';' + $Dist).TrimStart(';'), 'User')
-}
+# Se quita el tecnm de otras copias del repositorio: si queda antes en el PATH, se abriría esa versión.
+$others = $userPath -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -notlike '*\backend\tools\TecnmCli\dist' }
+[Environment]::SetEnvironmentVariable('Path', ((@($others) + $Dist) -join ';'), 'User')
 [Environment]::SetEnvironmentVariable('TECNM_ROOT', $Root, 'User')
 $env:Path = "$env:Path;$Dist"
 $env:TECNM_ROOT = $Root

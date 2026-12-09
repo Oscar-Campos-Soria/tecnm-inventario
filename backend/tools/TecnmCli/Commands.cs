@@ -30,7 +30,7 @@ internal static class Commands
         ("sandbox seed [--count N] | sandbox clear --yes", "Cargar (100,000 de cada tipo por omisión) o borrar datos de prueba SBX en la BD de desarrollo"),
         ("sandbox urls", "URLs para entrar al sandbox como ADMIN y como USUARIO_GENERAL (simulador de LoginControl)"),
         ("ai status | ai install | ai test | ai disable", "Asistente IA por OmniRoute (proveedores externos)"),
-        ("ai keys list|add P|remove P --code-stdin", "API keys de proveedores (solo ADMIN: código de Perfil > Generar código para la CLI; stdin: el código y, en add, la key; --model M si no es nvidia/gemini)"),
+        ("ai keys list|add P|remove P --code-stdin", "API keys de proveedores (con LoginControl conectado, solo ADMIN: código de Perfil > Generar código para la CLI; stdin: el código y, en add, la key; --model M si no es nvidia/gemini)"),
         ("mail setup | mail test <correo> | mail disable", "Avisos de tickets por correo (SMTP; Microsoft 365: smtp.office365.com:587 con SMTP AUTH)"),
         ("help", "Esta ayuda"),
     ];
@@ -194,9 +194,10 @@ internal static class Commands
     {
         var action = args.Words.Count > 2 ? args.Words[2] : throw CliException.Usage("ai keys: usa list, add <proveedor> o remove <proveedor>.");
         NoMoreWords(args, action == "list" ? 3 : 4);
-        if (!args.Has("code-stdin")) throw CliException.Usage("Falta --code-stdin: el código se lee de la entrada. Genéralo en el sistema: Perfil > Generar código para la CLI.");
+        // Sin LoginControl nadie puede generar el código: no se exige.
+        if (d.CentralConfigured && !args.Has("code-stdin")) throw CliException.Usage("Falta --code-stdin: el código se lee de la entrada. Genéralo en el sistema: Perfil > Generar código para la CLI.");
         string Line(string prompt) => Console.IsInputRedirected ? (Console.In.ReadLine() ?? "").TrimEnd('\r') : Ui.Secret(prompt);
-        if (!d.RedeemCliCode(Line("Código para la CLI")))
+        if (args.Has("code-stdin") && Line("Código para la CLI") is var code && d.CentralConfigured && !d.RedeemCliCode(code))
             throw new CliException(ExitCodes.Failed, "ADMIN_REQUIRED", "Código incorrecto, usado o vencido.", $"Entra al inventario con LoginControl, ve a Perfil > Generar código para la CLI ({d.WebUrl}/profile).");
 
         string Provider() => args.Words.Count > 3 ? args.Words[3] : throw CliException.Usage($"ai keys {action}: falta el proveedor.");
