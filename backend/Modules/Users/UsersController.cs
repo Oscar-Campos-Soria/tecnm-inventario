@@ -29,4 +29,18 @@ public class UsersController : ControllerBase
         var result = await _service.GetUsersAsync(new GetUsersQuery(search, roleCodes, permission), cancellationToken);
         return Ok(result);
     }
+
+    /// <summary>Busca personas en LoginControl (alta previa al primer login).</summary>
+    [HttpGet("directory")]
+    [Authorize(Policy = "assets.update")]
+    public async Task<ActionResult<IReadOnlyList<DirectoryUserResponse>>> SearchDirectory(
+        [FromQuery] string? q, CancellationToken cancellationToken)
+        => Ok(await _service.SearchDirectoryAsync(new SearchDirectoryQuery(q), cancellationToken));
+
+    /// <summary>Da de alta (o liga) a la persona; idempotente.</summary>
+    [HttpPost("directory/{centralUserId:guid}/import")]
+    [Authorize(Policy = "assets.update")]
+    public async Task<ActionResult<ImportDirectoryUserResponse>> ImportDirectoryUser(
+        Guid centralUserId, CancellationToken cancellationToken)
+        => Ok(await _service.ImportDirectoryUserAsync(new ImportDirectoryUserCommand(centralUserId), cancellationToken));
 }

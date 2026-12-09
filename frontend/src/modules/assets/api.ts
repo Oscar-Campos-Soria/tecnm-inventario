@@ -23,6 +23,8 @@ import type {
   LocationItem,
   PagedResult,
   UserItem,
+  DirectoryUser,
+  DirectoryImportResult,
 } from './types'
 
 function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
@@ -75,6 +77,12 @@ export const assetsApi = {
   },
   users(search?: string) {
     return http.get<UserItem[]>(`/api/users${buildQuery({ search })}`)
+  },
+  searchDirectory(q: string) {
+    return http.get<DirectoryUser[]>(`/api/users/directory${buildQuery({ q })}`)
+  },
+  importDirectoryUser(centralUserId: string) {
+    return http.post<DirectoryImportResult>(`/api/users/directory/${encodeURIComponent(centralUserId)}/import`, {})
   },
   locations() {
     return http.get<LocationItem[]>('/api/locations')

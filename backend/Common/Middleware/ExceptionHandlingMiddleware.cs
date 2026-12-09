@@ -117,6 +117,15 @@ public class ExceptionHandlingMiddleware
                 "Acceso prohibido",
                 ForbiddenMessage);
         }
+        catch (Common.Errors.ExternalServiceUnavailableException ex)
+        {
+            _logger.LogWarning("Servicio externo no disponible en {Path}", context.Request.Path);
+            await WriteProblemDetailsAsync(
+                context,
+                HttpStatusCode.ServiceUnavailable,
+                "Servicio no disponible",
+                ex.Message);
+        }
         catch (KeyNotFoundException ex)
         {
             _logger.LogWarning("Recurso no encontrado en {Path}: {Reason}", context.Request.Path, ex.Message);

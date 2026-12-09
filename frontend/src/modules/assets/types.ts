@@ -243,3 +243,20 @@ export interface MyAssetTicket {
 }
 
 export type { AuditLogItem } from '../../shared/api/audit'
+
+export interface DirectoryUser {
+  centralUserId: string
+  fullName: string
+  email: string
+  enrollmentNumber: string | null
+  career: string | null
+  semester: number | null
+  localUserId: number | null
+}
+
+export interface DirectoryImportResult {
+  userId: number
+  fullName: string
+  email: string
+  created: boolean
+}

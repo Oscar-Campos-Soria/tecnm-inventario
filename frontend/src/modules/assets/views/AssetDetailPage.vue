@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { ApiError } from '../../../shared/api/http'
 import UiField from '../../../shared/components/UiField.vue'
 import UiButton from '../../../shared/components/UiButton.vue'
+import AssetDirectoryLookup from '../components/AssetDirectoryLookup.vue'
 import AssetComponentsSection from '../components/AssetComponentsSection.vue'
 import AssetDisposalSection from '../components/AssetDisposalSection.vue'
 import AssetDocumentsSection from '../components/AssetDocumentsSection.vue'
@@ -160,6 +161,14 @@ watch(
   { immediate: true },
 )
 onBeforeUnmount(() => clearTimeout(userTimer))
+
+// Persona dada de alta/elegida desde LoginControl: se agrega a la lista y se selecciona.
+function selectDirectoryUser(p: { userId: number; fullName: string }) {
+  if (!users.value.some((u) => u.userId === p.userId)) {
+    users.value = [{ userId: p.userId, username: '', firstName: p.fullName, lastName: '', roleCode: '', status: '' }, ...users.value]
+  }
+  assignmentForm.assignedTo = String(p.userId)
+}
 
 // Dado de baja es terminal: sin movimientos, asignaciones ni tickets nuevos.
 const isDisposed = computed(() => detail.value?.statusCode === 'DADO_DE_BAJA')
@@ -427,9 +436,10 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
             <select id="assigned-to" v-model="assignmentForm.assignedTo" :class="selectClass">
               <option value="">Selecciona un usuario</option>
               <option v-for="user in users" :key="user.userId" :value="String(user.userId)">
-                {{ user.firstName }} {{ user.lastName }} ({{ user.username }})
+                {{ user.firstName }} {{ user.lastName }}<template v-if="user.username"> ({{ user.username }})</template>
               </option>
             </select>
+            <AssetDirectoryLookup v-if="hasPermission('assets.update')" @select="selectDirectoryUser" />
           </div>
           <div>
             <label for="assignment-type" class="mb-1 block text-sm font-medium text-foreground">Tipo de asignación</label>

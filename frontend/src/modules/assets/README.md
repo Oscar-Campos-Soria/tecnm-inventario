@@ -36,7 +36,7 @@ Lista de activos y ficha detallada con movimientos de ubicación y asignaciones.
 
 `GET /api/assets`, `GET /api/assets/{id}`, `GET/POST /api/assets/{id}/movements`,
 `GET/POST /api/assets/{id}/assignments`, `POST .../assignments/{id}/return`,
-`GET /api/users`, `GET /api/locations`, `GET /api/catalogs`,
+`GET /api/users`, `GET /api/users/directory?q=`, `POST /api/users/directory/{centralUserId}/import`, `GET /api/locations`, `GET /api/catalogs`,
 `GET/POST /api/assets/{id}/components` (+ `/replace`, `/remove`, `DELETE`),
 `GET/POST /api/assets/{id}/software`, `POST .../software/{id}/uninstall`, `GET /api/software`.
 

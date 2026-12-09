@@ -14,3 +14,19 @@ public sealed record GetUsersResponse(
     string LastName,
     string RoleCode,
     string Status);
+
+/// <param name="Q">Texto a buscar en LoginControl: correo (con @), matrícula (sin espacios y con dígito) o nombre completo.</param>
+public sealed record SearchDirectoryQuery(string? Q);
+
+public sealed record DirectoryUserResponse(
+    Guid CentralUserId,
+    string FullName,
+    string Email,
+    string? EnrollmentNumber,
+    string? Career,
+    int? Semester,
+    long? LocalUserId);
+
+public sealed record ImportDirectoryUserCommand(Guid CentralUserId);
+
+public sealed record ImportDirectoryUserResponse(long UserId, string FullName, string Email, bool Created);

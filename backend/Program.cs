@@ -122,6 +122,7 @@ builder.Services.AddHttpClient<TecnmInventario.Api.Common.Ai.IAiClient,
 builder.Services.AddHttpClient("CentralLogin")
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<TecnmInventario.Api.Modules.Auth.CentralSessionValidator>();
+builder.Services.AddScoped<TecnmInventario.Api.Modules.Users.LoginControlDirectoryClient>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TecnmInventario.Api.Modules.BulkImport.AiImportJobs>();
 builder.Services.AddScoped<TecnmInventario.Api.Modules.BulkImport.AiImportProcessor>();

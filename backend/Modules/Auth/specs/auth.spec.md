@@ -75,6 +75,12 @@ Contrato: `specs/module-access.spec.md` y `module-integration.md` de RubenTecNM/
 - Arranque (fuera de Development, `SecurityStartupValidator`): con `BaseUrl` exige `https`, `ModuleId` y `ApiKey`.
   El cliente HTTP no sigue redirecciones. `Auth:LoginControl:DevStub` (solo Development) simula LoginControl.
 
+## Alta previa por un administrador
+
+Una persona puede darse de alta antes de su primer login (`POST /api/users/directory/{id}/import`, spec de Users). Crea la misma cuenta y vínculo que el alta automática (`CentralAccounts.CreateAsync`, compartido) pero sin depender de `Auth:AutoProvision`; en su primer login entra por el vínculo existente. El rol se sigue fijando en cada login según `Auth:AdminEmails`.
+
+El simulador de desarrollo (`DevStub`) también responde `GET /api/modules/users*` (dos personas ficticias; exige `Authorization` y `X-Module-Id`).
+
 ## Validación de sesión central
 
 - En las peticiones autenticadas la API consulta `POST {BaseUrl}/api/modules/validate-session` con
