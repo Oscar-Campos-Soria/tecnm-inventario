@@ -85,9 +85,13 @@ El simulador de desarrollo (`DevStub`) también responde `GET /api/modules/users
 
 - En las peticiones autenticadas la API consulta `POST {BaseUrl}/api/modules/validate-session` con
   `Authorization: Bearer ApiKey` y `{moduleId, userId, sessionId, expiresAt}`. `204` = vigente.
-- `401`, error de red o timeout → se deniega la petición y se revocan los refresh tokens de esa sesión central
-  (cerrar sesión en LoginControl o excluir al usuario cierra también el inventario).
-- Un "vigente" se recuerda 60 s por `sessionId` (`CentralSessionValidator`): un cierre central tarda hasta 60 s.
+- `401`, `403` o `404` (rechazo explícito) → se deniega la petición y se revocan los refresh tokens de esa sesión
+  central (cerrar sesión en LoginControl o excluir al usuario cierra también el inventario).
+- LoginControl no disponible (error de red, timeout u otro estado: 5xx, 429…) → NO se revoca: la sesión se conserva
+  hasta su vencimiento central (`cexp`, = `central_session_expires_at`) con un aviso en el log; ya vencida, se deniega
+  sin revocar. No hay cuenta de emergencia: quien no tenga sesión abierta no entra mientras LoginControl esté caído.
+- Un "vigente" (o "no disponible") se recuerda 60 s por `sessionId` (`CentralSessionValidator`): un cierre central
+  tarda hasta 60 s y una caída no se consulta en cada petición.
 
 ## Código para la CLI
 

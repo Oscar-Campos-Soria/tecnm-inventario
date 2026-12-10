@@ -318,13 +318,15 @@ public class CentralSessionValidationTests
         }
     }
 
-    private static async Task<(AuthenticationFailure, FakeCentral, TecnmInventarioDbContext)> RunAsync(Func<HttpStatusCode> status, int requests = 1)
+    private static async Task<(AuthenticationFailure, FakeCentral, TecnmInventarioDbContext)> RunAsync(
+        Func<HttpStatusCode> status, int requests = 1, CentralSession? central = null)
     {
+        var c = central ?? Central;
         var db = TestDb.Create();
         var now = DateTime.UtcNow;
         db.Roles.Add(new Role { RoleId = 4, Code = "USUARIO_GENERAL", Name = "Usuario", CreatedAt = now, UpdatedAt = now, Version = 1 });
         db.AppUsers.Add(new AppUser { UserId = 1, Username = "u", Email = "u@tecnm.mx", FirstName = "U", LastName = "P", RoleId = 4, Status = "activo", CreatedAt = now, UpdatedAt = now, Version = 1 });
-        db.RefreshTokens.Add(new RefreshToken { UserId = 1, TokenHash = "h", FamilyId = Guid.NewGuid(), ExpiresAt = now.AddDays(1), CreatedAt = now, CentralSessionId = Central.SessionId });
+        db.RefreshTokens.Add(new RefreshToken { UserId = 1, TokenHash = "h", FamilyId = Guid.NewGuid(), ExpiresAt = now.AddDays(1), CreatedAt = now, CentralSessionId = c.SessionId });
         db.SaveChanges();
 
         var fake = new FakeCentral(status);
@@ -341,8 +343,8 @@ public class CentralSessionValidationTests
             var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new(JwtRegisteredClaimNames.Sub, "1"), new(ClaimTypes.Role, "USUARIO_GENERAL"),
-                new(CentralSession.UserClaim, Central.UserId.ToString()), new(CentralSession.SessionClaim, Central.SessionId.ToString()),
-                new(CentralSession.ExpiresClaim, Central.ExpiresAt.ToString("O")),
+                new(CentralSession.UserClaim, c.UserId.ToString()), new(CentralSession.SessionClaim, c.SessionId.ToString()),
+                new(CentralSession.ExpiresClaim, c.ExpiresAt.ToString("O")),
             ], "test"));
             var ctx = new TokenValidatedContext(http, new AuthenticationScheme("Bearer", null, typeof(JwtBearerHandler)), new JwtBearerOptions())
                 { Principal = principal };
@@ -364,12 +366,55 @@ public class CentralSessionValidationTests
         Assert.NotNull(db.RefreshTokens.Single().RevokedAt);
     }
 
-    [Fact]
-    public async Task ValidateSession_error_de_red_deniega()
+    // Decisión D1: solo un rechazo explícito de LoginControl (401/403/404) cierra la sesión local.
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task ValidateSession_rechazo_explicito_falla_y_revoca(HttpStatusCode status)
     {
-        var (result, _, _) = await RunAsync(() => throw new HttpRequestException("sin red"));
+        var (result, _, db) = await RunAsync(() => status);
 
         Assert.True(result.Failed);
+        Assert.NotNull(db.RefreshTokens.Single().RevokedAt);
+    }
+
+    public static TheoryData<string> Caidas => ["red", "timeout", "500", "503", "429"];
+
+    private static Func<HttpStatusCode> Caida(string kind) => kind switch
+    {
+        "red" => () => throw new HttpRequestException("sin red"),
+        "timeout" => () => throw new TaskCanceledException("timeout"),
+        _ => () => (HttpStatusCode)int.Parse(kind),
+    };
+
+    [Theory]
+    [MemberData(nameof(Caidas))]
+    public async Task ValidateSession_LoginControl_caido_conserva_la_sesion_y_no_revoca(string kind)
+    {
+        var (result, _, db) = await RunAsync(Caida(kind));
+
+        Assert.False(result.Failed);
+        Assert.Null(db.RefreshTokens.Single().RevokedAt);
+    }
+
+    [Fact]
+    public async Task ValidateSession_LoginControl_caido_no_lo_llama_en_cada_peticion()
+    {
+        var (result, fake, _) = await RunAsync(Caida("red"), requests: 3);
+
+        Assert.False(result.Failed);
+        Assert.Equal(1, fake.Calls);
+    }
+
+    [Fact]
+    public async Task ValidateSession_LoginControl_caido_y_sesion_central_vencida_deniega_sin_revocar()
+    {
+        var expired = new CentralSession(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(-1));
+
+        var (result, _, db) = await RunAsync(Caida("red"), central: expired);
+
+        Assert.True(result.Failed);
+        Assert.Null(db.RefreshTokens.Single().RevokedAt);
     }
 
     [Fact]
