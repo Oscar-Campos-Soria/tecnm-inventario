@@ -34,7 +34,7 @@ mensaje → sesión (usuario, rol) → permisos del rol (BD) → registro filtra
         → consulta / accion → EJECUTOR: tool calling con SOLO las herramientas elegidas;
                               la primera vuelta exige llamar una (`tool_choice: required`);
                               las partes van como "Responde todo esto: 1) … 2) …"
-        → backend: valida argumentos, revisa el permiso otra vez, envía la query de Mediator (filtros por usuario)
+        → backend: valida argumentos, revisa el permiso otra vez, llama al método del service (filtros por usuario)
         → respuesta redactada solo con los datos devueltos
 ```
 
@@ -46,7 +46,7 @@ mensaje → sesión (usuario, rol) → permisos del rol (BD) → registro filtra
    ejecuta nada.
 3. Tool calling de OpenAI: el modelo pide una o varias herramientas en la misma vuelta.
 4. La API valida argumentos (listas cerradas, ubicación por catálogo, códigos exactos), **vuelve a revisar el
-   permiso** y envía la query de Mediator (sus validadores y filtros por usuario aplican igual que en pantalla).
+   permiso** y llama al método del service del módulo (sus validadores y filtros por usuario aplican igual que en pantalla).
    Argumento inválido → se le explica al modelo, que corrige.
 5. Hasta 4 vueltas o 120 s; consultas repetidas se reusan; si se acaban las vueltas, responde sin más herramientas.
 6. Resultados compactos (≤ 15 filas + total, ≤ 3000 caracteres) para caber en los 4096 tokens del turno.
@@ -64,7 +64,7 @@ mensaje → sesión (usuario, rol) → permisos del rol (BD) → registro filtra
 - `ask` y `status` traen `model`: el campo `model` de la respuesta del gateway (`AiClient`); `status.model` es el combo configurado y solo se usa mientras no hay respuesta. La cabecera muestra "modelo: …".
 - `Ia:ApiKey` (`IA_API_KEY`) acepta varias claves separadas por coma: round-robin atómico entre ellas y reintento con la siguiente ante 429, 5xx, timeout o error de red. Con una sola clave no cambia nada. Las claves no se registran.
 - Ticket guiado (USUARIO_GENERAL y cualquiera con `assistant.tickets.propose`): `TicketWizard.vue` (lógica pura en `ticketWizard.ts`) pregunta en 4 pasos (qué pasa y tipo, equipo de `/api/assets/mine` u "otro equipo"/"no sé", ubicación, urgencia), con chips y "Paso n de 4"; al final `TicketDraftCard`. Solo "Crear ticket" escribe (`POST /api/tickets`); marca, modelo, serie, inventario, tipo y ubicación del equipo registrado se ligan con `assetId` y se copian en la descripción junto con la marca `[Creado con Tecsito]`.
-- Los tickets creados con Tecsito se distinguen por esa marca en la descripción (`GetBriefingHandler.TicketTag`); una columna de origen queda propuesta en `scripts/_pendiente-tecsito.sql`.
+- Los tickets creados con Tecsito se distinguen por esa marca en la descripción (`AssistantService.TicketTag`, `[Creado con Tecsito]`); la columna de origen propuesta (D8: sin cambios de esquema por ahora) está en `plans/pendientes-dic9.md`.
 
 ## Registro de capacidades (`GET /api/assistant/capabilities`)
 

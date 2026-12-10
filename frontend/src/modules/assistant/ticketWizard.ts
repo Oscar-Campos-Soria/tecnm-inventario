@@ -8,7 +8,7 @@ export const WIZARD_TITLES = ['¿Qué pasa?', '¿Con qué equipo?', '¿Dónde es
 
 // Marca que Tecsito deja en la descripción: el resumen del admin cuenta con ella los tickets creados con Tecsito.
 // Debe coincidir con GetBriefingHandler.TicketTag (backend).
-// shortcut: marca en el texto porque tickets no tiene columna de origen; ver scripts/_pendiente-tecsito.sql.
+// shortcut: marca en el texto porque tickets no tiene columna de origen; ver plans/pendientes-dic9.md.
 export const TECSITO_TAG = '[Creado con Tecsito]'
 
 export function progressLabel(step: number): string {

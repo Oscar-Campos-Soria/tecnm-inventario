@@ -19,13 +19,13 @@ frontend/
 │   │   └── main.ts              # Entry point (monta tras la primera navegación)
 │   ├── modules/<modulo>/        # Un slice por dominio (aislado)
 │   │   ├── routes.ts            # Rutas del módulo (+ entrada de menú en meta.nav)
-│   │   ├── pages/               # Vistas (*.vue)
+│   │   ├── views/               # Vistas (*.vue)
 │   │   ├── components/          # Componentes del módulo
 │   │   ├── api.ts               # Llamadas al backend vía shared/api/http.ts
 │   │   ├── types.ts             # Tipos de la API
 │   │   └── README.md            # Especificación del slice (rutas, permisos, endpoints, reglas)
 │   └── shared/                  # Transversal, sin conocer el dominio
-│       ├── api/                 # http.ts (fetch + cookies + CSRF + refresh), auth.ts, documents.ts
+│       ├── api/                 # http.ts (axios + cookies + CSRF + refresh), auth.ts, documents.ts
 │       ├── components/          # UI kit: UiButton, UiModal, UiField, UiLoading, NavIcon, BrandMark, DocumentList
 │       ├── hooks/               # Composables: useAuth (sesión compartida)
 │       ├── styles/              # Tailwind (CSS-first, @theme)

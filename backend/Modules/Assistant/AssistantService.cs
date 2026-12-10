@@ -22,7 +22,7 @@ public sealed partial class AssistantService
 
     /// <summary>
     /// Marca que la tarjeta de Tecsito agrega al final de la descripción al crear el ticket.
-    /// shortcut: marca en el texto porque tickets no tiene columna de origen; si se agrega (scripts/_pendiente-tecsito.sql), filtrar por ella.
+    /// shortcut: marca en el texto porque tickets no tiene columna de origen; si se agrega (propuesta en plans/pendientes-dic9.md), filtrar por ella.
     /// </summary>
     public const string TicketTag = "[Creado con Tecsito]";
     public const int LatestCount = 5;

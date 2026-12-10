@@ -1,8 +1,10 @@
 # El sistema, roles y Tecsito
 
 ## Roles y qué puede hacer cada uno
-Hay dos roles. **ADMIN** (Administrador): control total; da de alta, mueve y asigna activos, atiende incidentes,
-tickets y mantenimientos, hace levantamientos, bajas, carga masiva, historial y reportes.
+Hay tres roles. **ADMIN** (Administrador): control total; da de alta, mueve y asigna activos, atiende incidentes,
+tickets y mantenimientos, hace levantamientos, bajas, carga masiva, historial y reportes, y decide quién es técnico.
+**TECNICO** (Técnico): ve y atiende todos los tickets, incidentes y mantenimientos; consulta activos, componentes,
+software, historial y ubicaciones.
 **USUARIO_GENERAL** (alumnos y maestros): ve sus equipos asignados y las ubicaciones, levanta y da seguimiento a sus
 propios tickets y usa a Tecsito; no ve incidentes. Lo que ves en el menú depende de tu rol.
 

@@ -77,7 +77,8 @@ programar, ve a [Desarrollo](#desarrollo): ahí no necesitas esta instalación.)
 | **Etiquetas QR** | Hoja carta en PDF con las etiquetas de los activos seleccionados |
 | **Reportes y dashboard** | Inventario, ubicaciones, incidentes, mantenimientos y licencias en Excel y PDF; alertas de vencidos |
 | **Historial** | Bitácora de auditoría y línea de tiempo por activo |
-| **Usuarios y roles** | Permisos por rol, personas de cada rol y permisos delegados con fecha de vencimiento |
+| **Usuarios** | El administrador asigna el rol Técnico; las cuentas nacen al entrar por LoginControl y los administradores salen de `ADMIN_EMAILS` |
+| **Avisos por correo** *(opcional)* | Correos de tickets (nuevo, comentario, resuelto) por SMTP. Apagado por defecto (`MAIL_ENABLED=false`; `tecnm mail setup`) |
 | **Asistente IA** *(opcional)* | "Pregúntale" y conversión de archivos a la carga masiva. Apagado por defecto |
 
 ---
@@ -219,11 +220,14 @@ Antes de encenderlo con datos institucionales reales, lee el [aviso de privacida
 
 | Rol | Puede |
 | --- | --- |
-| `ADMIN` | Todo: bajas, historial, reportes, carga masiva, software, compras, mantenimiento y tickets de todos |
+| `ADMIN` | Todo: bajas, historial, reportes, carga masiva, software, compras, mantenimiento, tickets de todos y asignar el rol Técnico |
+| `TECNICO` | Atiende: ve y gestiona todos los tickets, incidentes y mantenimientos (sin borrarlos); ve activos, componentes, software, historial y ubicaciones |
 | `USUARIO_GENERAL` | Solo lo suyo: crea tickets, "Mis equipos", ubicaciones y el asistente |
 
-No hay alta de usuarios ni de roles en la aplicación: la cuenta se crea sola en el primer login por LoginControl y el
-rol se recalcula en cada entrada (los correos de `ADMIN_EMAILS` son ADMIN; los demás, USUARIO_GENERAL). La matriz exacta está en `scripts/seed-permissions.sql` y en los `add-*-permission(s).sql`.
+La cuenta se crea sola en el primer login por LoginControl. En cada entrada, un correo (de un dominio permitido) que
+está en `ADMIN_EMAILS` es ADMIN; quien era ADMIN y ya no está pasa a USUARIO_GENERAL; un TECNICO o USUARIO_GENERAL
+conserva su rol. El rol Técnico lo asigna un ADMIN en **Usuarios** (`/users`). Los permisos de cada rol son fijos (sin
+pantalla para editarlos): los deja exactos `scripts/solo-logincontrol.sql`, el último script.
 
 ---
 
@@ -266,6 +270,11 @@ de pruebas, pon `SANDBOX_LOGINCONTROL_BASE_URL`, `SANDBOX_LOGINCONTROL_MODULE_ID
 (3) en la pantalla de inicio, recuadro **Modo prueba — solo desarrollo**: **Entrar como administrador** (`admin@test.local`) o
 **Entrar como usuario general** (`usuario@test.local`). Cierra sesión y entra con el otro cuando quieras. Sale del simulador de
 LoginControl de la API (`appsettings.Development.json`, `Auth:LoginControl:DevStub`); en producción ese recuadro no existe.
+
+**Probar el rol Técnico:** entra una vez con otro correo de prueba (p. ej.
+`http://localhost:5173/api/modules/dev-launch?email=tecnico@test.local`) para que se cree la cuenta; cierra sesión,
+entra como administrador, ve a **Usuarios** y cámbiale el rol a Técnico; vuelve a entrar con `tecnico@test.local`.
+El correo (`Mail:Enabled`) y la IA (`Ia:BaseUrl`) están apagados en desarrollo; el sistema funciona igual sin ellos.
 
 ```bash
 tecnm sandbox            # BD de desarrollo + API :5112 + pantallas :5173 (Enter detiene)
@@ -323,8 +332,12 @@ idempotentes:
 | 24 | `add-sso-auth-source.sql` | **Nuevo.** Cuentas SSO sin contraseña (alta por LoginControl) |
 | — | `seed-locations-demo.sql` | OPCIONAL, solo desarrollo: árbol de ejemplo |
 | — | `seed-assistant-demo.sql` | OPCIONAL, solo desarrollo: fabricantes y modelos de ejemplo |
-| — | `add-central-session.sql`, `add-cli-auth-codes.sql` | Sesión central de LoginControl y códigos de un solo uso de la CLI |
-| — | `solo-logincontrol.sql` | **Siempre el último.** Solo ADMIN y USUARIO_GENERAL; sin permisos de administración de usuarios |
+| 25 | `add-central-session.sql`, `add-cli-auth-codes.sql` | Sesión central de LoginControl y códigos de un solo uso de la CLI |
+| 26 | `add-mail-outbox.sql` | Bandeja de salida del correo (sin uso con el correo apagado) |
+| 27 | `add-timeline-views-and-row-locks.sql` | Vistas de línea de tiempo y bloqueo de fila del activo. **Antes de desplegar la API** |
+| 28 | `add-tecnico-role.sql` | **Nuevo.** Rol TECNICO y permisos `users.import`, `users.roles.assign` |
+| 29 | `solo-logincontrol.sql` | **Siempre el último.** Matriz fija de ADMIN, TECNICO y USUARIO_GENERAL; bajas lógicas auditadas, sin borrar filas (excepciones en el script) |
+| — | `check-migracion-logincontrol.sql` | Solo lectura: qué le falta a una BD existente y qué cambiaría `solo-logincontrol.sql` |
 
 Linux o macOS (Bash). Aplica los obligatorios en ese orden, leído de `scripts/README.md` para no duplicarlo:
 
@@ -481,7 +494,9 @@ definen; esta tabla es para quien despliega a mano.
 | `Ia:BaseUrl`, `Ia:Model`, `Ia:AssistantRouting` | appsettings / entorno | No (vacío = asistente apagado) |
 | `Ia:ApiKey` | user-secrets / entorno (`IA_API_KEY`) | Sí si hay asistente (la crea `tecnm ai install`) |
 | `Auth:LoginControl:BaseUrl`, `ModuleId`, `ApiKey` | entorno (`LOGINCONTROL_*`) | Sí: es el único acceso. Con `BaseUrl`, fuera de Development exige `https`, `ModuleId` y `ApiKey` |
-| `Auth:AdminEmails` | entorno (`ADMIN_EMAILS`, separados por comas) | Correos con rol ADMIN en cada login por LoginControl; cualquier otro entra como `USUARIO_GENERAL` (el rol se corrige y audita si cambia). El alta de cuentas es siempre automática y exige `Auth:AllowedEmailDomains` |
+| `Auth:AdminEmails` | entorno (`ADMIN_EMAILS`, separados por comas) | Correos (de un dominio permitido) con rol ADMIN en cada login por LoginControl; quien sale de la lista baja a `USUARIO_GENERAL`; TECNICO y USUARIO_GENERAL se respetan (cada cambio se audita). El alta de cuentas es siempre automática y exige `Auth:AllowedEmailDomains` |
+| `Mail:Enabled`, `Mail:Host`, `Mail:Port`, `Mail:User`, `Mail:From`, `Mail:HelpdeskAddress` | entorno (`MAIL_*`) | No (apagado por defecto; `tecnm mail setup`) |
+| `Mail:Password` | entorno (`MAIL_PASSWORD`, en `.env.prod`) | Sí si el correo está encendido |
 | `Auth:LoginControl:DevStub` | solo Development | LoginControl falso en el propio backend. Con `BaseUrl=http://localhost:5112`, un `ModuleId` GUID y una `ApiKey` cualquiera, abre `http://localhost:5173/api/modules/dev-launch?email=alguien@<dominio-permitido>`. El backend no arranca con esto fuera de Development |
 | `VITE_API_BASE_URL` | `frontend/.env` | No (vacío = mismo origen) |
 

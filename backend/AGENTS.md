@@ -6,7 +6,7 @@ Complementa el [AGENTS.md](../AGENTS.md) raíz (reglas obligatorias, seguridad, 
 
 - Organizar por vertical slice: cada módulo agrupa controller, service, DTOs, validadores y `specs/` en `Modules/<Feature>/`:
   `<F>Controller.cs`, `<F>Service.cs`, `<F>DTOs.cs`, `<F>Validators.cs` y `specs/<f>.spec.md`. Namespace plano `TecnmInventario.Api.Modules.<F>`.
-- Controllers delgados: transporte HTTP, política `[Authorize(Policy = "<permiso>")]` y códigos de respuesta; solo llaman a su `<F>Service`. No hay Mediator.
+- Controllers delgados: transporte HTTP, política `[Authorize(Policy = "<permiso>")]` y códigos de respuesta; solo llaman a services (el suyo y, si hace falta, el de otro módulo); sin lógica de negocio. No hay Mediator.
 - Los services (`<F>Service`) concentran reglas y consultas. Se registran solos por convención en `Program.cs` (clase `<F>Service` dentro de `Modules.<F>`); no hace falta registrarlos a mano.
 - Cada método público del service empieza con `await _validation.ValidateAsync(request, ct)` (`IValidationRunner`, FluentValidation) y, si escribe, envuelve el cuerpo en `_transactions.RunAsync(async () => { ... }, ct)` (`ITransactionRunner`). Los métodos que deciden según el activo gestionan su propia transacción con `AssetRowLock` (regla 19 del AGENTS raíz).
 - Los records Command/Query/Response viven en `<F>DTOs.cs`; no se devuelven entidades EF Core.

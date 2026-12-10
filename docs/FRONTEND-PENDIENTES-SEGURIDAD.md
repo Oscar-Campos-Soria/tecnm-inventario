@@ -138,30 +138,18 @@ Ocurre si la petición supera 5 MB + 64 KB. **Resuelto** en la capa compartida: 
 - `Content-Type` = tipo detectado; `Content-Disposition: attachment` con `filename*` UTF-8
   (`fileNameFrom` lo interpreta).
 
-## 5. Alta de usuarios (`POST /api/auth/register`, eliminado)
+## 5. Usuarios (alta previa y rol)
 
-Todos los textos de la tabla llegan por `errors` (400) salvo el 409 y el 403. **Resuelto** en la
-capa compartida: se muestra el primer mensaje de campo (los errores de validación del backend
-traen `detail`, ver sección 7). **Pendiente:** no existe pantalla de alta de usuarios.
+`POST /api/auth/register` ya no existe: las cuentas nacen al entrar por LoginControl. Quedan:
 
-| Caso | Mensaje |
-|---|---|
-| Usuario con acentos, ñ, espacios u otros símbolos | "El usuario solo puede contener letras sin acentos, números, punto, guion y guion bajo." |
-| Usuario con `@` | "El usuario no puede contener '@'." |
-| Usuario repetido (sin distinguir mayúsculas) | "Ese nombre de usuario ya está en uso." |
-| Correo con acentos o ñ | "El correo solo puede contener caracteres ASCII (sin acentos ni ñ)." |
-| Correo con formato no válido | "El correo no tiene un formato válido." |
-| Correo repetido (sin distinguir mayúsculas) | "Ese correo ya está registrado." |
-| Contraseña corta | "La contraseña debe tener al menos 8 caracteres." |
-| Contraseña > 72 bytes | "La contraseña no puede superar 72 bytes (las letras con acento, la ñ y los símbolos ocupan más de un byte)." |
-| **409**: dos altas simultáneas con el mismo nombre | "Ya existe un usuario con ese nombre." |
-| **409**: dos altas simultáneas con el mismo correo | "Ya existe un usuario con ese correo." |
-| **403**: sin permiso `users.manage` | ver sección 6 |
-
-- El usuario y el correo se **guardan en minúsculas**; la respuesta devuelve el valor normalizado.
-- Login: es indiferente a mayúsculas. Un valor con `@` se busca solo como correo. **400** si el
-  identificador supera 254 caracteres ("El usuario o correo no puede superar 254 caracteres.") o la
-  contraseña supera 1024 bytes ("La contraseña no puede superar 1024 bytes."): limitar en el cliente.
+- **Alta previa** desde la ficha del activo (`users.import`, solo ADMIN): `GET /api/users/directory?q=` y
+  `POST /api/users/directory/{id}/import`. **409** "Ya existe un usuario con ese nombre." / "Ya existe un usuario con ese
+  correo." si otra alta simultánea ganó la carrera; **503** si LoginControl no responde. **Resuelto**
+  (`AssetDirectoryLookup` muestra el `detail`).
+- **Asignar rol** en `/users` (`users.roles.assign`, solo ADMIN): `PUT /api/users/{id}/role`. **400** con el `detail`
+  (rol no asignable, cuenta ADMIN, la propia o borrada); **409** de versión con "Recargar". **Resuelto**
+  (`modules/users`).
+- **403**: ver sección 6.
 
 ## 6. 403 genérico
 

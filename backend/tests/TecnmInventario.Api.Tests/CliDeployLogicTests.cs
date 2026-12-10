@@ -165,6 +165,35 @@ public class CliDeployLogicTests
     }
 
     [Fact]
+    public void Orden_de_scripts_termina_con_el_rol_tecnico_y_solo_logincontrol_y_no_incluye_consultas_de_solo_lectura()
+    {
+        var order = SqlScripts.ProductionOrder(File.ReadAllText(RepoFile("scripts", "README.md"))).ToList();
+
+        Assert.Equal(["scripts/add-tecnico-role.sql", "scripts/solo-logincontrol.sql"], order.TakeLast(2));
+        Assert.True(order.IndexOf("scripts/add-timeline-views-and-row-locks.sql") < order.IndexOf("scripts/solo-logincontrol.sql"));
+        Assert.DoesNotContain(order, s => s.Contains("check-", StringComparison.Ordinal) || s.Contains("_pendiente", StringComparison.Ordinal));
+    }
+
+    // La guía de despliegue pedía un script ya eliminado (add-users-manage-permission.sql): con ON_ERROR_STOP la
+    // instalación manual se detenía ahí. Ningún documento de instalación cita un script que no exista.
+    [Theory]
+    [InlineData("README.md")]
+    [InlineData("AGENTS.md")]
+    [InlineData("docs", "DESPLIEGUE.md")]
+    [InlineData("scripts", "README.md")]
+    public void Los_documentos_de_instalacion_no_citan_scripts_inexistentes(params string[] document)
+    {
+        // Desde la raíz del repo (backend/ también tiene un AGENTS.md).
+        var root = Directory.GetParent(Path.GetDirectoryName(RepoFile("scripts", "README.md"))!)!.FullName;
+        var text = File.ReadAllText(Path.Combine([root, .. document]));
+        var cited = System.Text.RegularExpressions.Regex.Matches(text, @"(?<![\w/.-])(?:scripts/)?([a-z][a-z0-9_-]*\.sql)\b")
+            .Select(m => m.Groups[1].Value).Where(n => n != "database.sql").Distinct().ToList();
+
+        Assert.NotEmpty(cited);
+        Assert.All(cited, n => Assert.True(File.Exists(RepoFile("scripts", n)), $"{string.Join('/', document)} cita {n}, que no existe en scripts/"));
+    }
+
+    [Fact]
     public void Retencion_conserva_los_14_mas_nuevos_con_sus_documentos()
     {
         var start = new DateTime(2026, 1, 1, 2, 0, 0);

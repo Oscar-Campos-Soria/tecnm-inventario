@@ -28,8 +28,8 @@
 
   <!--
     Los scripts SQL se enlazan desde el repo y se copian al directorio de
-    salida. El fixture los lee desde AppContext.BaseDirectory/Sql: asÃ­ no hay
-    que buscar la raÃ­z del repositorio en tiempo de ejecuciÃ³n (los tests
+    salida. El fixture los lee desde AppContext.BaseDirectory/Sql: así no hay
+    que buscar la raíz del repositorio en tiempo de ejecución (los tests
     pueden correr desde bin/ o desde un paquete de resultados).
   -->
   <ItemGroup>

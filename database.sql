@@ -87,8 +87,8 @@ CREATE TABLE IF NOT EXISTS role_permissions (
 );
 
 -- FIX 5: un usuario = un solo rol, vía FK simple NOT NULL.
--- Solo dos roles (ADMIN, USUARIO_GENERAL); el rol lo fija la API en cada login por LoginControl
--- según Auth:AdminEmails (specs/auth.spec.md).
+-- Tres roles (ADMIN, TECNICO, USUARIO_GENERAL): ADMIN lo fija la API en cada login por LoginControl según
+-- Auth:AdminEmails; TECNICO lo asigna un ADMIN desde la app (backend/Modules/Users/specs/users.spec.md).
 CREATE TABLE IF NOT EXISTS app_users (
   user_id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   username       varchar(60) NOT NULL UNIQUE,

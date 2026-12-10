@@ -85,17 +85,20 @@ cookies son de primera parte.
 - Documentos subidos antes del Lote 5: se siguen descargando. Su tipo nunca se verificó
   por contenido y su nombre pudo guardarse crudo; la descarga sanitiza el nombre.
 
-## 6. Scripts SQL añadidos en el Lote 5
+## 6. Scripts SQL
 
-Se ejecutan **después** de los scripts base, en este orden (ver `scripts/README.md`):
+El orden completo y autoritativo está en `scripts/README.md` (el CLI `tecnm` lo lee de ahí al instalar y al
+actualizar). Notas de los que piden cuidado:
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f add-users-manage-permission.sql   # permiso users.manage (alta de usuarios)
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f add-app-users-lower-indexes.sql   # unicidad sin mayúsculas
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f add-tecnico-role.sql              # rol TECNICO, users.import, users.roles.assign
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f solo-logincontrol.sql             # SIEMPRE el último: matriz fija de permisos
 ```
 
-- `add-users-manage-permission.sql` necesita `roles` y `permissions` ya sembrados
-  (`seed-permissions.sql`). Sin él, **Register responde 403 incluso a ADMIN**.
+- `add-tecnico-role.sql` y `solo-logincontrol.sql` necesitan `roles` y `permissions` ya sembrados
+  (`seed-permissions.sql` y los scripts de permisos anteriores). `solo-logincontrol.sql` no borra filas
+  (bajas lógicas auditadas; excepciones documentadas en el propio script) y se puede repetir.
 - `add-app-users-lower-indexes.sql` falla, sin cambiar nada, si ya hay usuarios o correos
   que solo difieren en mayúsculas. Antes, comprueba:
   ```sql
@@ -106,8 +109,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f add-app-users-lower-indexes.sql   # u
 
 ## 7. Cachés: cuándo reiniciar la API
 
-- **Permisos por rol: 5 minutos.** Solo se invalida al asignar permisos desde la API. Tras
-  aplicar un script que cambia permisos (como `add-users-manage-permission.sql`) o cualquier
+- **Permisos por rol: 5 minutos.** Los permisos son fijos (no hay pantalla para cambiarlos). Tras
+  aplicar un script que cambia permisos (como `add-tecnico-role.sql` o `solo-logincontrol.sql`) o cualquier
   cambio de permisos por SQL, **reinicia la API** o espera 5 minutos.
 - **Estado del usuario por petición: 30 segundos** (`Security__SessionValidation__CacheSeconds`).
   Es lo máximo que un JWT vigente sigue funcionando tras desactivar, borrar o cambiar el rol
