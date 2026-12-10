@@ -128,6 +128,20 @@ public class CliDeployLogicTests
         Assert.Equal(TecnmInventario.Api.Modules.Auth.AuthSessionIssuer.HashToken("ABCD2345"), Deployment.HashCode("abcd 2345"));
     }
 
+    [Theory]
+    [InlineData("nvidia", null)]
+    [InlineData("nvapi-abc123", "parece una API key")]
+    [InlineData("sk-abc123", "parece una API key")]
+    [InlineData("0123456789abcdef0123456789abcdef", "parece una API key")]
+    [InlineData("open ai", "Nombre no válido")]
+    public void Proveedor_de_IA_distingue_una_clave_de_un_nombre(string provider, string? expected)
+    {
+        var problem = Deployment.ProviderProblem(provider);
+        if (expected is null) { Assert.Null(problem); return; }
+        Assert.Contains(expected, problem);
+        Assert.DoesNotContain(provider, problem);
+    }
+
     [Fact]
     public void Sandbox_pasa_la_clave_de_IA_solo_si_existe()
     {

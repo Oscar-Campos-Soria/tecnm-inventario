@@ -98,8 +98,8 @@ internal static class Menu
             case "8": Admins(d); break;
             case "A": AdminPanel(d); break;
             case "9":
-                var host = d.IsInstalled ? null : Ui.Ask("IP o nombre con el que entrarán los usuarios (sin puerto)", Deployment.DefaultHost);
-                d.Install(host);
+                if (d.IsInstalled) Reinstall(d);
+                else d.Install(Ui.Ask("IP o nombre con el que entrarán los usuarios (sin puerto)", Deployment.DefaultHost));
                 break;
             case "C": Certificate(d); break;
             case "O": Ports(d); break;
@@ -109,6 +109,15 @@ internal static class Menu
             case "I": Ai(d); break;
             default: Ui.Warn("Opción no válida."); break;
         }
+    }
+
+    /// <summary>Opción 9 con .env.prod ya creado: repite o completa la instalación, pero con aviso y respaldo.</summary>
+    private static void Reinstall(Deployment d)
+    {
+        Ui.Warn("El sistema ya está instalado. Tus datos y database/.env.prod se conservan.");
+        if (!Ui.Confirm($"Se respalda, se reconstruye con {d.PendingCommit() ?? "el código actual"} y se reinicia. ¿Continuar?")) return;
+        // Una instalación a medias puede no tener base que respaldar: se deja completar, pero solo si lo confirman.
+        if (d.Backup() || Ui.Confirm("No se pudo respaldar (normal si la instalación quedó a medias). ¿Continuar SIN respaldo?")) d.Install(null);
     }
 
     private static void Restore(Deployment d)
@@ -318,6 +327,7 @@ internal static class Menu
                 case "2":
                     var provider = Ui.Ask("Proveedor (nvidia, gemini, openai, mistral…)").Trim().ToLowerInvariant();
                     if (provider.Length == 0) break;
+                    if (Deployment.ProviderProblem(provider) is { } problem) { Ui.Warn(problem); break; }
                     var apiKey = Ui.Secret($"API key de {provider}");
                     var model = Deployment.HasDefaultModel(provider) ? null : Ui.Ask($"Modelo de {provider} (p. ej. gpt-4o-mini)");
                     d.AiKeyAdd(provider, apiKey, model);

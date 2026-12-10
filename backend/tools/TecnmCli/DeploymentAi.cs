@@ -46,6 +46,8 @@ internal sealed partial class Deployment
         // La API lee IA_API_KEY e IA_MODEL al arrancar.
         if (Shell.Stream("docker", Compose("up", "-d", "api")) != 0) return false;
         Ui.Ok("OmniRoute encendido; solo la API le habla por la red interna.");
+        // El sandbox también lee la clave solo al arrancar.
+        if (key.Length > 0 && Sandbox.IsRunning) Ui.Warn("El sandbox está abierto: reinícialo (Ctrl+C y tecnm sandbox) para que aparezca Tecsito.");
         if (providers == 0) { PanelHelp(); return true; }
         return AiTest();
     }
@@ -80,7 +82,7 @@ internal sealed partial class Deployment
                 var provider = Ui.Ask(connected.Count == 0 ? "Proveedor de IA (nvidia, gemini, openai, mistral…; Enter para omitir)"
                     : "Otro proveedor (Enter para terminar)").Trim().ToLowerInvariant();
                 if (provider.Length == 0) break;
-                if (!ProviderPattern().IsMatch(provider)) { Ui.Warn("Nombre no válido: minúsculas, números y guiones."); continue; }
+                if (ProviderProblem(provider) is { } problem) { Ui.Warn(problem); continue; }
                 var apiKey = Ui.Secret($"API key de {provider}");
                 var model = AiGateway.DefaultModelsFor(provider).Length > 0 ? null : Ui.Ask($"Modelo de {provider} (p. ej. gpt-4o-mini)");
                 if (apiKey.Trim().Length >= 8 && ConnectProvider(http, provider, apiKey, model)) connected.Add(provider);

@@ -21,6 +21,13 @@ internal sealed partial class Deployment
     [GeneratedRegex("^[a-z0-9][a-z0-9-]{1,40}$")]
     private static partial Regex ProviderPattern();
 
+    /// <summary>Qué está mal en el nombre del proveedor, o null si sirve. Nunca repite lo escrito: puede ser una clave.</summary>
+    internal static string? ProviderProblem(string provider) =>
+        provider.Length >= 30 || provider.StartsWith("nvapi-", StringComparison.OrdinalIgnoreCase) || provider.StartsWith("sk-", StringComparison.OrdinalIgnoreCase)
+            ? "Eso parece una API key. Primero escribe el nombre del proveedor (p. ej. nvidia); la clave se pide después."
+        : ProviderPattern().IsMatch(provider) ? null
+            : "Nombre no válido: minúsculas, números y guiones (p. ej. openai, gemini, nvidia, mistral).";
+
     // ------------------------------------------------------------ candado
 
     /// <summary>
@@ -108,9 +115,9 @@ internal sealed partial class Deployment
     /// <summary>Conecta (o reemplaza) la clave de un proveedor y mete su modelo al combo de la IA.</summary>
     public bool AiKeyAdd(string provider, string apiKey, string? model)
     {
-        Ui.Title($"Agregar API key de {provider}");
         provider = provider.Trim().ToLowerInvariant();
-        if (!ProviderPattern().IsMatch(provider)) throw CliException.Usage("Proveedor: minúsculas, números y guiones (p. ej. openai, gemini, nvidia, mistral).");
+        if (ProviderProblem(provider) is { } problem) throw CliException.Usage(problem);
+        Ui.Title($"Agregar API key de {provider}");
         if (apiKey.Trim().Length < 8) throw CliException.Usage("La API key está vacía o es demasiado corta.");
         using var http = OmniLogin();
         if (http is null) return false;
