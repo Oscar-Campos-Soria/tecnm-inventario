@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using TecnmCli.Tui;
 
 namespace TecnmCli;
 
@@ -73,15 +74,9 @@ internal static class Sandbox
                 started.Add(Launch("node", [Path.Combine("node_modules", "vite", "bin", "vite.js")], frontend, Path.Combine(logDir, "web.log")));
             }
 
-            Ui.Progress("Esperando a la API");
             // Si un proceso que lanzamos ya murió, no tiene caso esperar los 3 minutos.
-            for (var i = 0; i < 90 && !Shell.IsHealthy(ApiHealth, "") && !started.Any(p => p.HasExited); i++)
-            {
-                Ui.Progress(".");
-                Thread.Sleep(2000);
-            }
-            Ui.Progress("\n");
-            if (!Shell.IsHealthy(ApiHealth, ""))
+            if (!ProgressDisplay.WaitFor("Esperando a la API", () => Shell.IsHealthy(ApiHealth, ""), TimeSpan.FromMinutes(3), TimeSpan.FromSeconds(2),
+                giveUp: () => started.Any(p => p.HasExited)))
             {
                 Ui.Error($"La API no respondió. Revisa los logs en {logDir}.");
                 return false;

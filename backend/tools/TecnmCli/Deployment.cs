@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using TecnmCli.Tui;
 
 namespace TecnmCli;
 
@@ -62,6 +63,12 @@ internal sealed partial class Deployment(string root)
 
     public IReadOnlyList<string> BackupStamps() =>
         Directory.Exists(BackupDir) ? BackupFiles.Stamps(Directory.GetFiles(BackupDir).Select(Path.GetFileName)!) : [];
+
+    public IReadOnlyList<BackupInfo> Backups() => BackupStamps().Select(stamp =>
+    {
+        var (db, docs) = (new FileInfo(Path.Combine(BackupDir, BackupFiles.DbFile(stamp))), new FileInfo(Path.Combine(BackupDir, BackupFiles.DocsFile(stamp))));
+        return new BackupInfo(stamp, db.Length + (docs.Exists ? docs.Length : 0), docs.Exists);
+    }).ToList();
 
     /// <summary>Todo el estado como datos: lo usan el panel del menú, "tecnm status" y "tecnm status --json".</summary>
     public StatusInfo GetStatus(bool withContainers = true)
@@ -155,6 +162,15 @@ internal sealed partial class Deployment(string root)
         return Shell.Stream("docker", Compose("logs", "--tail", tail.ToString(CultureInfo.InvariantCulture), "api", "web")) == 0;
     }
 
+    /// <summary>Los mismos logs como líneas, para el visor del menú.</summary>
+    public IReadOnlyList<string> ReadLogs(int tail)
+    {
+        RequireInstalled();
+        var (code, output) = Shell.Capture("docker", Compose("logs", "--no-color", "--tail", tail.ToString(CultureInfo.InvariantCulture), "api", "web"));
+        if (code != 0) throw new IOException(output.Trim());
+        return output.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+    }
+
     // ------------------------------------------------------------- servicios
 
     public bool Start()
@@ -176,7 +192,7 @@ internal sealed partial class Deployment(string root)
         return Shell.Stream("docker", Compose("restart")) == 0 && WaitHealthy();
     }
 
-    private static bool DockerAvailable() => Shell.Capture("docker", ["info", "--format", "{{.ServerVersion}}"]).Code == 0;
+    public static bool DockerAvailable() => Shell.Capture("docker", ["info", "--format", "{{.ServerVersion}}"]).Code == 0;
 
     private static void RequireDocker()
     {
@@ -230,32 +246,26 @@ internal sealed partial class Deployment(string root)
 
     private bool WaitHealthy()
     {
-        Ui.Progress("Esperando a que la API responda");
-        for (var i = 0; i < 60; i++)
+        try
         {
-            if (IsHealthy())
+            if (ProgressDisplay.WaitFor("Esperando a que la API responda", IsHealthy, TimeSpan.FromMinutes(2), TimeSpan.FromSeconds(2)))
             {
-                Ui.Progress("\n");
                 Ui.Ok($"En línea: {WebUrl}");
                 return true;
             }
-            Ui.Progress(".");
-            Thread.Sleep(2000);
+            Ui.Error("La API no respondió en 2 minutos. Revisa los logs: tecnm logs.");
         }
-        Ui.Progress("\n");
-        Ui.Error("La API no respondió en 2 minutos. Revisa los logs: tecnm logs.");
+        // Se responde false en vez de dejar pasar la excepción: Restore todavía tiene que decir qué faltó.
+        catch (OperationCanceledException) { Ui.Warn("Dejaste de esperar: la API puede seguir arrancando."); }
         return false;
     }
 
     private bool WaitDatabase()
     {
         var env = Env;
-        for (var i = 0; i < 60; i++)
-        {
-            if (Shell.Capture("docker", Compose("exec", "-T", "db", "pg_isready", "-U", env["POSTGRES_USER"], "-d", env["POSTGRES_DB"])).Code == 0)
-                return true;
-            Thread.Sleep(1000);
-        }
+        if (ProgressDisplay.WaitFor("Esperando a la base de datos",
+            () => Shell.Capture("docker", Compose("exec", "-T", "db", "pg_isready", "-U", env["POSTGRES_USER"], "-d", env["POSTGRES_DB"])).Code == 0,
+            TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(1))) return true;
         Ui.Error("La base de datos no arrancó.");
         return false;
     }
@@ -311,7 +321,9 @@ internal sealed partial class Deployment(string root)
         }
 
         Ui.Title("Construyendo e iniciando contenedores");
-        if (Shell.Stream("docker", Compose("build")) != 0 || !Deploy()) return false;
+        if (Shell.Stream("docker", Compose("build")) != 0) return false;
+        OperationScope.Token.ThrowIfCancellationRequested();
+        if (!Deploy()) return false;
 
         Ui.Title("Listo");
         Ui.Info($"Pantallas: {WebUrl}");
@@ -339,8 +351,11 @@ internal sealed partial class Deployment(string root)
         CentralLoginGuard(Env);
         if (PendingCommit() is { } commit) Ui.Info($"Código a desplegar: {commit}  (haz git pull antes si hace falta)");
         if (!Backup()) { Ui.Error("Sin respaldo no se actualiza."); return false; }
+        OperationScope.Token.ThrowIfCancellationRequested();
 
         if (Shell.Stream("docker", Compose("build")) != 0) { Ui.Error("Falló la construcción; producción sigue con la versión anterior."); return false; }
+        // Último punto donde cancelar no deja nada a medias.
+        OperationScope.Token.ThrowIfCancellationRequested();
         return Deploy();
     }
 
@@ -364,18 +379,14 @@ internal sealed partial class Deployment(string root)
     {
         Ui.Title("Aplicando esquema y scripts");
         var order = SqlScripts.ProductionOrder(File.ReadAllText(Path.Combine(Root, "scripts", "README.md")));
-        foreach (var script in order)
+        var error = ProgressDisplay.Steps("Esquema y scripts", [.. order], script =>
         {
             using var file = File.OpenRead(Path.Combine(Root, script));
             var (code, output) = Shell.Capture("docker", Psql(), file);
-            if (code != 0)
-            {
-                Ui.Error($"{script} falló: {output.Trim()}");
-                return false;
-            }
-            Ui.Ok(script);
-        }
-        return true;
+            return code == 0 ? null : $"{script} falló: {output.Trim()}";
+        });
+        if (error is not null) Ui.Error(error);
+        return error is null;
     }
 
     // ------------------------------------------------------------- respaldos
@@ -391,7 +402,8 @@ internal sealed partial class Deployment(string root)
         var env = Env;
         var stamp = BackupFiles.Stamp(DateTime.Now);
         var dbFile = Path.Combine(BackupDir, BackupFiles.DbFile(stamp));
-        var code = Shell.PipeOut("docker", Compose("exec", "-T", "db", "pg_dump", "-Fc", "-U", env["POSTGRES_USER"], "-d", env["POSTGRES_DB"]), dbFile);
+        var code = ProgressDisplay.Busy("Respaldando la base de datos…", () =>
+            Shell.PipeOut("docker", Compose("exec", "-T", "db", "pg_dump", "-Fc", "-U", env["POSTGRES_USER"], "-d", env["POSTGRES_DB"]), dbFile));
         if (code != 0 || new FileInfo(dbFile).Length == 0)
         {
             File.Delete(dbFile);
@@ -401,7 +413,8 @@ internal sealed partial class Deployment(string root)
         Ui.Ok($"Base de datos: {Path.GetFileName(dbFile)} ({new FileInfo(dbFile).Length / 1024} KB)");
 
         var docsFile = Path.Combine(BackupDir, BackupFiles.DocsFile(stamp));
-        if (Shell.PipeOut("docker", Compose("exec", "-T", "api", "tar", "czf", "-", "-C", "/data", "documents"), docsFile) == 0)
+        if (ProgressDisplay.Busy("Respaldando los documentos…", () =>
+            Shell.PipeOut("docker", Compose("exec", "-T", "api", "tar", "czf", "-", "-C", "/data", "documents"), docsFile)) == 0)
             Ui.Ok($"Documentos: {Path.GetFileName(docsFile)} ({new FileInfo(docsFile).Length / 1024} KB)");
         else
         {
@@ -433,6 +446,7 @@ internal sealed partial class Deployment(string root)
         if (!BackupStamps().Contains(stamp))
             throw new CliException(ExitCodes.Usage, "BACKUP_NOT_FOUND", $"No existe el respaldo «{stamp}» en database/backups/.", "tecnm backup list");
         if (!Backup(protect: stamp)) { Ui.Error("No se pudo sacar el respaldo de seguridad: no se restaura."); return false; }
+        OperationScope.Token.ThrowIfCancellationRequested();
 
         Shell.Stream("docker", Compose("stop", "api"));
         int code;
@@ -590,6 +604,8 @@ internal sealed partial class Deployment(string root)
         Ui.Info("borra ca.crt y ca.key, y reinicia (tecnm restart). La validación pasará a usar los certificados del sistema.");
     }
 }
+
+internal sealed record BackupInfo(string Stamp, long Bytes, bool HasDocuments);
 
 internal sealed record ContainerInfo(string Service, string State, string Health, string Status);
 

@@ -61,8 +61,8 @@ programar, ve a [Desarrollo](#desarrollo): ahí no necesitas esta instalación.)
 
 ### Después de instalar: el acceso
 
-Mientras no conectes LoginControl solo se entra desde el servidor: `tecnm` → **A) Admin** → *Entrar al sistema como
-administrador*. Ese acceso se bloquea al conectar LoginControl, y la sección Admin pasa a pedir su contraseña.
+Mientras no conectes LoginControl solo se entra desde el servidor: `tecnm` → **E) Acceso al sistema**.
+Ese acceso se bloquea al conectar LoginControl, y la sección Administración pasa a pedir su contraseña.
 
 Para que entren los demás, registra el sitio (`https://<host>:6010`) en LoginControl y captura en
 `database/.env.prod` lo que te entregue, más los correos de quienes administran:
