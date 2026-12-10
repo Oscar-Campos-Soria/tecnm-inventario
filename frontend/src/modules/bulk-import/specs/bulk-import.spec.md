@@ -10,7 +10,7 @@ Dar de alta muchos activos desde un archivo Excel o CSV, revisándolo antes de g
 
 ## Flujos
 - Paso 1, "Llena la plantilla": "Descargar plantilla" (`template.xlsx`).
-- Paso 2, "Sube el archivo": acepta `.xlsx` o `.csv`; se revisa al instante (`preview`) y se muestra una tabla por número de fila con "Lista" o la lista de errores.
+- Paso 2, "Sube el archivo": acepta `.xlsx` o `.csv`; se revisa al instante (`preview`) y se muestra una tabla por número de fila con "Lista" o la lista de errores. Si el fabricante o el modelo no están en el catálogo, la fila avisa "Se creará el fabricante/modelo …" (no es error).
 - Casilla "Solo filas con errores" para filtrar la tabla; se marca sola si hay filas inválidas.
 - Paso 3, "Confirma": pide confirmación ("¿Dar de alta N activos? Quedan DISPONIBLES en las ubicaciones del archivo.") y ejecuta `commit`.
 - Tras la carga se pueden generar las etiquetas de los activos creados.

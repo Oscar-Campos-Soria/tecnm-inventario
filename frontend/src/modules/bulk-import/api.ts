@@ -7,6 +7,9 @@ export interface PreviewRow {
   typeName: string | null
   locationName: string | null
   errors: string[]
+  // No están en el catálogo: se crean al confirmar.
+  newManufacturer: string | null
+  newModel: string | null
 }
 
 export interface PreviewResult {

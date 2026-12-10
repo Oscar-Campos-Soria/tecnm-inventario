@@ -16,7 +16,10 @@ public sealed record CheckedRow(
     long? LocationId,
     string? SerialNumber,
     string? Hostname,
-    string? Notes)
+    string? Notes,
+    // No están en el catálogo: se crean al confirmar la carga.
+    string? NewManufacturer,
+    string? NewModel)
 {
     public bool IsValid => Errors.Count == 0;
 }
@@ -39,10 +42,10 @@ public sealed class AssetImportChecker
     {
         var types = await _context.AssetTypes.AsNoTracking().Where(t => !t.IsDeleted)
             .Select(t => new { t.AssetTypeId, t.Code, t.Name }).ToListAsync(ct);
-        var manufacturers = await _context.Manufacturers.AsNoTracking().Where(m => !m.IsDeleted)
-            .Select(m => new { m.ManufacturerId, m.Name }).ToListAsync(ct);
-        var models = await _context.Models.AsNoTracking().Where(m => !m.IsDeleted)
-            .Select(m => new { m.ModelId, m.ModelName, m.ManufacturerId }).ToListAsync(ct);
+        var manufacturers = await _context.Manufacturers.IgnoreQueryFilters(["SoftDelete"]).AsNoTracking()
+            .Select(m => new { m.ManufacturerId, m.Name, m.IsDeleted }).ToListAsync(ct);
+        var models = await _context.Models.IgnoreQueryFilters(["SoftDelete"]).AsNoTracking()
+            .Select(m => new { m.ModelId, m.ModelName, m.ManufacturerId, m.IsDeleted }).ToListAsync(ct);
         var locations = await _context.Locations.AsNoTracking()
             .Select(l => new { l.LocationId, l.Code, l.Name }).ToListAsync(ct);
 
@@ -70,18 +73,30 @@ public sealed class AssetImportChecker
             else if (type is null) errors.Add($"El tipo \"{typeText}\" no existe (usa el código o el nombre de la hoja Catálogos).");
 
             var manufacturerText = row[AssetImportParser.Manufacturer];
-            var manufacturer = manufacturerText is null ? null : manufacturers.FirstOrDefault(m => Same(m.Name, manufacturerText));
-            if (manufacturerText is not null && manufacturer is null) errors.Add($"El fabricante \"{manufacturerText}\" no existe.");
+            var manufacturer = manufacturers.FirstOrDefault(m => !m.IsDeleted && Same(m.Name, manufacturerText));
+            string? newManufacturer = null;
+            if (manufacturerText is not null && manufacturer is null)
+            {
+                // El nombre es único aun entre borrados: crearlo otra vez fallaría.
+                if (manufacturers.Any(m => Same(m.Name, manufacturerText))) errors.Add($"El fabricante \"{manufacturerText}\" está eliminado del catálogo.");
+                else if (manufacturerText.Length > DbFieldLengths.Manufacturers.Name) errors.Add($"El fabricante pasa de {DbFieldLengths.Manufacturers.Name} caracteres.");
+                else newManufacturer = manufacturerText;
+            }
 
             var modelText = row[AssetImportParser.Model];
             long? modelId = null;
+            string? newModel = null;
             if (modelText is not null)
             {
-                var candidates = models.Where(m => Same(m.ModelName, modelText)
-                    && (manufacturer is null || m.ManufacturerId == manufacturer.ManufacturerId)).ToList();
+                var matches = models.Where(m => Same(m.ModelName, modelText)
+                    && (manufacturerText is null || (manufacturer is not null && m.ManufacturerId == manufacturer.ManufacturerId))).ToList();
+                var candidates = matches.Where(m => !m.IsDeleted).ToList();
                 if (candidates.Count == 1) modelId = candidates[0].ModelId;
-                else if (candidates.Count == 0) errors.Add($"El modelo \"{modelText}\" no existe{(manufacturer is null ? "" : " para ese fabricante")}.");
-                else errors.Add($"Hay varios modelos \"{modelText}\"; indica también el fabricante.");
+                else if (candidates.Count > 1) errors.Add($"Hay varios modelos \"{modelText}\"; indica también el fabricante.");
+                // El nombre es único por fabricante aun entre borrados: crearlo otra vez fallaría.
+                else if (matches.Count > 0) errors.Add($"El modelo \"{modelText}\" está eliminado del catálogo.");
+                else if (modelText.Length > DbFieldLengths.Models.ModelName) errors.Add($"El modelo pasa de {DbFieldLengths.Models.ModelName} caracteres.");
+                else newModel = modelText;
             }
 
             var locationText = row[AssetImportParser.Location];
@@ -95,7 +110,7 @@ public sealed class AssetImportChecker
 
             return new CheckedRow(row.RowNumber, code, type?.Name, location?.Name, errors,
                 type?.AssetTypeId ?? 0, manufacturer?.ManufacturerId, modelId, location?.LocationId,
-                serial, hostname, row[AssetImportParser.Notes]);
+                serial, hostname, row[AssetImportParser.Notes], newManufacturer, newModel);
         }).ToList();
     }
 }

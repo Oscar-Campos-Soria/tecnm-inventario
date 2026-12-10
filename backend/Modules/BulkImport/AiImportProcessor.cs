@@ -80,7 +80,12 @@ public sealed class AiImportProcessor
             [AssetImportParser.Location] = Blank(a.Location),
         })).ToList();
         var checkedRows = await _checker.CheckAsync(rows, ct);
-        for (var i = 0; i < found.Count; i++) found[i].Warnings.AddRange(checkedRows[i].Errors);
+        for (var i = 0; i < found.Count; i++)
+        {
+            found[i].Warnings.AddRange(checkedRows[i].Errors);
+            if (checkedRows[i].NewManufacturer is { } maker) found[i].Warnings.Add($"Se creará el fabricante \"{maker}\"; revisa que esté bien escrito.");
+            if (checkedRows[i].NewModel is { } model) found[i].Warnings.Add($"Se creará el modelo \"{model}\"; revisa que esté bien escrito.");
+        }
 
         var result = await BuildWorkbookAsync(found, file.FileName, ct);
         job.Complete(result, found.Count, found.Count(a => a.Warnings.Count > 0));

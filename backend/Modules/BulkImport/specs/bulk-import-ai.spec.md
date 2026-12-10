@@ -61,7 +61,7 @@ modelo, serie y ubicación leídos) en segundos. Pendiente repetir la tabla comp
 - [x] Endpoints, cola y reglas con pruebas (`BulkImportAiTests`, IA simulada) y prueba real contra el modelo
 - [x] La conversión no escribe en la BD (activos y `audit_log` sin cambios)
 - [ ] Pantalla en `/bulk-import` (tarjeta "Conviértelo con IA" con progreso y descarga)
-- [ ] Crear fabricantes y modelos que no existen en el catálogo — hoy el usuario los da de alta antes de subir
+- [x] Crear fabricantes y modelos que no existen en el catálogo (al confirmar la carga; la columna `revisar` lo avisa)
 
 ## Implementación
 

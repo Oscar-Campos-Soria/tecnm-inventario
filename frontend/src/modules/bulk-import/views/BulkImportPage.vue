@@ -106,7 +106,7 @@ async function commit() {
       <li class="rounded-xl border border-border bg-card p-5">
         <p class="text-xs font-semibold text-secondary">Paso 1</p>
         <h2 class="font-display text-base font-semibold text-foreground">Llena la plantilla</h2>
-        <p class="mt-1 text-sm text-muted-foreground">Trae las columnas y una hoja con los tipos, ubicaciones y fabricantes válidos.</p>
+        <p class="mt-1 text-sm text-muted-foreground">Trae las columnas y una hoja con los tipos, ubicaciones válidos. Fabricante y modelo son libres: si no existen, se crean.</p>
         <UiButton class="mt-3" :disabled="busy !== null" @click="template">{{ busy === 'template' ? 'Descargando…' : 'Descargar plantilla' }}</UiButton>
       </li>
       <li class="rounded-xl border border-border bg-card p-5">
@@ -180,6 +180,8 @@ async function commit() {
                 <ul v-else class="list-disc space-y-0.5 pl-4 text-destructive-ink">
                   <li v-for="e in r.errors" :key="e">{{ e }}</li>
                 </ul>
+                <p v-if="r.newManufacturer" class="text-xs text-secondary">Se creará el fabricante "{{ r.newManufacturer }}".</p>
+                <p v-if="r.newModel" class="text-xs text-secondary">Se creará el modelo "{{ r.newModel }}".</p>
               </td>
             </tr>
           </tbody>

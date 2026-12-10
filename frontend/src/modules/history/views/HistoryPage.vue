@@ -67,6 +67,8 @@ const TABLE_LABEL: Record<string, string> = {
   inventory_sessions: 'Levantamiento',
   locations: 'Ubicación',
   maintenance_records: 'Mantenimiento',
+  manufacturers: 'Fabricante',
+  models: 'Modelo',
   roles: 'Rol',
   software: 'Programa',
   software_license_assignments: 'Asignación de licencia',
