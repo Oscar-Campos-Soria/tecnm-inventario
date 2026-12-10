@@ -99,13 +99,21 @@ internal static class ProdEnv
         .Split('\n')
         .Select(l => l.Trim())
         .Where(l => l.Length > 0 && !l.StartsWith('#') && l.Contains('='))
-        .Select(l => (Key: l[..l.IndexOf('=')].Trim(), Value: l[(l.IndexOf('=') + 1)..].Trim()))
+        .Select(l => (Key: l[..l.IndexOf('=')].Trim(), Value: Unquote(l[(l.IndexOf('=') + 1)..].Trim())))
         .GroupBy(p => p.Key)
         .ToDictionary(g => g.Key, g => g.Last().Value);
+
+    // Sin comillas simples, docker compose toma $x como variable y corta en " #".
+    private static string Quote(string value) => value.IndexOfAny(['$', '#', '"', '\\', ' ']) < 0 ? value : $"'{value}'";
+
+    private static string Unquote(string value) => value.Length >= 2 && value[0] == '\'' && value[^1] == '\'' ? value[1..^1] : value;
 
     /// <summary>Cambia (o agrega al final) una variable conservando el resto del archivo y sus comentarios.</summary>
     public static string Set(string text, string key, string value)
     {
+        if (value.Contains('\'') || value.Contains('\n') || value.Contains('\r'))
+            throw CliException.Usage($"{key} no puede llevar comillas simples ni saltos de línea.");
+        value = Quote(value);
         var lines = text.Split('\n').ToList();
         var i = lines.FindIndex(l => l.TrimStart().StartsWith(key + "=", StringComparison.Ordinal));
         if (i >= 0) lines[i] = $"{key}={value}";

@@ -30,6 +30,7 @@ internal static class Menu
         new("C", "Certificado HTTPS", "Instalación", "cert status | cert trust | cert renew --yes | cert help", "Vigencia, renovación y cómo confiar en él."),
         new("I", "Asistente IA", "Instalación", "ai status | ai install | ai test | ai disable", "Tecsito: proveedores, claves y prueba."),
         new("A", "Administración de claves", "Administración", null, "Toda la configuración, con contraseñas a la vista."),
+        new("V", "Editar configuración", "Administración", null, "Cambia database/.env.prod: LoginControl, administradores, correo e IA."),
         new("E", "Acceso al sistema", "Administración", null, "Abre el sistema en el navegador como administrador."),
         new("S", "Sandbox", "Desarrollo", "sandbox", "Copia de desarrollo en este equipo, con datos de prueba."),
         new("D", "Documentación", "Ayuda", null, "Guía de despliegue y README, aquí mismo."),
@@ -126,6 +127,7 @@ internal static class Menu
             case "A":
                 if (!AdminPanelGate(d)) return Outcome.Done;
                 return Show(d.ShowConfiguration);
+            case "V": return AdminPanelGate(d) ? EditEnv(d) : Outcome.Done;
             case "E": return AdminPanelGate(d) ? Result(d.OpenAsLocalAdmin()) : Outcome.Done;
             case "C": return Certificate(d);
             case "O": return Ports(d);
@@ -232,6 +234,56 @@ internal static class Menu
         }
         Ui.Info($"¿La olvidaste? Borra la línea {Deployment.AdminPanelKey} de database/.env.prod y vuelve a entrar aquí.");
         return false;
+    }
+
+    /// <summary>Los cambios se juntan y se guardan de una vez: LoginControl, por ejemplo, necesita sus tres datos.</summary>
+    private static Outcome EditEnv(Deployment d)
+    {
+        var changes = new Dictionary<string, string>();
+        while (true)
+        {
+            MenuItem[] items =
+            [
+                .. EnvEditor.Settings.Select(s => new MenuItem(s.Key, changes.ContainsKey(s.Name) ? $"{s.Name} *" : s.Name, s.Section, null,
+                    $"{s.Description} Guardado: {d.EnvDisplay(s)}")),
+                new("G", "Guardar y aplicar", "Cambios", null, "Guarda todo junto y reinicia lo necesario: unos segundos sin servicio.", Danger: true),
+                new("0", "Regresar", " "),
+            ];
+            var pending = changes.Count == 0 ? new Note("Sin cambios.", Tone.Muted) : new Note($"Sin guardar (*): {string.Join(", ", changes.Keys)}", Tone.Warning);
+            var key = Ui.Choose("Editar configuración", items,
+                [pending, new Note("Puertos: opción O. Host, base de datos y claves internas no se cambian aquí.", Tone.Muted)], "Cambios");
+            if (key == "G")
+            {
+                if (changes.Count == 0) { Ui.Warn("No hay cambios que guardar."); Ui.Pause(); continue; }
+                if (!Ui.Confirm($"Se guarda {string.Join(", ", changes.Keys)} y se vuelve a crear la API (si el sistema está apagado, se enciende). ¿Continuar?", danger: true)) continue;
+                try
+                {
+                    return Result(d.SaveEnv(changes));
+                }
+                // Datos incompletos: se corrigen sin volver a escribir lo demás.
+                catch (CliException ex) when (ex.ExitCode == ExitCodes.Usage && Ui.Interactive)
+                {
+                    Ui.Error(ex.Message);
+                    Ui.Pause();
+                    continue;
+                }
+            }
+            if (EnvEditor.Settings.FirstOrDefault(s => s.Key == key) is not { } setting)
+            {
+                if (changes.Count == 0 || !Ui.Interactive || Ui.Confirm("Hay cambios sin guardar. ¿Descartarlos?", danger: true)) return Outcome.Back;
+                continue;
+            }
+
+            Ui.Title(setting.Name);
+            Ui.Info($"{setting.Description}\nGuardado: {d.EnvDisplay(setting)}");
+            var question = "Valor nuevo (Enter = no cambiar, - = vaciar)";
+            var answer = (setting.Secret ? Ui.Secret(question) : Ui.Ask(question)).Trim();
+            if (answer.Length == 0) continue;
+            var value = answer == "-" ? "" : answer;
+            if (value.Contains('\'')) { Ui.Error("No puede llevar comillas simples."); Ui.Pause(); continue; }
+            if (value == d.EnvValue(setting.Name)) changes.Remove(setting.Name);
+            else changes[setting.Name] = value;
+        }
     }
 
     private static Outcome SandboxMenu(Deployment d)

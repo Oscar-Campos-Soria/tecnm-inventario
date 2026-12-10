@@ -64,8 +64,9 @@ programar, ve a [Desarrollo](#desarrollo): ahí no necesitas esta instalación.)
 Mientras no conectes LoginControl solo se entra desde el servidor: `tecnm` → **E) Acceso al sistema**.
 Ese acceso se bloquea al conectar LoginControl, y la sección Administración pasa a pedir su contraseña.
 
-Para que entren los demás, registra el sitio (`https://<host>:6010`) en LoginControl y captura en
-`database/.env.prod` lo que te entregue, más los correos de quienes administran:
+Para que entren los demás, registra el sitio (`https://<host>:6010`) en LoginControl y captura lo que te entregue, más
+los correos de quienes administran, en `tecnm` → **V) Editar configuración** (lo valida y lo aplica). A mano, en
+`database/.env.prod`:
 
 ```env
 LOGINCONTROL_BASE_URL=https://<LoginControl>
@@ -74,7 +75,7 @@ LOGINCONTROL_API_KEY=<clave del módulo>
 ADMIN_EMAILS=<correo institucional>,<otro>
 ```
 
-Aplícalo con `tecnm start` (no `restart`, que no relee el archivo). `tecnm admin` muestra lo que falte.
+Si lo editaste a mano, aplícalo con `tecnm start` (no `restart`, que no relee el archivo). `tecnm admin` muestra lo que falte.
 `ALLOWED_EMAIL_DOMAINS` ya viene con los dos dominios institucionales.
 
 ---
