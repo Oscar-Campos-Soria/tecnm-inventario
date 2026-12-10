@@ -62,13 +62,18 @@ public sealed class BulkImportService
             var status = await _context.AssetStatuses
                 .FirstAsync(s => s.Code == AssetStatusCodes.Disponible && !s.IsDeleted, cancellationToken);
             var now = DateTime.UtcNow;
+            var newManufacturers = await CreateManufacturersAsync(rows, command.File.FileName, now, cancellationToken);
+            rows = rows.Select(r => r.NewManufacturer is null
+                ? r
+                : r with { ManufacturerId = newManufacturers[r.NewManufacturer].ManufacturerId }).ToList();
+            var newModels = await CreateModelsAsync(rows, command.File.FileName, now, cancellationToken);
             var assets = rows.Select(r => new Asset
             {
                 InventoryCode = r.InventoryCode!,
                 AssetTypeId = r.AssetTypeId,
                 AssetStatusId = status.AssetStatusId,
                 ManufacturerId = r.ManufacturerId,
-                ModelId = r.ModelId,
+                ModelId = r.NewModel is null ? r.ModelId : newModels[ModelKey(r)].ModelId,
                 CurrentLocationId = r.LocationId,
                 SerialNumber = r.SerialNumber,
                 Hostname = r.Hostname,
@@ -101,6 +106,69 @@ public sealed class BulkImportService
             return new CommitImportResponse(assets.Count, assets.Select(a => a.AssetId).ToList());
     
         }, cancellationToken);
+    }
+
+    private async Task<Dictionary<string, Manufacturer>> CreateManufacturersAsync(
+        IReadOnlyList<CheckedRow> rows, string fileName, DateTime now, CancellationToken cancellationToken)
+    {
+        var manufacturers = rows.Where(r => r.NewManufacturer is not null).Select(r => r.NewManufacturer!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(name => name, name => new Manufacturer
+            {
+                Name = name,
+                CreatedAt = now,
+                UpdatedAt = now,
+                CreatedBy = _currentUser.UserId,
+                Version = 1
+            }, StringComparer.OrdinalIgnoreCase);
+        if (manufacturers.Count == 0) return manufacturers;
+
+        _context.Manufacturers.AddRange(manufacturers.Values);
+        await _context.SaveChangesAsync(cancellationToken);
+        foreach (var m in manufacturers.Values)
+        {
+            await _auditLog.LogAsync(
+                tableName: "manufacturers",
+                recordId: m.ManufacturerId,
+                action: "INSERT",
+                oldData: null,
+                newData: new { m.Name, m.Version, Source = "CARGA_MASIVA", File = fileName },
+                cancellationToken);
+        }
+        return manufacturers;
+    }
+
+    private static (long?, string) ModelKey(CheckedRow row) => (row.ManufacturerId, row.NewModel!.ToUpperInvariant());
+
+    // Un modelo por fabricante y nombre, aunque venga en varias filas; toma el tipo de la primera.
+    private async Task<Dictionary<(long?, string), Model>> CreateModelsAsync(
+        IReadOnlyList<CheckedRow> rows, string fileName, DateTime now, CancellationToken cancellationToken)
+    {
+        var models = rows.Where(r => r.NewModel is not null).DistinctBy(ModelKey).ToDictionary(ModelKey, r => new Model
+        {
+            ManufacturerId = r.ManufacturerId,
+            AssetTypeId = r.AssetTypeId,
+            ModelName = r.NewModel!,
+            CreatedAt = now,
+            UpdatedAt = now,
+            CreatedBy = _currentUser.UserId,
+            Version = 1
+        });
+        if (models.Count == 0) return models;
+
+        _context.Models.AddRange(models.Values);
+        await _context.SaveChangesAsync(cancellationToken);
+        foreach (var m in models.Values)
+        {
+            await _auditLog.LogAsync(
+                tableName: "models",
+                recordId: m.ModelId,
+                action: "INSERT",
+                oldData: null,
+                newData: new { m.ModelName, m.ManufacturerId, m.AssetTypeId, m.Version, Source = "CARGA_MASIVA", File = fileName },
+                cancellationToken);
+        }
+        return models;
     }
 
     
@@ -160,7 +228,7 @@ public sealed class BulkImportService
 
         // En su propia hoja: la carga solo lee la primera, así que el ejemplo nunca se importa como un equipo.
         var help = book.Worksheets.Add("Ejemplo");
-        help.Cell(1, 1).Value = "Llena la hoja Activos desde la fila 2. Amarillo = obligatorio. tipo: código o nombre; ubicacion: código; fabricante y modelo: nombre exacto.";
+        help.Cell(1, 1).Value = "Llena la hoja Activos desde la fila 2. Amarillo = obligatorio. tipo: código o nombre; ubicacion: código; fabricante y modelo: libres, si no existen se crean.";
         help.Cell(1, 1).Style.Font.SetItalic();
         for (var c = 0; c < example.Length; c++)
         {
@@ -195,7 +263,7 @@ public sealed class BulkImportService
         return new PreviewImportResponse(
             rows.Count,
             rows.Count(r => r.IsValid),
-            rows.Select(r => new PreviewRow(r.RowNumber, r.InventoryCode, r.TypeName, r.LocationName, r.Errors)).ToList());
+            rows.Select(r => new PreviewRow(r.RowNumber, r.InventoryCode, r.TypeName, r.LocationName, r.Errors, r.NewManufacturer, r.NewModel)).ToList());
     
     }
 

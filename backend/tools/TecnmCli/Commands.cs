@@ -30,6 +30,7 @@ internal static class Commands
         ("sandbox seed [--count N] | sandbox data | sandbox clear --yes", "Cargar (100,000 de cada tipo por omisión), contar por tabla o borrar datos de prueba SBX en la BD de desarrollo"),
         ("sandbox urls", "URLs para entrar al sandbox como ADMIN y como USUARIO_GENERAL (simulador de LoginControl)"),
         ("ai status | ai install | ai test | ai disable", "Asistente IA por OmniRoute (proveedores externos)"),
+        ("tecsito", "Hablar con Tecsito, el asistente, en esta terminal (Esc para salir)"),
         ("ai keys list|add P|remove P --code-stdin", "API keys de proveedores (con LoginControl conectado, solo ADMIN: código de Perfil > Generar código para la CLI; stdin: el código y, en add, la key; --model M si no es nvidia/gemini)"),
         ("mail setup | mail test <correo> | mail disable", "Avisos de tickets por correo (SMTP; Microsoft 365: smtp.office365.com:587 con SMTP AUTH)"),
         ("help", "Esta ayuda"),
@@ -170,6 +171,10 @@ internal static class Commands
                         return new CommandResult(SandboxData.Clear(), new { total = SandboxData.Count() });
                 }
                 throw CliException.Usage("sandbox: usa sandbox, sandbox seed [--count N], sandbox data, sandbox clear --yes o sandbox urls.");
+            case "tecsito":
+                NoMoreWords(args, 1);
+                // Con Ctrl+C también se sale ordenadamente (cierra la sesión).
+                using (new Tui.OperationScope()) return new CommandResult(d.Tecsito());
             case "ai" when args.Sub == "keys": return AiKeys(args, d);
             case "ai":
                 NoMoreWords(args, 2);

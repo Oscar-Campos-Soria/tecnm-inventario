@@ -1,12 +1,11 @@
 using System.Text;
+using TecnmCli.Tui;
 
 namespace TecnmCli;
 
-/// <summary>Una opción de menú: tecla (atajo), texto, sección y comando directo equivalente.</summary>
-internal sealed record MenuItem(string Key, string Label, string Section = "", string? Command = null);
-
 /// <summary>
-/// Entrada y salida de consola. Con --json no imprime nada: junta los mensajes y Program escribe un solo objeto.
+/// Entrada y salida de las operaciones: lo único de la interfaz que conocen Deployment y Sandbox. En una terminal delega en Tui/.
+/// Con --json no imprime nada: junta los mensajes y Commands escribe un solo objeto.
 /// Con stdin redirigido lee líneas (scripts y pruebas) y el menú se elige escribiendo la tecla.
 /// </summary>
 internal static class Ui
@@ -14,21 +13,50 @@ internal static class Ui
     public static bool Json { get; set; }
     public static List<CliMessage> Messages { get; } = [];
     /// <summary>Último error mostrado: es el "error" del JSON cuando una operación devuelve false.</summary>
-    public static string? LastError { get; private set; }
+    public static string? LastError { get; set; }
+
+    /// <summary>Hay una persona frente a una terminal que sabe mover el cursor.</summary>
+    public static bool Interactive => !Json && !Console.IsInputRedirected && !Console.IsOutputRedirected
+        && Environment.GetEnvironmentVariable("TERM") != "dumb";
+
+    // Lo que escribe una operación mientras se captura, para mostrarlo dentro de un panel o del visor.
+    [ThreadStatic] private static List<Note>? _captured;
+
+    public static List<Note> Capture(Action write)
+    {
+        var notes = _captured = [];
+        try { write(); }
+        finally { _captured = null; }
+        return notes;
+    }
 
     public static void Title(string text)
     {
-        if (!Json) Write($"\n== {text}", ConsoleColor.Cyan);
+        if (_captured is not null)
+        {
+            if (_captured.Count > 0) _captured.Add(new Note(""));
+            _captured.Add(new Note(text, Tone.Primary));
+        }
+        else if (Json) return;
+        else if (!Interactive) Write($"\n== {text}", ConsoleColor.Cyan);
+        else
+        {
+            var width = Math.Min(Terminal.Size.Width - 1, 90);
+            var title = Lines.Fit(text, Math.Max(width - 5, 1));
+            Console.WriteLine();
+            Terminal.Write([new Span("── ", Tone.Border), new Span(title, Tone.Primary), new Span($" {new string('─', Math.Max(width - title.Length - 4, 0))}", Tone.Border)]);
+            Console.WriteLine();
+        }
     }
 
-    public static void Ok(string text) => Emit("ok", text, "✓ ", ConsoleColor.Green);
-    public static void Warn(string text) => Emit("warn", text, "! ", ConsoleColor.Yellow);
-    public static void Info(string text) => Emit("info", text, "", null);
+    public static void Ok(string text) => Emit("ok", text, "✓", Tone.Success, ConsoleColor.Green);
+    public static void Warn(string text) => Emit("warn", text, "!", Tone.Warning, ConsoleColor.Yellow);
+    public static void Info(string text) => Emit("info", text, "", Tone.Text, null);
 
     public static void Error(string text)
     {
         LastError = text;
-        Emit("error", text, "✗ ", ConsoleColor.Red);
+        Emit("error", text, "✗", Tone.Danger, ConsoleColor.Red);
     }
 
     /// <summary>Salida de docker, git, etc. En modo JSON va a messages en vez de la pantalla.</summary>
@@ -43,44 +71,88 @@ internal static class Ui
         if (!Json) Console.Write(text);
     }
 
-    private static void Emit(string level, string text, string prefix, ConsoleColor? color)
+    private static void Emit(string level, string text, string icon, Tone tone, ConsoleColor? color)
     {
-        if (Json) { Messages.Add(new CliMessage(level, text)); return; }
-        if (color is null) Console.WriteLine(text);
-        else Write(prefix + text, color.Value);
+        var line = icon.Length == 0 ? text : $"{icon} {text}";
+        if (_captured is not null) _captured.AddRange(line.Split('\n').Where(l => l.Trim().Length > 0).Select(l => new Note(l.TrimEnd(), tone)));
+        else if (Json) Messages.Add(new CliMessage(level, text));
+        else if (color is null) Console.WriteLine(text);
+        else if (Interactive) NotificationService.Message(icon, tone, text);
+        else Write(line, color.Value);
     }
 
-    public static void Write(string text, ConsoleColor color, bool newLine = true)
+    private static void Write(string text, ConsoleColor color)
     {
         var previous = Console.ForegroundColor;
         Console.ForegroundColor = color;
-        if (newLine) Console.WriteLine(text); else Console.Write(text);
+        Console.WriteLine(text);
         Console.ForegroundColor = previous;
     }
 
+    // -------------------------------------------------------------- preguntas
+
     public static string Ask(string question, string? defaultValue = null)
     {
+        if (Interactive) Terminal.Write([new Span("? ", Tone.Primary)]);
         Console.Write(defaultValue is null ? $"{question}: " : $"{question} [{defaultValue}]: ");
-        var answer = Console.ReadLine()?.Trim() ?? string.Empty;
+        var line = Console.ReadLine();
+        // En una terminal, null es Ctrl+C: no debe contar como aceptar el valor por omisión.
+        if (line is null && Interactive)
+        {
+            // ReadLine regresa antes de que llegue el aviso de Ctrl+C: si la operación terminara ya, ese aviso cerraría tecnm.
+            OperationScope.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(1));
+            throw new OperationCanceledException();
+        }
+        var answer = line?.Trim() ?? string.Empty;
         return answer.Length == 0 && defaultValue is not null ? defaultValue : answer;
     }
 
-    public static bool Confirm(string question) =>
-        Ask($"{question} (s/n)", "n").StartsWith("s", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Sí o no con flechas, S/N o Esc (no). Empieza en No. danger = interrumpe el servicio o borra datos.</summary>
+    public static bool Confirm(string question, bool danger = false)
+    {
+        if (!Interactive) return Ask($"{question} (s/n)", "n").StartsWith("s", StringComparison.OrdinalIgnoreCase);
+
+        Console.WriteLine();
+        NotificationService.Message(danger ? "▲" : "?", danger ? Tone.Danger : Tone.Primary, question);
+        var yes = false;
+        while (true)
+        {
+            Console.Write('\r');
+            Terminal.Write(
+            [
+                new Span("  "), new Span(yes ? "  No  " : "❯ No  ", yes ? Tone.Muted : Tone.Selected),
+                new Span("  "), new Span(yes ? "❯ Sí  " : "  Sí  ", !yes ? Tone.Muted : danger ? Tone.SelectedDanger : Tone.Selected),
+            ]);
+            var key = Terminal.ReadKey().Key;
+            if (key is ConsoleKey.LeftArrow or ConsoleKey.RightArrow or ConsoleKey.UpArrow or ConsoleKey.DownArrow or ConsoleKey.Tab) yes = !yes;
+            bool? answer = key switch
+            {
+                ConsoleKey.Enter => yes,
+                ConsoleKey.S => true,
+                ConsoleKey.N or ConsoleKey.Escape => false,
+                _ => null,
+            };
+            if (answer is null) continue;
+            Console.WriteLine();
+            return answer.Value;
+        }
+    }
 
     /// <summary>Lee una contraseña sin mostrarla; Tab la muestra u oculta (la "lupa") mientras se escribe.</summary>
     public static string Secret(string question)
     {
-        Console.Write($"{question}: ");
         if (Console.IsInputRedirected)
+        {
+            Console.Write($"{question}: ");
             return Console.ReadLine() ?? string.Empty;
+        }
 
-        Write("(Tab = mostrar/ocultar) ", ConsoleColor.DarkGray, newLine: false);
+        Terminal.Write([new Span("? ", Tone.Primary), new Span($"{question}: "), new Span("(Tab = mostrar/ocultar) ", Tone.Muted)]);
         var buffer = new StringBuilder();
         var shown = false;
         while (true)
         {
-            var key = Console.ReadKey(intercept: true);
+            var key = Terminal.ReadKey();
             if (key.Key == ConsoleKey.Enter) break;
             if (key.Key == ConsoleKey.Tab)
             {
@@ -108,142 +180,31 @@ internal static class Ui
 
     public static void Pause()
     {
-        if (Console.IsInputRedirected) return;
-        Console.Write("\nPresiona Enter para volver al menú…");
-        Console.ReadLine();
+        if (!Interactive) return;
+        Console.WriteLine();
+        Terminal.Write(FooterNavigation.Line([("Enter", "volver al menú")], 40));
+        while (Terminal.ReadKey().Key is not (ConsoleKey.Enter or ConsoleKey.Escape)) { }
     }
 
     // ------------------------------------------------------------------ menú
 
-    private static bool Interactive => !Console.IsInputRedirected && !Console.IsOutputRedirected;
-
-    /// <summary>
-    /// Menú con flechas ↑↓ + Enter, atajo por tecla y Esc para volver. Devuelve la tecla elegida ("0" = salir).
-    /// header dibuja lo que va arriba (estado). Sin terminal (stdin redirigido) lee la tecla como texto.
-    /// </summary>
-    public static string Choose(string title, IReadOnlyList<MenuItem> items, Action? header = null)
+    /// <summary>Submenú con un panel de información fija. Devuelve la tecla elegida ("0" = regresar).</summary>
+    public static string Choose(string title, IReadOnlyList<MenuItem> items, IReadOnlyList<Note>? info = null, string infoTitle = "Información")
     {
-        if (!Interactive)
-        {
-            header?.Invoke();
-            Console.WriteLine();
-            foreach (var item in items) Console.WriteLine($"  {item.Key}) {item.Label}");
-            return Ask("Opción", "0").ToUpperInvariant();
-        }
-
-        var selected = 0;
-        while (true)
-        {
-            Console.Clear();
-            header?.Invoke();
-            Render(title, items, selected);
-            var key = Console.ReadKey(intercept: true);
-            switch (key.Key)
-            {
-                case ConsoleKey.UpArrow: selected = (selected + items.Count - 1) % items.Count; break;
-                case ConsoleKey.DownArrow: selected = (selected + 1) % items.Count; break;
-                case ConsoleKey.Home: selected = 0; break;
-                case ConsoleKey.End: selected = items.Count - 1; break;
-                case ConsoleKey.Enter: Console.Clear(); return items[selected].Key;
-                case ConsoleKey.Escape: Console.Clear(); return "0";
-                default:
-                    var typed = char.ToUpperInvariant(key.KeyChar).ToString();
-                    if (items.Any(i => i.Key == typed)) { Console.Clear(); return typed; }
-                    break;
-            }
-        }
+        if (!Interactive) return ChooseText(items, (info ?? []).Select(n => n.Text));
+        // Resumido: la primera línea y lo que pide atención.
+        List<Span[]> Info(int width, bool brief, TimeSpan now) =>
+            Lines.Wrap(info!.Where((n, i) => n.Text.Length > 0 && (!brief || i == 0 || n.Tone is Tone.Warning or Tone.Danger)), width);
+        return MenuView.Show(new MenuModel(title, items, info is null ? null : Info, () => infoTitle));
     }
 
-    private static void Render(string title, IReadOnlyList<MenuItem> items, int selected)
+    /// <summary>El menú sin terminal: se elige escribiendo la tecla.</summary>
+    public static string ChooseText(IReadOnlyList<MenuItem> items, IEnumerable<string> header)
     {
-        Write($"\n  {title}", ConsoleColor.White);
-        var section = "";
-        for (var i = 0; i < items.Count; i++)
-        {
-            var item = items[i];
-            if (item.Section != section)
-            {
-                section = item.Section;
-                Write($"\n  {section.ToUpperInvariant()}", ConsoleColor.DarkCyan);
-            }
-            if (i == selected)
-            {
-                Write("  ❯ ", ConsoleColor.Cyan, newLine: false);
-                var (fg, bg) = (Console.ForegroundColor, Console.BackgroundColor);
-                Console.BackgroundColor = ConsoleColor.DarkCyan;
-                Console.ForegroundColor = ConsoleColor.White;
-                Console.Write($" {item.Label,-34} ");
-                Console.BackgroundColor = bg;
-                Console.ForegroundColor = fg;
-                Write($"  {item.Key}", ConsoleColor.Cyan);
-            }
-            else
-            {
-                Console.Write($"     {item.Label,-34}  ");
-                Write(item.Key, ConsoleColor.DarkGray);
-            }
-        }
-        var command = items[selected].Command;
+        foreach (var line in header) Console.WriteLine(line);
         Console.WriteLine();
-        if (command is not null) Write($"  Sin menú: tecnm {command}", ConsoleColor.DarkGray);
-        Write("  ↑↓ moverse · Enter elegir · tecla = atajo · Esc volver", ConsoleColor.DarkGray);
-    }
-
-    // Letras de bloque (estilo "ANSI Shadow"), una por arreglo para que las columnas siempre cuadren.
-    private static readonly string[][] Letters =
-    [
-        ["████████╗", "╚══██╔══╝", "   ██║   ", "   ██║   ", "   ██║   ", "   ╚═╝   "],
-        ["███████╗", "██╔════╝", "█████╗  ", "██╔══╝  ", "███████╗", "╚══════╝"],
-        [" ██████╗", "██╔════╝", "██║     ", "██║     ", "╚██████╗", " ╚═════╝"],
-        ["███╗   ██╗", "████╗  ██║", "██╔██╗ ██║", "██║╚██╗██║", "██║ ╚████║", "╚═╝  ╚═══╝"],
-        ["███╗   ███╗", "████╗ ████║", "██╔████╔██║", "██║╚██╔╝██║", "██║ ╚═╝ ██║", "╚═╝     ╚═╝"],
-    ];
-
-    private static readonly ConsoleColor[] Gradient =
-        [ConsoleColor.Cyan, ConsoleColor.Cyan, ConsoleColor.DarkCyan, ConsoleColor.DarkCyan, ConsoleColor.Blue, ConsoleColor.DarkBlue];
-
-    /// <summary>"TECNM" en letras de bloque con degradado. En una terminal baja, una sola línea para que el menú quepa.</summary>
-    public static void Banner()
-    {
-        var tall = !Interactive || SafeHeight() >= 40;
-        Console.WriteLine();
-        if (tall)
-        {
-            for (var row = 0; row < Gradient.Length; row++)
-            {
-                // Relleno (█) con el degradado y bordes (╗║═) en azul oscuro: efecto de sombra.
-                Console.Write("  ");
-                foreach (var ch in string.Concat(Letters.Select(l => l[row])))
-                    Write(ch.ToString(), ch == '█' ? Gradient[row] : ConsoleColor.DarkBlue, newLine: false);
-                Console.WriteLine();
-            }
-            Write("  Inventario de activos tecnológicos", ConsoleColor.DarkGray);
-        }
-        else
-        {
-            Write("  ▌TECNM▐  ", ConsoleColor.Cyan, newLine: false);
-            Write("Inventario de activos tecnológicos", ConsoleColor.DarkGray);
-        }
-    }
-
-    private static int SafeHeight()
-    {
-        try { return Console.WindowHeight; }
-        catch (IOException) { return 50; }
-    }
-
-    /// <summary>Panel de estado con borde. Cada línea: (texto, color).</summary>
-    public static void Panel(IReadOnlyList<(string Text, ConsoleColor Color)> lines)
-    {
-        var width = Math.Max(lines.Max(l => l.Text.Length), 40) + 2;
-        Write($"  ╭{new string('─', width)}╮", ConsoleColor.DarkGray);
-        foreach (var (text, color) in lines)
-        {
-            Write("  │ ", ConsoleColor.DarkGray, newLine: false);
-            Write(text.PadRight(width - 1), color, newLine: false);
-            Write("│", ConsoleColor.DarkGray);
-        }
-        Write($"  ╰{new string('─', width)}╯", ConsoleColor.DarkGray);
+        foreach (var item in items) Console.WriteLine($"  {item.Key}) {item.Label}");
+        return Ask("Opción", "0").ToUpperInvariant();
     }
 }
 

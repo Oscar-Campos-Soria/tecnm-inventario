@@ -14,6 +14,16 @@ public static class DbFieldLengths
         public const int Hostname = 150;
     }
 
+    public static class Manufacturers
+    {
+        public const int Name = 150;
+    }
+
+    public static class Models
+    {
+        public const int ModelName = 150;
+    }
+
     public static class Roles
     {
         public const int Code = 40;

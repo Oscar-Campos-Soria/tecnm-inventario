@@ -68,7 +68,9 @@ export interface SessionDetail {
   startedAt: string
   endedAt: string | null
   summary: Partial<Record<RecordStatus, number>>
-  records: InventoryRecord[]
+  // Diferencias sin conciliar en todo el conteo (no solo en la página).
+  toReconcile: number
+  records: PagedResult<InventoryRecord>
   version: number
 }
 

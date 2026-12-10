@@ -50,13 +50,33 @@ Dos modos con la misma lógica (`Deployment`): ninguna operación pregunta nada;
 confirma, el modo directo (`Commands.cs`) los toma de las opciones. Un requisito que falta corta con
 `CliException` (código estable + pista); una operación que falla devuelve `false`.
 
-- **Interactivo:** `tecnm` o `tecnm menu`. Panel con estado (en línea, URL, días de certificado, último respaldo, IA),
-  opciones por sección (Servicio, Respaldos, Instalación, Desarrollo), flechas ↑↓ + Enter, atajo por tecla, Esc
-  vuelve; bajo la opción elegida muestra su comando directo. Mismas teclas que antes. Sin terminal (stdin
-  redirigido) lista las opciones y lee la tecla como texto.
+- **Interactivo:** `tecnm` o `tecnm menu`. Dashboard con el estado real (se vuelve a consultar cada 8 s; mientras no hay
+  respuesta dice "consultando"), opciones por sección, descripción y comando directo de la elegida. Flechas ↑↓ + Enter,
+  atajo por tecla, Esc regresa. Lo que interrumpe el servicio o borra datos pide confirmación, con "No" por omisión.
+  Ctrl+C durante una operación la cancela y regresa al menú; un segundo Ctrl+C cierra. Sin terminal (stdin redirigido)
+  lista las opciones y lee la tecla como texto.
 - **Directo:** `tecnm <comando> [opciones]`, sin preguntas. `--json`: nada en pantalla mientras trabaja (la salida
   de docker va a `messages`) y un solo objeto al final:
   `{"command","ok","exitCode","data","messages":[{"level","text"}],"error":{"code","message","hint"}|null}`.
+
+### Interfaz (`Tui/`)
+
+Las operaciones (`Deployment*`, `Sandbox*`) solo conocen la fachada `Ui`; nada de `Tui/` ejecuta operaciones. Cada vista es
+una función (datos, tamaño, tiempo) → líneas: se prueba sin terminal (`CliScreenTests`).
+
+| Archivo | Qué hace |
+| --- | --- |
+| `Theme` · `Lines` | Paleta por significado (no por color) · texto, paneles y columnas |
+| `Terminal` | Pantalla completa: escribe solo las líneas que cambian y lee el teclado en el mismo hilo |
+| `MenuView` · `NavigationMenu` (`MenuSection`) · `FooterNavigation` | Composición según el tamaño · lista por secciones con desplazamiento · teclas |
+| `AppHeader` · `StatusDashboard` (`StatusMonitor`) · `StatusIndicator` | Identidad y versión · estado y su consulta en segundo plano · símbolo de cada estado |
+| `LogViewer` · `BackupDashboard` | Logs en vivo, estado, documentación y comandos · resumen y lista de respaldos |
+| `ProgressDisplay` · `NotificationService` · `AnimationService` · `SplashScreen` | Spinner, espera y barra · avisos y resultado · animaciones en función del tiempo · inicio |
+| `OperationScope` | Cancelación con Ctrl+C |
+
+- Dependencia: **Spectre.Console** (MIT): colores RGB (los baja solo a 256, 16 o ninguno), spinner y barra de progreso.
+- `TECNM_NO_ANIM=1` apaga las animaciones; `NO_COLOR=1`, los colores.
+- La versión del encabezado es `<Version>` de `TecnmCli.csproj`.
 
 | Código de salida | Significado | `error.code` |
 | --- | --- | --- |
@@ -75,10 +95,12 @@ confirma, el modo directo (`Commands.cs`) los toma de las opciones. Un requisito
 | 6 | `backup` · `backup list` | `pg_dump -Fc` + `tar` de documentos en `database/backups/` (no se versiona); conserva 14 |
 | 7 | `restore --backup FECHA --yes` | Respaldo de seguridad (sin borrar por antiguo el elegido); en una transacción vacía el esquema `inventario` y carga el respaldo, también si es de una versión anterior; aplica `database.sql` + scripts y restaura documentos. El menú pide escribir `RESTAURAR` |
 | 8 | `admin [--admin-emails A,B] [--domains D]` | Sin opciones, muestra `ADMIN_EMAILS` y `ALLOWED_EMAIL_DOMAINS` de `.env.prod`; con ellas los cambia (misma validación que la instalación), y recrea la API. El rol se recalcula en el próximo login de cada persona. No crea usuarios ni contraseñas |
-| A | (solo menú) | Sección Admin: muestra toda la configuración y claves de `.env.prod`, y sin LoginControl abre el navegador como administrador local (enlace de un solo uso, 1 minuto; ver auth.spec). La primera vez se crea su contraseña (PBKDF2 en `ADMIN_PANEL_HASH`); se pide cuando las tres `LOGINCONTROL_*` están puestas, y entonces el acceso directo queda bloqueado por la API. El candado cubre el menú, no a quien puede leer `.env.prod` |
+| A · E | (solo menú) | Administración: **A** muestra toda la configuración y claves de `.env.prod`; **E**, sin LoginControl, abre el navegador como administrador local (enlace de un solo uso, 1 minuto; ver auth.spec). La primera vez se crea su contraseña (PBKDF2 en `ADMIN_PANEL_HASH`); se pide cuando las tres `LOGINCONTROL_*` están puestas, y entonces el acceso directo queda bloqueado por la API. El candado cubre el menú, no a quien puede leer `.env.prod` |
+| V | (solo menú) | Editar `.env.prod` tras el mismo candado que **A**: `LOGINCONTROL_*`, `ADMIN_EMAILS`, `ALLOWED_EMAIL_DOMAINS`, `MAIL_*`, `IA_API_KEY` e `IA_MODEL`. Los cambios se juntan, se validan (LoginControl completo o vacío, acceso, correo) y se aplican una vez con `up -d`; si la API no levanta, ofrece volver a lo anterior. Los secretos no se muestran. No edita `PUBLIC_HOST`, `POSTGRES_*`, `JWT_SECRET` ni `OMNIROUTE_*` (romperían la instalación); los puertos van en **O** |
 | C | `cert [status]` · `cert trust` · `cert renew --yes` · `cert help` | `trust` agrega la CA a las autoridades de confianza del usuario en Windows (pide confirmación al sistema; en otros SO muestra las instrucciones) y `instalar.ps1` lo ofrece cuando el host es localhost. `renew` regenera el del servidor con la misma CA; instrucciones para instalar `ca.crt` (Windows, Android, iPhone) o usar uno de sistemas |
 | P | `schedule-backup` | Respaldo diario 02:00 (`tecnm respaldar`): Programador de tareas (Windows) o crontab (Linux). `install` lo programa solo; `status` y el panel del menú avisan si falta |
 | I | `ai status \| install \| test \| disable` | Asistente IA por OmniRoute (ver abajo) |
+| T | `tecsito` | Chat con Tecsito a pantalla completa, con su icono animado (`Tui/TecsitoIcon.cs`, mismos píxeles que `TecsitoIcon.vue`; `TECNM_NO_ANIM=1` lo deja quieto). Solo en una terminal, sin `--json`. Usa `/api/assistant/*` con la sesión de `admin:local` (el acceso de **E**) y la cierra al salir; con LoginControl conectado no abre y manda a las pantallas. No crea tickets ni incidentes: si Tecsito prepara un borrador, avisa dónde registrarlo |
 | I → 5 | `ai keys list\|add P\|remove P --code-stdin` | API keys de proveedores (cualquiera que OmniRoute soporte). Sin LoginControl no pide nada; conectado, el menú pide la contraseña de la sección Admin y el comando directo exige un código de un solo uso: un ADMIN que entró por LoginControl lo genera en Perfil → Generar código para la CLI (`POST /api/cli/codes`; 8 caracteres, vigencia de 5 minutos, en `cli_auth_codes` solo se guarda su SHA-256, auditado). La CLI lo canjea con un único `UPDATE … WHERE used_at IS NULL AND expires_at > now() … RETURNING` que exige un usuario activo con rol ADMIN; rechazo genérico si falla (el menú da 3 intentos). Por stdin: el código y, en `add`, la key. OmniRoute solo devuelve las keys enmascaradas; `IA_API_KEY` es la única que se puede mostrar (opción 4 del submenú). Tab muestra/oculta lo que se escribe |
 | O | `ports \| ports set --web N --api N [--db N\|off] --yes` | Puertos de pantallas (`WEB_PORT`, 6010), proxy de la API (`API_PORT`, 6011) y base de datos (`DB_PORT`, vacío = sin publicar; con valor se suma `docker-compose.dbport.yml`, solo 127.0.0.1). Valida rango 1024-65535, que sean distintos, que no sea 20128 y que estén libres; reconstruye web (la SPA lleva el puerto de la API al compilar) y recrea api y db |
 | ? | `help` | Lista todos los comandos (en el menú, la tecla `?`) |

@@ -30,6 +30,9 @@ public static class InventoryRecordStatusCodes
     public const string NoEncontrado = "NO_ENCONTRADO";
     public const string Sobrante = "SOBRANTE";
 
+    /// <summary>Orden de la lista: primero lo que falta por atender.</summary>
+    public static readonly IReadOnlyList<string> DisplayOrder = [Pendiente, EnOtroLugar, Sobrante, NoEncontrado, Encontrado];
+
     public static string Of(DateTime? checkedAt, bool found, long? expectedLocationId, long? locationFoundId)
     {
         if (checkedAt is null) return Pendiente;

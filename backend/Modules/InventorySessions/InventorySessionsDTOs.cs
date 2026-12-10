@@ -33,7 +33,8 @@ public sealed record CreateInventorySessionCommand(string Name, long LocationId)
 
 public sealed record CreateInventorySessionResponse(long InventorySessionId, string Name, int ExpectedAssets, int Version);
 
-public sealed record GetInventorySessionByIdQuery(long InventorySessionId);
+/// <param name="Status">Solo los renglones con ese resultado (InventoryRecordStatusCodes); sin valor, todos.</param>
+public sealed record GetInventorySessionByIdQuery(long InventorySessionId, int PageNumber = 1, int PageSize = 20, string? Status = null);
 
 public sealed record InventoryRecordItem(
     long InventoryRecordId,
@@ -65,8 +66,10 @@ public sealed record InventorySessionDetail(
     string Status,
     DateTime StartedAt,
     DateTime? EndedAt,
+    // Del conteo completo, no de la página ni del filtro.
     IReadOnlyDictionary<string, int> Summary,
-    IReadOnlyList<InventoryRecordItem> Records,
+    int ToReconcile,
+    PagedResult<InventoryRecordItem> Records,
     int Version);
 
 public sealed record GetInventorySessionsQuery(int PageNumber, int PageSize);

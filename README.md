@@ -61,11 +61,12 @@ programar, ve a [Desarrollo](#desarrollo): ahí no necesitas esta instalación.)
 
 ### Después de instalar: el acceso
 
-Mientras no conectes LoginControl solo se entra desde el servidor: `tecnm` → **A) Admin** → *Entrar al sistema como
-administrador*. Ese acceso se bloquea al conectar LoginControl, y la sección Admin pasa a pedir su contraseña.
+Mientras no conectes LoginControl solo se entra desde el servidor: `tecnm` → **E) Acceso al sistema**.
+Ese acceso se bloquea al conectar LoginControl, y la sección Administración pasa a pedir su contraseña.
 
-Para que entren los demás, registra el sitio (`https://<host>:6010`) en LoginControl y captura en
-`database/.env.prod` lo que te entregue, más los correos de quienes administran:
+Para que entren los demás, registra el sitio (`https://<host>:6010`) en LoginControl y captura lo que te entregue, más
+los correos de quienes administran, en `tecnm` → **V) Editar configuración** (lo valida y lo aplica). A mano, en
+`database/.env.prod`:
 
 ```env
 LOGINCONTROL_BASE_URL=https://<LoginControl>
@@ -74,7 +75,7 @@ LOGINCONTROL_API_KEY=<clave del módulo>
 ADMIN_EMAILS=<correo institucional>,<otro>
 ```
 
-Aplícalo con `tecnm start` (no `restart`, que no relee el archivo). `tecnm admin` muestra lo que falte.
+Si lo editaste a mano, aplícalo con `tecnm start` (no `restart`, que no relee el archivo). `tecnm admin` muestra lo que falte.
 `ALLOWED_EMAIL_DOMAINS` ya viene con los dos dominios institucionales.
 
 ---
@@ -168,6 +169,7 @@ levantado:
 | Certificado HTTPS | `tecnm cert` · `tecnm cert trust` · `tecnm cert renew --yes` · `tecnm cert help` |
 | Programar el respaldo diario | `tecnm schedule-backup` (el instalador ya lo hace) |
 | Asistente IA | `tecnm ai install` · `status` · `test` · `disable` |
+| Hablar con Tecsito en la terminal | `tecnm tecsito` (Esc para salir; mientras LoginControl no esté conectado) |
 | API keys de la IA | `tecnm ai keys list` · `add <proveedor>` · `remove <proveedor>` (piden un código de ADMIN: Perfil → Generar código para la CLI) |
 | Desarrollar con recarga en caliente | `tecnm sandbox` |
 | Datos de prueba | `tecnm sandbox seed` (muestra el avance por tabla) · `tecnm sandbox data` (cuántos hay) · `tecnm sandbox clear --yes` · `tecnm sandbox urls` (cómo entrar como ADMIN y como usuario general) |

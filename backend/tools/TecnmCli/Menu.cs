@@ -1,147 +1,210 @@
+using System.Diagnostics;
+using System.Reflection;
+using TecnmCli.Tui;
+
 namespace TecnmCli;
 
 /// <summary>
-/// Modo interactivo: panel de estado + menú con flechas. Solo pide datos y confirma; cada opción llama a la
-/// misma operación de Deployment que su comando directo (que se muestra bajo el menú: "Sin menú: tecnm …").
+/// Modo interactivo: dashboard + navegación. Solo pide datos y confirma; cada opción llama a la misma operación de Deployment
+/// que su comando directo. Cómo se ve está en Tui/; qué hace, en Deployment y Sandbox.
 /// </summary>
 internal static class Menu
 {
-    // Mismas teclas que el menú anterior: quien ya lo usaba no tiene que aprender nada.
-    private static readonly MenuItem[] Main =
+    /// <summary>Cómo terminó una opción: Done = solo se vio o se canceló antes de empezar (no hay resultado que anunciar).</summary>
+    private enum Outcome { Back, Done, Ok, Failed }
+
+    // Las teclas de siempre: quien ya usaba el menú no tiene que aprender nada.
+    internal static readonly MenuItem[] Main =
     [
-        new("1", "Iniciar", "Servicio", "start"),
-        new("2", "Detener", "Servicio", "stop"),
-        new("3", "Reiniciar", "Servicio", "restart"),
-        new("4", "Estado y logs", "Servicio", "status   ·   tecnm logs"),
-        new("6", "Respaldar ahora", "Respaldos", "backup"),
-        new("7", "Restaurar un respaldo", "Respaldos", "restore --backup <fecha> --yes"),
-        new("P", "Programar respaldo diario", "Respaldos", "schedule-backup"),
-        new("9", "Instalar por primera vez", "Instalación", "install --host <ip>"),
-        new("5", "Actualizar a la versión actual", "Instalación", "update --yes"),
-        new("A", "Admin: ver claves y entrar al sistema", "Administrador", null),
-        new("8", "Administradores y dominios de correo", "Instalación", "admin [--admin-emails A,B] [--domains D]"),
-        new("O", "Puertos (web, API, base de datos)", "Instalación", "ports | ports set --web N --api N --db N --yes"),
-        new("C", "Certificado HTTPS", "Instalación", "cert status | cert trust | cert renew --yes | cert help"),
-        new("I", "Asistente IA", "Instalación", "ai status | ai install | ai test | ai disable"),
-        new("S", "Sandbox (desarrollo en este equipo)", "Desarrollo", "sandbox"),
-        new("?", "Ver todos los comandos", "Ayuda", "help"),
-        new("0", "Salir", " ", null),
+        new("1", "Iniciar", "Servicio", "start", "Enciende los contenedores y espera a que la API responda."),
+        new("2", "Detener", "Servicio", "stop", "Apaga el sistema. Los datos se conservan, pero nadie podrá entrar.", Danger: true),
+        new("3", "Reiniciar", "Servicio", "restart", "Apaga y enciende. El sistema deja de responder unos segundos.", Danger: true),
+        new("4", "Estado y logs", "Servicio", "status   ·   tecnm logs", "Logs en vivo de la API y la web, y el estado de cada contenedor."),
+        new("6", "Respaldar ahora", "Respaldos", "backup", "Guarda la base de datos y los documentos en database/backups/."),
+        new("7", "Restaurar respaldo", "Respaldos", "restore --backup <fecha> --yes", "Reemplaza TODOS los datos por los de un respaldo. Antes saca uno de seguridad.", Danger: true),
+        new("P", "Programar respaldo diario", "Respaldos", "schedule-backup", "Un respaldo automático cada día a las 02:00."),
+        new("9", "Instalar por primera vez", "Instalación", "install --host <ip>", "Crea la configuración, el certificado y los contenedores."),
+        new("5", "Actualizar versión", "Instalación", "update --yes", "Respalda, reconstruye con el código de esta carpeta y reinicia.", Danger: true),
+        new("8", "Administradores y dominios de correo", "Instalación", "admin [--admin-emails A,B] [--domains D]", "Quién entra como administrador y qué correos se aceptan."),
+        new("O", "Configuración de puertos", "Instalación", "ports | ports set --web N --api N --db N --yes", "Puertos de la web, la API y la base de datos."),
+        new("C", "Certificado HTTPS", "Instalación", "cert status | cert trust | cert renew --yes | cert help", "Vigencia, renovación y cómo confiar en él."),
+        new("I", "Asistente IA", "Instalación", "ai status | ai install | ai test | ai disable", "Tecsito: proveedores, claves y prueba."),
+        new("A", "Administración de claves", "Administración", null, "Toda la configuración, con contraseñas a la vista."),
+        new("V", "Editar configuración", "Administración", null, "Cambia database/.env.prod: LoginControl, administradores, correo e IA."),
+        new("E", "Acceso al sistema", "Administración", null, "Abre el sistema en el navegador como administrador."),
+        new("S", "Sandbox", "Desarrollo", "sandbox", "Copia de desarrollo en este equipo, con datos de prueba."),
+        new("T", "Hablar con Tecsito", "Ayuda", "tecsito", "Pregúntale al asistente por equipos, tickets o cómo se hace algo."),
+        new("D", "Documentación", "Ayuda", null, "Guía de despliegue y README, aquí mismo."),
+        new("?", "Comandos disponibles", "Ayuda", "help", "Todo lo que se puede hacer sin menú."),
+        new("0", "Salir", " "),
     ];
 
     public static int Run(Deployment d)
     {
+        var app = new AppInfo(typeof(Menu).Assembly.GetName().Version?.ToString(3) ?? "", d.PendingCommit()?.Split(' ')[0], Environment.MachineName);
+        var first = Ui.Interactive ? SplashScreen.Show(d, app) : null;
+        string? last = null;
         while (true)
         {
-            // Una consulta por vuelta: el panel se redibuja con cada flecha y no debe volver a llamar a docker.
-            var status = d.GetStatus();
-            var key = Ui.Choose("¿Qué quieres hacer?", Main, () => Header(status));
+            var key = ChooseMain(d, app, first, last);
+            (first, last) = (null, key);
             if (key is "0" or "") return ExitCodes.Ok;
-            try
-            {
-                Execute(key, d);
-            }
-            catch (CliException ex)
-            {
-                Ui.Error(ex.Message);
-                if (ex.Hint is not null) Ui.Info($"  → {ex.Hint}");
-            }
-            // Un archivo ocupado o un programa que no arranca no debe cerrar el menú.
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-            {
-                Ui.Error(ex.Message);
-            }
-            Ui.Pause();
+            RunOption(key, d);
             if (Console.IsInputRedirected && Console.In.Peek() == -1) return ExitCodes.Ok;
         }
     }
 
-    private static void Header(StatusInfo s)
+    private static string ChooseMain(Deployment d, AppInfo app, StatusInfo? first, string? last)
     {
-        var (state, color) = !s.DockerAvailable ? ("○ Docker no responde: inícialo", ConsoleColor.Red)
-            : !s.Installed ? ("○ No instalado: elige 9) Instalar por primera vez", ConsoleColor.Yellow)
-            : s.Healthy ? ($"● En línea   {s.WebUrl}", ConsoleColor.Green)
-            : ($"○ Detenido o sin responder   {s.WebUrl}", ConsoleColor.Red);
-        var cert = s.CertificateDaysLeft is { } days ? $"Certificado: {days} días" : "Certificado: no hay";
-        var ai = s.AiEnabled ? (s.AiHealthy ? "IA: ● lista" : "IA: ○ sin responder") : "IA: apagada";
-        Ui.Banner();
-        Console.WriteLine();
-        Ui.Panel(
-        [
-            (state, color),
-            ($"{cert}   ·   Último respaldo: {s.LastBackup ?? "ninguno"}   ·   {ai}",
-                s.CertificateDaysLeft is < 30 || s.LastBackup is null ? ConsoleColor.Yellow : ConsoleColor.Gray),
-            .. s.Services.Select(v => v.Running ? ($"● {v.Name,-20} {v.Where}", ConsoleColor.Green) : ($"○ {v.Name,-20} apagado", ConsoleColor.DarkGray)),
-            s.BackupScheduled ? ("Respaldo diario: ● programado (02:00)", ConsoleColor.Gray)
-                : ("Respaldo diario: ○ NO programado: elige P", ConsoleColor.Yellow),
-        ]);
+        if (!Ui.Interactive)
+            return Ui.ChooseText(Main, StatusDashboard.Rows(d.GetStatus()).Select(r => $"  {r.Label,-21} {r.Value}").Prepend($"TECNM · {AppInfo.Name} · {app.Context}"));
+        using var monitor = new StatusMonitor(() => d.GetStatus(), first);
+        return MenuView.Show(new MenuModel("Navegación", Main,
+            (width, brief, now) => StatusDashboard.Lines(monitor.Current, width, brief, now), () => monitor.Title, app), last);
     }
 
-    private static void Execute(string key, Deployment d)
+    private static void RunOption(string key, Deployment d)
+    {
+        var label = Main.FirstOrDefault(i => i.Key == key)?.Label ?? "";
+        var clock = Stopwatch.StartNew();
+        Ui.LastError = null;
+        using var scope = new OperationScope();
+        Outcome outcome;
+        try
+        {
+            outcome = Execute(key, d);
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = Outcome.Failed;
+        }
+        catch (CliException ex)
+        {
+            Ui.Error(ex.Message);
+            if (ex.Hint is not null) Ui.Info($"  → {ex.Hint}");
+            outcome = Outcome.Failed;
+        }
+        // Un archivo ocupado o un programa que no arranca no debe cerrar el menú.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Ui.Error(ex.Message);
+            outcome = Outcome.Failed;
+        }
+        var cancelled = scope.Cancelled;
+        // Desde aquí Ctrl+C vuelve a cerrar tecnm.
+        scope.Dispose();
+        if (outcome == Outcome.Back) return;
+        if (Ui.Interactive && outcome != Outcome.Done) NotificationService.Result(label, outcome == Outcome.Ok, cancelled, clock.Elapsed, Ui.LastError);
+        Ui.Pause();
+    }
+
+    private static Outcome Result(bool ok) => ok ? Outcome.Ok : Outcome.Failed;
+
+    private static Outcome Show(Action show)
+    {
+        show();
+        return Outcome.Done;
+    }
+
+    private static Outcome Execute(string key, Deployment d)
     {
         switch (key)
         {
-            case "1": d.Start(); break;
-            case "2": d.Stop(); break;
-            case "3": d.Restart(); break;
-            case "4":
-                var status = d.GetStatus();
-                d.Status(status);
-                if (status.Installed && status.DockerAvailable) { Ui.Title("Últimos logs"); d.Logs(); }
-                break;
+            case "1": Ui.Title("Iniciar"); return Result(d.Start());
+            case "2":
+                return Ui.Confirm("Se apaga el sistema y nadie podrá entrar hasta que lo inicies. ¿Detenerlo?", danger: true) ? Result(d.Stop()) : Outcome.Back;
+            case "3":
+                return Ui.Confirm("El sistema deja de responder mientras reinicia. ¿Continuar?", danger: true) ? Result(d.Restart()) : Outcome.Back;
+            case "4": return Logs(d);
             case "5":
-                var commit = d.PendingCommit();
-                if (Ui.Confirm($"Se respalda, se reconstruyen las imágenes con {commit ?? "el código actual"} y se reinicia. ¿Continuar?"))
-                    d.Update();
-                break;
-            case "6": d.Backup(); break;
-            case "7": Restore(d); break;
-            case "8": Admins(d); break;
-            case "A": AdminPanel(d); break;
+                return Ui.Confirm($"Se respalda, se reconstruyen las imágenes con {d.PendingCommit() ?? "el código actual"} y se reinicia. ¿Continuar?", danger: true)
+                    ? Result(d.Update()) : Outcome.Back;
+            case "6": return Result(d.Backup());
+            case "7": return Restore(d);
+            case "8": return Admins(d);
             case "9":
-                if (d.IsInstalled) Reinstall(d);
-                else d.Install(Ui.Ask("IP o nombre con el que entrarán los usuarios (sin puerto)", Deployment.DefaultHost));
-                break;
-            case "C": Certificate(d); break;
-            case "O": Ports(d); break;
-            case "?": ShowCommands(); break;
-            case "P": d.ScheduleBackup(); break;
-            case "S": SandboxMenu(d); break;
-            case "I": Ai(d); break;
-            default: Ui.Warn("Opción no válida."); break;
+                return d.IsInstalled ? Reinstall(d)
+                    : Result(d.Install(Ui.Ask("IP o nombre con el que entrarán los usuarios (sin puerto)", Deployment.DefaultHost)));
+            case "A":
+                if (!AdminPanelGate(d)) return Outcome.Done;
+                return Show(d.ShowConfiguration);
+            case "V": return AdminPanelGate(d) ? EditEnv(d) : Outcome.Done;
+            case "E": return AdminPanelGate(d) ? Result(d.OpenAsLocalAdmin()) : Outcome.Done;
+            case "C": return Certificate(d);
+            case "O": return Ports(d);
+            case "P": return Result(d.ScheduleBackup());
+            case "S": return SandboxMenu(d);
+            case "I": return Ai(d);
+            case "T": return d.Tecsito() ? Outcome.Back : Outcome.Failed;
+            case "D": return View("Documentación", Document(d, "Despliegue", "docs", "DESPLIEGUE.md"), Document(d, "README", "README.md"));
+            case "?": return View("Comandos de tecnm (sin menú)", new ViewerPage("Comandos", CommandHelp));
+            default: return Show(() => Ui.Warn("Opción no válida."));
         }
     }
 
+    // ---------------------------------------------------------------- visores
+
+    /// <summary>Visor en una terminal; sin ella, imprime las páginas una tras otra.</summary>
+    private static Outcome View(string title, params ViewerPage[] pages)
+    {
+        if (Ui.Interactive)
+        {
+            LogViewer.Show(title, pages);
+            return Outcome.Back;
+        }
+        foreach (var page in pages)
+        {
+            Ui.Title(page.Title);
+            foreach (var note in page.Load()) Ui.Info(note.Text);
+        }
+        return Outcome.Done;
+    }
+
+    private static Outcome Logs(Deployment d) => View("Estado y logs",
+        new ViewerPage("Logs en vivo", () => d.ReadLogs(500).Select(LogViewer.LogLine).ToList(), TimeSpan.FromSeconds(3), Follow: true),
+        new ViewerPage("Estado", () => Ui.Capture(() => d.Status(d.GetStatus())), TimeSpan.FromSeconds(5)));
+
+    private static ViewerPage Document(Deployment d, string title, params string[] path) => new(title, () =>
+        File.ReadAllLines(Path.Combine([d.Root, .. path])).Select(l => new Note(Lines.Clean(l), l.StartsWith('#') ? Tone.Primary : Tone.Text)).ToList());
+
+    private static List<Note> CommandHelp() =>
+    [
+        .. Commands.Help.SelectMany(h => new[] { new Note($"tecnm {h.Usage}", Tone.Info), new Note($"    {h.Description}") }),
+        new(""),
+        new("Opciones: --json (salida JSON) · --yes (confirma) · sin argumentos abre este menú.", Tone.Muted),
+    ];
+
+    // --------------------------------------------------------------- opciones
+
     /// <summary>Opción 9 con .env.prod ya creado: repite o completa la instalación, pero con aviso y respaldo.</summary>
-    private static void Reinstall(Deployment d)
+    private static Outcome Reinstall(Deployment d)
     {
         Ui.Warn("El sistema ya está instalado. Tus datos y database/.env.prod se conservan.");
-        if (!Ui.Confirm($"Se respalda, se reconstruye con {d.PendingCommit() ?? "el código actual"} y se reinicia. ¿Continuar?")) return;
+        if (!Ui.Confirm($"Se respalda, se reconstruye con {d.PendingCommit() ?? "el código actual"} y se reinicia. ¿Continuar?", danger: true)) return Outcome.Back;
         // Una instalación a medias puede no tener base que respaldar: se deja completar, pero solo si lo confirman.
-        if (d.Backup() || Ui.Confirm("No se pudo respaldar (normal si la instalación quedó a medias). ¿Continuar SIN respaldo?")) d.Install(null);
+        var backedUp = d.Backup();
+        OperationScope.Token.ThrowIfCancellationRequested();
+        if (!backedUp && !Ui.Confirm("No se pudo respaldar (normal si la instalación quedó a medias). ¿Continuar SIN respaldo?", danger: true)) return Outcome.Failed;
+        return Result(d.Install(null));
     }
 
-    private static void Restore(Deployment d)
+    private static Outcome Restore(Deployment d)
     {
-        var stamps = d.BackupStamps();
-        if (stamps.Count == 0) { Ui.Warn("No hay respaldos en database/backups/."); return; }
-        var items = stamps.Select((s, i) => new MenuItem((i + 1).ToString(), s, "Respaldos (el más nuevo arriba)", $"restore --backup {s} --yes"))
-            .Append(new MenuItem("0", "Volver", " ")).ToList();
-        var key = Ui.Choose("¿Cuál respaldo restaurar?", items);
-        var chosen = items.FirstOrDefault(i => i.Key == key && key != "0");
-        if (chosen is null) { Ui.Warn("Cancelado."); return; }
+        var backups = d.Backups();
+        if (backups.Count == 0) return Show(() => Ui.Warn("No hay respaldos en database/backups/."));
+        if (BackupDashboard.Choose(backups, d.BackupScheduled()) is not { } chosen) return Outcome.Back;
 
-        Ui.Warn($"Se reemplazarán TODOS los datos actuales por los del respaldo {chosen.Label}.");
-        if (Ui.Ask("Escribe RESTAURAR para confirmar") != "RESTAURAR") { Ui.Warn("Cancelado."); return; }
-        d.Restore(chosen.Label);
+        Ui.Warn($"Se reemplazarán TODOS los datos actuales por los del respaldo {BackupDashboard.Date(chosen)}.");
+        return Ui.Ask("Escribe RESTAURAR para confirmar") == "RESTAURAR" ? Result(d.Restore(chosen)) : Show(() => Ui.Warn("Cancelado."));
     }
 
-    private static void Admins(Deployment d)
+    private static Outcome Admins(Deployment d)
     {
         d.ShowAccess();
-        if (!Ui.Confirm("¿Cambiarlos?")) return;
+        if (!Ui.Confirm("¿Cambiarlos?")) return Outcome.Back;
         var emails = Ui.Ask("Correos de los administradores (separados por comas; vacío = no cambiar)");
         var domains = Ui.Ask("Dominios de correo permitidos (separados por comas; vacío = no cambiar)");
-        d.SetAccess(emails.Length == 0 ? null : emails, domains.Length == 0 ? null : domains);
+        return Result(d.SetAccess(emails.Length == 0 ? null : emails, domains.Length == 0 ? null : domains));
     }
 
     /// <summary>
@@ -150,6 +213,7 @@ internal static class Menu
     /// </summary>
     private static bool AdminPanelGate(Deployment d)
     {
+        if (!d.IsInstalled) { Ui.Warn("Instala el sistema primero (opción 9)."); return false; }
         if (!d.HasAdminPassword)
         {
             if (d.CentralConfigured && !AdminGate(d)) return false;
@@ -167,127 +231,155 @@ internal static class Menu
         Ui.Title("Solo administradores");
         for (var attempt = 1; attempt <= Deployment.CodeAttempts; attempt++)
         {
-            if (d.CheckAdminPassword(Ui.Secret("Contraseña de la sección Admin"))) return true;
+            if (d.CheckAdminPassword(Ui.Secret("Contraseña de la sección Administración"))) return true;
             Ui.Error($"Contraseña incorrecta ({attempt}/{Deployment.CodeAttempts}).");
         }
         Ui.Info($"¿La olvidaste? Borra la línea {Deployment.AdminPanelKey} de database/.env.prod y vuelve a entrar aquí.");
         return false;
     }
 
-    private static void AdminPanel(Deployment d)
+    /// <summary>Los cambios se juntan y se guardan de una vez: LoginControl, por ejemplo, necesita sus tres datos.</summary>
+    private static Outcome EditEnv(Deployment d)
     {
-        if (!d.IsInstalled) { Ui.Warn("Instala el sistema primero (opción 9)."); return; }
-        if (!AdminPanelGate(d)) return;
+        var changes = new Dictionary<string, string>();
         while (true)
         {
             MenuItem[] items =
             [
-                new("1", "Ver toda la configuración y las claves", "Admin"),
-                new("2", d.CentralConfigured ? "Abrir el sistema (entras con LoginControl)" : "Entrar al sistema como administrador", "Admin"),
-                new("0", "Volver", " "),
+                .. EnvEditor.Settings.Select(s => new MenuItem(s.Key, changes.ContainsKey(s.Name) ? $"{s.Name} *" : s.Name, s.Section, null,
+                    $"{s.Description} Guardado: {d.EnvDisplay(s)}")),
+                new("G", "Guardar y aplicar", "Cambios", null, "Guarda todo junto y reinicia lo necesario: unos segundos sin servicio.", Danger: true),
+                new("0", "Regresar", " "),
             ];
-            switch (Ui.Choose("Admin", items))
+            var pending = changes.Count == 0 ? new Note("Sin cambios.", Tone.Muted) : new Note($"Sin guardar (*): {string.Join(", ", changes.Keys)}", Tone.Warning);
+            var key = Ui.Choose("Editar configuración", items,
+                [pending, new Note("Puertos: opción O. Host, base de datos y claves internas no se cambian aquí.", Tone.Muted)], "Cambios");
+            if (key == "G")
             {
-                case "1": d.ShowConfiguration(); break;
-                case "2": d.OpenAsLocalAdmin(); break;
-                default: return;
+                if (changes.Count == 0) { Ui.Warn("No hay cambios que guardar."); Ui.Pause(); continue; }
+                if (!Ui.Confirm($"Se guarda {string.Join(", ", changes.Keys)} y se vuelve a crear la API (si el sistema está apagado, se enciende). ¿Continuar?", danger: true)) continue;
+                try
+                {
+                    return Result(d.SaveEnv(changes));
+                }
+                // Datos incompletos: se corrigen sin volver a escribir lo demás.
+                catch (CliException ex) when (ex.ExitCode == ExitCodes.Usage && Ui.Interactive)
+                {
+                    Ui.Error(ex.Message);
+                    Ui.Pause();
+                    continue;
+                }
             }
-            Ui.Pause();
+            if (EnvEditor.Settings.FirstOrDefault(s => s.Key == key) is not { } setting)
+            {
+                if (changes.Count == 0 || !Ui.Interactive || Ui.Confirm("Hay cambios sin guardar. ¿Descartarlos?", danger: true)) return Outcome.Back;
+                continue;
+            }
+
+            Ui.Title(setting.Name);
+            Ui.Info($"{setting.Description}\nGuardado: {d.EnvDisplay(setting)}");
+            var question = "Valor nuevo (Enter = no cambiar, - = vaciar)";
+            var answer = (setting.Secret ? Ui.Secret(question) : Ui.Ask(question)).Trim();
+            if (answer.Length == 0) continue;
+            var value = answer == "-" ? "" : answer;
+            if (value.Contains('\'')) { Ui.Error("No puede llevar comillas simples."); Ui.Pause(); continue; }
+            if (value == d.EnvValue(setting.Name)) changes.Remove(setting.Name);
+            else changes[setting.Name] = value;
         }
     }
 
-    private static void SandboxMenu(Deployment d)
+    private static Outcome SandboxMenu(Deployment d)
     {
         MenuItem[] items =
         [
-            new("1", "Iniciar el sandbox (BD, API y pantallas)", "Sandbox", "sandbox"),
-            new("2", "Cargar datos de prueba (100,000 de cada tipo)", "Sandbox", "sandbox seed [--count N]"),
+            new("1", "Iniciar el sandbox", "Sandbox", "sandbox", "Base de datos, API y pantallas de desarrollo."),
+            new("2", "Cargar datos de prueba", "Sandbox", "sandbox seed [--count N]", "100,000 de cada tipo por omisión."),
             new("5", "Ver cuántos datos hay por tabla", "Sandbox", "sandbox data"),
-            new("3", "Borrar los datos de prueba", "Sandbox", "sandbox clear --yes"),
-            new("4", "Ver las URLs de entrada (ADMIN y usuario general)", "Sandbox", "sandbox urls"),
-            new("0", "Volver", " "),
+            new("3", "Borrar los datos de prueba", "Sandbox", "sandbox clear --yes", "Solo los marcados SBX; no toca producción.", Danger: true),
+            new("4", "Ver las URLs de entrada", "Sandbox", "sandbox urls", "Para entrar como ADMIN y como usuario general."),
+            new("0", "Regresar", " "),
         ];
-        switch (Ui.Choose("Sandbox (desarrollo en este equipo)", items, () => Ui.Info($"\n  Activos de prueba cargados: {SandboxData.Count()}")))
+        var count = ProgressDisplay.Busy("Consultando el sandbox…", SandboxData.Count);
+        var running = Sandbox.IsRunning;
+        switch (Ui.Choose("Sandbox", items,
+            [new Note(running ? $"● Corriendo en {Sandbox.WebUrl}" : "○ Apagado", running ? Tone.Success : Tone.Muted), new Note($"Activos de prueba cargados: {count}")], "Sandbox"))
         {
             case "1":
-                if (Sandbox.IsRunning) SandboxRunning(d);
-                else Sandbox.Run(d);
-                break;
+                if (!running) return Result(Sandbox.Run(d));
+                Ui.Ok($"Ya está corriendo en {Sandbox.WebUrl}");
+                return LaunchUrls(d);
             case "2":
-                if (int.TryParse(Ui.Ask("¿Cuántos?", SandboxData.DefaultCount.ToString()), out var n)) SandboxData.Seed(n);
-                else Ui.Error("Escribe un número.");
-                break;
-            case "5": SandboxData.Summary(); break;
-            case "4": if (SandboxSetup.Prepare(d) is { } env) SandboxSetup.PrintLaunchUrls(env); break;
+                if (int.TryParse(Ui.Ask("¿Cuántos?", SandboxData.DefaultCount.ToString()), out var n)) return Result(SandboxData.Seed(n));
+                return Show(() => Ui.Error("Escribe un número."));
+            case "5": return Show(() => SandboxData.Summary());
+            case "4": return LaunchUrls(d);
             case "3":
-                if (Ui.Confirm("Se borran todos los datos de prueba (SBX) de la BD de desarrollo. ¿Continuar?")) SandboxData.Clear();
-                break;
+                return Ui.Confirm("Se borran todos los datos de prueba (SBX) de la BD de desarrollo. ¿Continuar?", danger: true)
+                    ? Result(SandboxData.Clear()) : Outcome.Back;
+            default: return Outcome.Back;
         }
     }
 
-    private static void SandboxRunning(Deployment d)
+    private static Outcome LaunchUrls(Deployment d)
     {
-        MenuItem[] items =
-        [
-            new("1", "Ver las URLs de entrada (ADMIN y usuario general)", "Sandbox", "sandbox urls"),
-            new("0", "Volver", " "),
-        ];
-        if (Ui.Choose("Sandbox corriendo", items, () => Ui.Ok($"Sandbox corriendo en {Sandbox.WebUrl}")) == "1" && SandboxSetup.Prepare(d) is { } env)
-            SandboxSetup.PrintLaunchUrls(env);
+        if (SandboxSetup.Prepare(d) is not { } env) return Outcome.Failed;
+        return Show(() => SandboxSetup.PrintLaunchUrls(env));
     }
 
-    private static void Ports(Deployment d)
+    private static Outcome Ports(Deployment d)
     {
         var now = d.ShowPorts();
-        if (!Ui.Confirm("¿Cambiarlos?")) return;
+        if (!Ui.Confirm("¿Cambiarlos?")) return Outcome.Back;
         int Ask(string label, int current) => int.TryParse(Ui.Ask(label, current.ToString()), out var n) ? n : -1;
         var web = Ask("Puerto de las pantallas", now.Web);
         var api = Ask("Puerto de la API", now.Api);
         var dbText = Ui.Ask("Puerto de la base de datos en 127.0.0.1 (off = no publicar)", now.Db?.ToString() ?? "off");
         int? db = dbText == "off" ? null : int.TryParse(dbText, out var n) ? n : -1;
-        if (Ui.Confirm("Se reconstruyen las pantallas y se reinician web y api. ¿Continuar?")) d.SetPorts(new PortSet(web, api, db));
+        return Ui.Confirm("Se reconstruyen las pantallas y se reinician web y api. ¿Continuar?", danger: true)
+            ? Result(d.SetPorts(new PortSet(web, api, db))) : Outcome.Back;
     }
 
-    private static void Certificate(Deployment d)
+    private static Outcome Certificate(Deployment d)
     {
         MenuItem[] items =
         [
-            new("1", "Regenerar el del servidor (misma CA)", "Certificado HTTPS", "cert renew --yes"),
-            new("2", "Cómo instalar el certificado raíz", "Certificado HTTPS", "cert help"),
+            new("1", "Regenerar el del servidor", "Certificado HTTPS", "cert renew --yes", "Con la misma CA: los equipos no reinstalan nada.", Danger: true),
+            new("2", "Cómo instalar el certificado raíz", "Certificado HTTPS", "cert help", "Pasos para Windows, Android y iPhone."),
             new("3", "Usar uno entregado por sistemas", "Certificado HTTPS", "cert help"),
-            new("4", "Confiar en la CA en este equipo", "Certificado HTTPS", "cert trust"),
-            new("0", "Volver", " "),
+            new("4", "Confiar en la CA en este equipo", "Certificado HTTPS", "cert trust", "Quita la advertencia del navegador en este equipo."),
+            new("0", "Regresar", " "),
         ];
-        switch (Ui.Choose("Certificado HTTPS", items, () => d.CertificateStatus()))
+        switch (Ui.Choose("Certificado HTTPS", items, Ui.Capture(() => d.CertificateStatus()).Skip(1).ToList(), "Vigencia"))
         {
             case "1":
-                if (Ui.Confirm("Se reinicia la pantalla web unos segundos. ¿Continuar?")) d.RenewCertificate();
-                break;
-            case "2": d.CertificateHelp(); break;
-            case "3": d.CustomCertificateHelp(); break;
-            case "4": d.TrustCertificate(); break;
+                return Ui.Confirm("Se reinicia la pantalla web unos segundos. ¿Continuar?", danger: true) ? Result(d.RenewCertificate()) : Outcome.Back;
+            case "2": return Show(d.CertificateHelp);
+            case "3": return Show(d.CustomCertificateHelp);
+            case "4": return Result(d.TrustCertificate());
+            default: return Outcome.Back;
         }
     }
 
-    private static void Ai(Deployment d)
+    private static Outcome Ai(Deployment d)
     {
-        var line = d.IsInstalled ? d.AiStatusLine() : "IA: instala el sistema primero";
+        var line = d.IsInstalled ? ProgressDisplay.Busy("Consultando el asistente…", d.AiStatusLine) : "IA: instala el sistema primero";
         MenuItem[] items =
         [
-            new("1", "Instalar / encender OmniRoute", "Asistente IA", "ai install"),
+            new("1", "Instalar / encender OmniRoute", "Asistente IA", "ai install", "Enciende el gateway y pide la clave de un proveedor."),
             new("2", "Estado y memoria", "Asistente IA", "ai status"),
-            new("3", "Probar", "Asistente IA", "ai test"),
-            new("4", "Apagar (conserva claves y combos)", "Asistente IA", "ai disable"),
+            new("3", "Probar", "Asistente IA", "ai test", "Manda una pregunta corta y dice qué modelo contestó."),
+            new("4", "Apagar", "Asistente IA", "ai disable", "Conserva claves y combos. Tecsito desaparece del sistema.", Danger: true),
             new("5", "Claves API de proveedores", "Asistente IA", "ai keys list | add <proveedor> | remove <proveedor>"),
-            new("0", "Volver", " "),
+            new("0", "Regresar", " "),
         ];
-        switch (Ui.Choose("Asistente IA (carga masiva y Pregúntale)", items, () => Ui.Info($"\n  {line}")))
+        switch (Ui.Choose("Asistente IA", items, [new Note(line)], "Estado"))
         {
-            case "1": d.AiInstall(askKeys: true); break;
-            case "2": d.AiStatus(); break;
-            case "3": d.AiTest(); break;
-            case "4": d.AiDisable(); break;
-            case "5": AiKeys(d); break;
+            case "1": return Result(d.AiInstall(askKeys: true));
+            case "2": return Show(() => d.AiStatus());
+            case "3": return Result(d.AiTest());
+            case "4": return Ui.Confirm("Tecsito y la carga masiva con IA dejan de funcionar. ¿Apagar?", danger: true) ? Result(d.AiDisable()) : Outcome.Back;
+            case "5": return AiKeys(d);
+            default: return Outcome.Back;
         }
     }
 
@@ -305,23 +397,21 @@ internal static class Menu
         return false;
     }
 
-    private static void AiKeys(Deployment d)
+    private static Outcome AiKeys(Deployment d)
     {
         // Sin LoginControl nadie puede entrar a generar un código: no se pide nada.
-        if (d.CentralConfigured && !AdminPanelGate(d)) return;
+        if (d.CentralConfigured && !AdminPanelGate(d)) return Outcome.Done;
+        MenuItem[] items =
+        [
+            new("1", "Ver claves conectadas", "Claves API", "ai keys list"),
+            new("2", "Agregar o cambiar una clave", "Claves API", "ai keys add <proveedor> [--model M]", "Primero el nombre del proveedor; después, la clave."),
+            new("3", "Quitar una clave", "Claves API", "ai keys remove <proveedor>", Danger: true),
+            new("4", "Mostrar la clave de la API de IA", "Claves API"),
+            new("0", "Regresar", " "),
+        ];
         while (true)
         {
-            MenuItem[] items =
-            [
-                new("1", "Ver claves conectadas", "Claves API", "ai keys list"),
-                new("2", "Agregar o cambiar una clave", "Claves API", "ai keys add <proveedor> [--model M]"),
-                new("3", "Quitar una clave", "Claves API", "ai keys remove <proveedor>"),
-                new("4", "Mostrar la clave de la API de IA (lupa)", "Claves API", null),
-                new("0", "Volver", " "),
-            ];
-            var key = Ui.Choose("Claves API de proveedores de IA", items);
-            if (key is "0" or "") return;
-            switch (key)
+            switch (Ui.Choose("Claves API de proveedores", items))
             {
                 case "1": d.AiKeysList(); break;
                 case "2":
@@ -334,21 +424,15 @@ internal static class Menu
                     break;
                 case "3":
                     var rm = Ui.Ask("Proveedor a quitar").Trim().ToLowerInvariant();
-                    if (rm.Length > 0 && Ui.Confirm($"¿Quitar la clave de {rm}?")) d.AiKeyRemove(rm);
+                    if (rm.Length > 0 && Ui.Confirm($"¿Quitar la clave de {rm}?", danger: true)) d.AiKeyRemove(rm);
                     break;
                 case "4":
                     Ui.Info(d.AiGatewayKey() is { } shown ? $"IA_API_KEY: {shown}" : "No hay IA_API_KEY: corre ai install.");
                     Ui.Info("Las claves de los proveedores no se pueden mostrar: OmniRoute solo las guarda cifradas (solo prefijo).");
                     break;
+                default: return Outcome.Back;
             }
             Ui.Pause();
         }
-    }
-
-    private static void ShowCommands()
-    {
-        Ui.Title("Comandos de tecnm (sin menú)");
-        foreach (var (usage, description) in Commands.Help) Ui.Info($"  tecnm {usage}\n      {description}");
-        Ui.Info("\nOpciones: --json (salida JSON) · --yes (confirma) · sin argumentos abre este menú.");
     }
 }

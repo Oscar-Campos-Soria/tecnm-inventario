@@ -57,6 +57,16 @@ public class CreateInventorySessionValidator : AbstractValidator<CreateInventory
     }
 }
 
+public class GetInventorySessionByIdValidator : AbstractValidator<GetInventorySessionByIdQuery>
+{
+    public GetInventorySessionByIdValidator()
+    {
+        RuleFor(x => x.Status)
+            .Must(s => InventoryRecordStatusCodes.DisplayOrder.Contains(s!)).WithMessage("Resultado no válido para filtrar el conteo.")
+            .When(x => x.Status is not null);
+    }
+}
+
 public class MarkInventoryRecordNotFoundValidator : AbstractValidator<MarkInventoryRecordNotFoundCommand>
 {
     public MarkInventoryRecordNotFoundValidator()

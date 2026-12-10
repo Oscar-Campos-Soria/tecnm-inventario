@@ -171,8 +171,8 @@ public class BulkImportAiTests
         Assert.Equal("ED-B-P1-LAB", sheet.Cell(2, 7).GetString());
         Assert.Equal("TEC-2", sheet.Cell(3, 1).GetString());
         Assert.Contains("Código corregido", sheet.Cell(3, 10).GetString());
-        // El checker de la carga masiva ya avisa lo que fallará al subir (fabricantes fuera del catálogo).
-        Assert.Contains("El fabricante \"Cisco\" no existe.", sheet.Cell(2, 10).GetString());
+        // El checker de la carga masiva ya avisa lo que se creará al subir (fabricantes fuera del catálogo).
+        Assert.Contains("Se creará el fabricante \"Cisco\"", sheet.Cell(2, 10).GetString());
         Assert.True(book.Worksheets.Contains("Catálogos"));
 
         // Y la plantilla generada se puede subir tal cual: el parser ignora origen/revisar.

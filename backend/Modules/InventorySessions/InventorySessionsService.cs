@@ -215,14 +215,6 @@ public sealed class InventorySessionsService
             if (busy)
                 throw new BusinessRuleViolationException("Ya hay un conteo abierto para esa ubicación; ciérralo antes de abrir otro.");
 
-            var expected = await _context.Assets
-                .Where(a => !a.IsDeleted
-                    && a.AssetStatus.Code != AssetStatusCodes.DadoDeBaja
-                    && a.CurrentLocationId != null
-                    && locationIds.Contains(a.CurrentLocationId.Value))
-                .Select(a => new { a.AssetId, a.CurrentLocationId })
-                .ToListAsync(cancellationToken);
-
             var session = new InventorySession
             {
                 Name = command.Name.Trim(),
@@ -236,30 +228,26 @@ public sealed class InventorySessionsService
             _context.InventorySessions.Add(session);
             await _context.SaveChangesAsync(cancellationToken);
 
-            foreach (var asset in expected)
-            {
-                _context.InventoryRecords.Add(new InventoryRecord
-                {
-                    InventorySessionId = session.InventorySessionId,
-                    AssetId = asset.AssetId,
-                    ExpectedLocationId = asset.CurrentLocationId,
-                    Found = false,
-                    CreatedBy = userId,
-                    UpdatedBy = userId,
-                    Version = 1
-                });
-            }
-            await _context.SaveChangesAsync(cancellationToken);
+            // En la BD y de una vez: un edificio puede tener decenas de miles de equipos.
+            var ids = locationIds.ToArray();
+            var expected = await _context.Database.ExecuteSqlAsync($"""
+                INSERT INTO inventario.inventory_records
+                    (inventory_session_id, asset_id, expected_location_id, found, created_by, updated_by, version)
+                SELECT {session.InventorySessionId}, a.asset_id, a.current_location_id, false, {userId}, {userId}, 1
+                FROM inventario.assets a
+                JOIN inventario.asset_statuses s ON s.asset_status_id = a.asset_status_id
+                WHERE NOT a.is_deleted AND s.code <> {AssetStatusCodes.DadoDeBaja} AND a.current_location_id = ANY({ids})
+                """, cancellationToken);
 
             await _auditLog.LogAsync(
                 tableName: "inventory_sessions",
                 recordId: session.InventorySessionId,
                 action: "INSERT",
                 oldData: null,
-                newData: new { session.InventorySessionId, session.Name, session.LocationId, ExpectedAssets = expected.Count },
+                newData: new { session.InventorySessionId, session.Name, session.LocationId, ExpectedAssets = expected },
                 cancellationToken);
 
-            return new CreateInventorySessionResponse(session.InventorySessionId, session.Name, expected.Count, session.Version);
+            return new CreateInventorySessionResponse(session.InventorySessionId, session.Name, expected, session.Version);
     
         }, cancellationToken);
     }
@@ -280,9 +268,38 @@ public sealed class InventorySessionsService
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new KeyNotFoundException("El conteo solicitado no existe.");
 
-        var rows = await _context.InventoryRecords.AsNoTracking()
+        // Posición en DisplayOrder; mismas reglas que InventoryRecordStatusCodes.Of, pero en SQL.
+        var ranked = _context.InventoryRecords.AsNoTracking()
             .Where(r => r.InventorySessionId == session.InventorySessionId)
-            .OrderBy(r => r.Asset.InventoryCode)
+            .Select(r => new
+            {
+                Record = r,
+                Rank = r.CheckedAt == null ? 0
+                    : !r.Found ? 3
+                    : r.ExpectedLocationId == null ? 2
+                    : r.LocationFoundId == null || r.LocationFoundId == r.ExpectedLocationId ? 4 : 1
+            });
+
+        var counts = await ranked.GroupBy(x => x.Rank)
+            .Select(g => new { Rank = g.Key, Total = g.Count(), Unadjusted = g.Count(x => x.Record.Adjustment == null) })
+            .ToListAsync(cancellationToken);
+        var summary = counts.ToDictionary(c => InventoryRecordStatusCodes.DisplayOrder[c.Rank], c => c.Total);
+        var toReconcile = counts
+            .Where(c => InventoryRecordStatusCodes.NeedsAdjustment(InventoryRecordStatusCodes.DisplayOrder[c.Rank]))
+            .Sum(c => c.Unadjusted);
+
+        if (query.Status is not null)
+        {
+            var rank = InventoryRecordStatusCodes.DisplayOrder.ToList().IndexOf(query.Status);
+            ranked = ranked.Where(x => x.Rank == rank);
+        }
+        var totalCount = query.Status is null ? summary.Values.Sum() : summary.GetValueOrDefault(query.Status);
+
+        var rows = await ranked
+            .OrderBy(x => x.Rank).ThenBy(x => x.Record.Asset.InventoryCode)
+            .Skip((query.PageNumber - 1) * query.PageSize)
+            .Take(query.PageSize)
+            .Select(x => x.Record)
             .Select(r => new
             {
                 r.InventoryRecordId, r.AssetId, r.Asset.InventoryCode,
@@ -308,11 +325,10 @@ public sealed class InventorySessionsService
                 r.CheckedAt, r.CheckedByUsername, r.Notes, r.Adjustment, r.IncidentId, r.Version))
             .ToList();
 
-        var summary = records.GroupBy(r => r.Status).ToDictionary(g => g.Key, g => g.Count());
-
         return new InventorySessionDetail(
             session.InventorySessionId, session.Name, session.LocationId, session.LocationName,
-            session.Status, session.StartedAt, session.EndedAt, summary, records, session.Version);
+            session.Status, session.StartedAt, session.EndedAt, summary, toReconcile,
+            new PagedResult<InventoryRecordItem>(records, query.PageNumber, query.PageSize, totalCount), session.Version);
     
     }
 

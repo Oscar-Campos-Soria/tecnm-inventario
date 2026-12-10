@@ -21,7 +21,8 @@ o 90 días y los vencidos en rojo. Requiere el permiso de mantenimiento (solo AD
 
 ## Levantamiento físico (conteo de inventario)
 En el menú **Levantamiento** (solo ADMIN) se abre un conteo por área: la lista esperada son los equipos de esa
-ubicación y lo que contiene. Se escanea cada equipo con lector, teclado o cámara. Al cerrar, lo no escaneado queda como
+ubicación y lo que contiene. Se escanea cada equipo con lector, teclado o cámara, o se marca en la lista con
+"Sí está" o "No está". Al cerrar, lo no escaneado queda como
 NO_ENCONTRADO y las diferencias (en otro lugar, no encontrado, sobrante) se concilian una por una: registrar el
 movimiento, ligar un incidente de robo o extravío, o dejar sin cambio. Nada cambia solo. Un conteo abierto se puede
 cancelar con un motivo.

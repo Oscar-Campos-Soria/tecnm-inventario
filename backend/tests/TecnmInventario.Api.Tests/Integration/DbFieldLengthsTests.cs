@@ -17,6 +17,8 @@ public sealed class DbFieldLengthsTests : PostgresTestBase
         [("assets", "inventory_code")] = DbFieldLengths.Assets.InventoryCode,
         [("assets", "serial_number")] = DbFieldLengths.Assets.SerialNumber,
         [("assets", "hostname")] = DbFieldLengths.Assets.Hostname,
+        [("manufacturers", "name")] = DbFieldLengths.Manufacturers.Name,
+        [("models", "model_name")] = DbFieldLengths.Models.ModelName,
         [("roles", "code")] = DbFieldLengths.Roles.Code,
         [("roles", "name")] = DbFieldLengths.Roles.Name,
         [("app_users", "username")] = DbFieldLengths.Users.Username,

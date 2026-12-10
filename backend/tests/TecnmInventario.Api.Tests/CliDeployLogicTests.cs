@@ -344,6 +344,48 @@ public class CliDeployLogicTests
         Assert.Equal("x=y", ProdEnv.Parse(cleared)["JWT_SECRET"]);
     }
 
+    [Theory]
+    [InlineData("pa$s#1", "K='pa$s#1'")] // compose leería $s como variable
+    [InlineData("a b \"c\" \\d", "K='a b \"c\" \\d'")]
+    [InlineData("simple-1_2=3", "K=simple-1_2=3")]
+    public void Env_set_protege_los_caracteres_que_compose_interpreta(string value, string line)
+    {
+        var text = ProdEnv.Set("K=\n", "K", value);
+        Assert.Equal(line + "\n", text);
+        Assert.Equal(value, ProdEnv.Parse(text)["K"]);
+        Assert.Throws<CliException>(() => ProdEnv.Set(text, "K", "it's"));
+        Assert.Throws<CliException>(() => ProdEnv.Set(text, "K", "a\nJWT_SECRET=x"));
+    }
+
+    [Fact]
+    public void Editor_de_configuracion_valida_solo_lo_que_cambio_y_no_ofrece_lo_que_rompe_la_instalacion()
+    {
+        Assert.Equal(EnvEditor.Settings.Length, EnvEditor.Settings.Select(s => s.Key).Distinct().Count());
+        Assert.DoesNotContain(EnvEditor.Settings, s => s.Key is "0" or "G" || s.Name is "PUBLIC_HOST" or "JWT_SECRET" or Deployment.AdminPanelKey
+            || s.Name.StartsWith("POSTGRES_") || s.Name.StartsWith("OMNIROUTE_"));
+
+        IReadOnlyList<string> Problems(params (string Key, string Value)[] changes) => EnvEditor.Problems(
+            ProdEnv.Parse(changes.Aggregate(ProdEnv.Generate("h"), (t, c) => ProdEnv.Set(t, c.Key, c.Value))), changes.Select(c => c.Key));
+
+        // Sin tocar el acceso, que falte ADMIN_EMAILS no estorba.
+        Assert.Empty(Problems(("IA_MODEL", "otro")));
+        Assert.Empty(Problems(("LOGINCONTROL_API_KEY", "")));
+        Assert.Empty(Problems(("MAIL_ENABLED", "false")));
+
+        (string, string) url = ("LOGINCONTROL_BASE_URL", "https://login.ejemplo.mx"), key = ("LOGINCONTROL_API_KEY", "clave-secreta"),
+            module = ("LOGINCONTROL_MODULE_ID", "3f2504e0-4f89-11d3-9a0c-0305e82c3301"), admin = ("ADMIN_EMAILS", "ana@monclova.tecnm.mx");
+        Assert.Empty(Problems(url, module, key, admin));
+        Assert.Contains(Problems(url, module, key), p => p.Contains("ADMIN_EMAILS"));
+        Assert.Contains(Problems(url, key, admin), p => p.Contains("LOGINCONTROL_MODULE_ID"));
+        var bad = Problems(url, ("LOGINCONTROL_MODULE_ID", "12"), key, admin);
+        Assert.Contains("LOGINCONTROL_MODULE_ID", Assert.Single(bad));
+        Assert.Single(Problems(("ADMIN_EMAILS", "ana@otro.com")));
+
+        Assert.Equal(2, Problems(("MAIL_ENABLED", "true")).Count);
+        Assert.Single(Problems(("MAIL_PORT", "99999")));
+        Assert.Single(Problems(("MAIL_ENABLED", "si")));
+    }
+
     [Fact]
     public void Secretos_de_omniroute_se_agregan_una_vez_y_no_se_cambian()
     {

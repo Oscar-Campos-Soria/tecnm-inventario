@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using TecnmCli.Tui;
 
 namespace TecnmCli;
 
@@ -26,15 +27,7 @@ internal sealed partial class Deployment
         Certificates.WriteSecret(EnvFile, env);
 
         if (Shell.Stream("docker", Compose("up", "-d", AiGateway.Service)) != 0) return false;
-        Ui.Progress("Esperando a OmniRoute");
-        var up = false;
-        for (var i = 0; i < 60 && !(up = AiHealthy()); i++)
-        {
-            Ui.Progress(".");
-            Thread.Sleep(2000);
-        }
-        Ui.Progress("\n");
-        if (!up) { Ui.Error("OmniRoute no respondió en 2 minutos. Revisa: docker compose logs omniroute"); return false; }
+        if (!ProgressDisplay.WaitFor("Esperando a OmniRoute", AiHealthy, TimeSpan.FromMinutes(2), TimeSpan.FromSeconds(2))) { Ui.Error("OmniRoute no respondió en 2 minutos. Revisa: docker compose logs omniroute"); return false; }
 
         var key = PrepareGateway(askKeys, out var providers);
         if (key is null) return false;

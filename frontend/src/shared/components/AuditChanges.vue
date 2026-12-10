@@ -20,7 +20,7 @@ const FIELD_LABEL: Record<string, string> = {
   AuthorId: 'Autor (id)', RequesterId: 'Solicitante (id)', AssignedTo: 'Asignado a (id)', AssignedToUsername: 'Asignado a',
   TicketCategoryId: 'Categoría (id)', TicketCommentId: 'Comentario (id)', IsInternal: 'Nota interna', ClosedAt: 'Cerrado',
   AssetId: 'Activo (id)', InventoryCode: 'Código de inventario', SerialNumber: 'Número de serie', Hostname: 'Nombre de equipo',
-  AssetTypeId: 'Tipo (id)', AssetStatusId: 'Estado (id)', ModelId: 'Modelo (id)', ManufacturerId: 'Fabricante (id)',
+  AssetTypeId: 'Tipo (id)', AssetStatusId: 'Estado (id)', ModelId: 'Modelo (id)', ModelName: 'Modelo', Name: 'Nombre', ManufacturerId: 'Fabricante (id)',
   LocationId: 'Ubicación (id)', CurrentLocationId: 'Ubicación (id)', UserId: 'Usuario (id)', Username: 'Usuario',
   Email: 'Correo', Role: 'Rol', RoleId: 'Rol (id)', AuthSource: 'Origen de la cuenta', Provider: 'Proveedor',
   Source: 'Origen', PasswordChanged: 'Cambió contraseña', SessionsRevoked: 'Sesiones cerradas',

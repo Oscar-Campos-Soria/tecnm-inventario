@@ -23,7 +23,8 @@ public sealed record GetImportTemplateQuery;
 
 public sealed record PreviewImportQuery(ImportFile File);
 
-public sealed record PreviewRow(int RowNumber, string? InventoryCode, string? TypeName, string? LocationName, IReadOnlyList<string> Errors);
+public sealed record PreviewRow(int RowNumber, string? InventoryCode, string? TypeName, string? LocationName, IReadOnlyList<string> Errors,
+    string? NewManufacturer, string? NewModel);
 
 public sealed record PreviewImportResponse(int TotalRows, int ValidRows, IReadOnlyList<PreviewRow> Rows);
 

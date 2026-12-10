@@ -9,7 +9,7 @@ software instalado.
 
 ## Dar de alta activos
 Para registrar equipos nuevos (dar de alta activos) se usa el menú **Carga masiva**: descarga la plantilla, llénala (código de inventario y
-tipo son obligatorios), súbela, revisa los errores fila por fila y confirma. Se crean todos o ninguno, en estado
+tipo son obligatorios; fabricante y modelo son libres y, si no existen, se crean), súbela, revisa los errores fila por fila y confirma. Se crean todos o ninguno, en estado
 DISPONIBLE. Si tu archivo tiene otro formato (otro Excel, un PDF o una foto de un oficio), usa la conversión con IA de
 la misma pantalla. Requiere el permiso de crear activos (solo ADMIN).
 
