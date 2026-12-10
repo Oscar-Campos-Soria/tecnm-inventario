@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Authorization;
 using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Errors;
+using TecnmInventario.Api.Common.Pagination;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
@@ -21,6 +23,15 @@ public sealed class UsersService
     private readonly IAuditLogService _auditLog;
     private readonly AuthOptions _auth;
     private readonly ILogger<UsersService> _logger;
+    private readonly ICurrentUserService _currentUser;
+    private readonly ITransactionHooks _hooks;
+    private readonly IMemoryCache _cache;
+
+    public const string AdminRole = "ADMIN";
+
+    /// <summary>Roles que un ADMIN asigna desde la app. ADMIN nunca: lo decide Auth:AdminEmails en cada login.</summary>
+    public static readonly IReadOnlySet<string> AssignableRoles = new HashSet<string>(StringComparer.Ordinal)
+        { "TECNICO", CentralAccounts.GeneralRole };
 
     public UsersService(
         TecnmInventarioDbContext context,
@@ -30,7 +41,10 @@ public sealed class UsersService
         LoginControlDirectoryClient directory,
         IAuditLogService auditLog,
         IOptions<AuthOptions> auth,
-        ILogger<UsersService> logger)
+        ILogger<UsersService> logger,
+        ICurrentUserService currentUser,
+        ITransactionHooks hooks,
+        IMemoryCache cache)
     {
         _context = context;
         _rolePermissions = rolePermissions;
@@ -40,6 +54,9 @@ public sealed class UsersService
         _auditLog = auditLog;
         _auth = auth.Value;
         _logger = logger;
+        _currentUser = currentUser;
+        _hooks = hooks;
+        _cache = cache;
     }
 
     
@@ -190,6 +207,98 @@ public sealed class UsersService
                 ?? throw new BusinessRuleViolationException(
                     "No se pudo crear la cuenta: hay una cuenta inactiva o eliminada con ese correo o usuario, o el usuario derivado del correo no es válido.");
             return new ImportDirectoryUserResponse(created.UserId, FullName(person), created.Email, true);
+        }, cancellationToken);
+    }
+
+    /// <summary>Cuentas para la pantalla Usuarios: paginadas, buscables por nombre, usuario o correo.</summary>
+    public async Task<PagedResult<UserAccountResponse>> GetUserAccountsAsync(
+        GetUserAccountsQuery query, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(query, cancellationToken);
+        var paging = new PagedRequest(query.PageNumber, query.PageSize);
+        var search = (query.Search ?? "").Trim();
+        var me = _currentUser.UserId;
+
+        // La cuenta técnica "system" (inactiva, firma procesos automáticos) no es una persona.
+        var users = _context.AppUsers.Where(u => !u.IsDeleted && u.Username != "system");
+        if (search != "")
+        {
+            users = users.Where(u =>
+                EF.Functions.ILike(u.Username, $"%{search}%") ||
+                EF.Functions.ILike(u.Email, $"%{search}%") ||
+                EF.Functions.ILike(u.FirstName + " " + u.LastName, $"%{search}%"));
+        }
+
+        var total = await users.CountAsync(cancellationToken);
+        var items = await users
+            .OrderBy(u => u.FirstName).ThenBy(u => u.LastName).ThenBy(u => u.UserId)
+            .Skip((paging.PageNumber - 1) * paging.PageSize)
+            .Take(paging.PageSize)
+            .Select(u => new UserAccountResponse(
+                u.UserId,
+                u.Username,
+                (u.FirstName + " " + u.LastName).Trim(),
+                u.Email,
+                u.Role.Code,
+                u.Status,
+                u.Version,
+                u.Role.Code != AdminRole && u.UserId != me))
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<UserAccountResponse>(items, paging.PageNumber, paging.PageSize, total);
+    }
+
+    /// <summary>
+    /// Asigna TECNICO o USUARIO_GENERAL. Nunca ADMIN, nunca sobre una cuenta ADMIN (las gobierna
+    /// Auth:AdminEmails) ni sobre la propia. Versión vieja = 409 aunque el rol pedido sea el actual;
+    /// sin cambio real no se escribe ni se audita (regla 15).
+    /// </summary>
+    public async Task<AssignUserRoleResponse> AssignUserRoleAsync(
+        AssignUserRoleCommand command, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(command, cancellationToken);
+        return await _transactions.RunAsync<AssignUserRoleResponse>(async () =>
+        {
+            // Sin el filtro: una cuenta borrada es 400 (regla 20), una inexistente 404.
+            var user = await _context.AppUsers.IgnoreQueryFilters(["SoftDelete"]).Include(u => u.Role)
+                .FirstOrDefaultAsync(u => u.UserId == command.UserId, cancellationToken)
+                ?? throw new KeyNotFoundException("La cuenta solicitada no existe.");
+
+            if (user.IsDeleted)
+                throw new BusinessRuleViolationException("La cuenta está eliminada; no se le puede asignar un rol.");
+            if (user.UserId == _currentUser.UserId)
+                throw new BusinessRuleViolationException("No puedes cambiar el rol de tu propia cuenta.");
+            if (user.Role.Code == AdminRole)
+                throw new BusinessRuleViolationException(
+                    "Las cuentas de administrador se definen con ADMIN_EMAILS; su rol no se cambia desde la aplicación.");
+
+            if (user.Version != command.ExpectedVersion)
+                throw new DbUpdateConcurrencyException("La cuenta fue modificada por otro usuario mientras tanto.");
+
+            if (user.Role.Code == command.Role)
+                return new AssignUserRoleResponse(user.UserId, user.Role.Code, user.Version);
+
+            var role = await _context.Roles.FirstOrDefaultAsync(r => r.Code == command.Role && !r.IsDeleted, cancellationToken)
+                ?? throw new BusinessRuleViolationException($"El rol {command.Role} no está configurado (scripts/add-tecnico-role.sql).");
+
+            var before = new { Role = user.Role.Code, user.Version };
+            _context.Entry(user).Property(u => u.Version).OriginalValue = command.ExpectedVersion;
+            user.RoleId = role.RoleId;
+            user.Role = role;
+            user.UpdatedBy = _currentUser.UserId;
+            await _context.SaveChangesAsync(cancellationToken);
+            await _context.Entry(user).ReloadAsync(cancellationToken);
+            await _auditLog.LogAsync("app_users", user.UserId, "UPDATE", before, new { Role = role.Code, user.Version }, cancellationToken);
+
+            // La sesión abierta de esa persona trae el rol viejo en el JWT: que la validación de sesión lo
+            // note ya (401 → refresh con el rol nuevo) y no al vencer su caché de 30 s.
+            var userId = user.UserId;
+            _hooks.OnCommit(() =>
+            {
+                _cache.Remove(SessionPrincipalValidator.CacheKey(userId));
+                return Task.CompletedTask;
+            });
+            return new AssignUserRoleResponse(user.UserId, role.Code, user.Version);
         }, cancellationToken);
     }
 }

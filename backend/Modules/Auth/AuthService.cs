@@ -91,17 +91,22 @@ public sealed partial class AuthService
  // guía de integración: Max-Age=120; el ticket vive 60 s
     private static readonly TimeSpan ExchangeTimeout = TimeSpan.FromSeconds(10);
 
-    // El rol que corresponde hoy a estos correos: AdminEmails (igualdad exacta, minúsculas, trim) manda.
-    private string RoleFor(IEnumerable<string> emails)
+    // ¿Alguno de estos correos está en AdminEmails (igualdad exacta, minúsculas, trim)? Solo cuentan los correos
+    // de un dominio de AllowedEmailDomains: un correo secundario de otro dominio nunca da ADMIN (M1).
+    private bool IsAdminEmail(IEnumerable<string> emails)
     {
         var admins = _options.AdminEmails.Where(e => !string.IsNullOrWhiteSpace(e)).Select(e => e.Trim().ToLowerInvariant()).ToHashSet();
-        return emails.Any(admins.Contains) ? AdminRole : GeneralRole;
+        return emails.Select(e => e.Trim().ToLowerInvariant()).Where(IsAllowedEmailDomain).Any(admins.Contains);
     }
 
-    // Deja el rol de la cuenta como lo manda AdminEmails y audita el cambio. false = el rol no existe.
+    // D2. AdminEmails solo decide ADMIN: en la lista -> ADMIN; era ADMIN y ya no está -> USUARIO_GENERAL;
+    // cualquier otro rol (TECNICO o USUARIO_GENERAL, asignado por un ADMIN) se respeta. Audita el cambio.
+    // false = el rol destino no existe.
     private async Task<bool> SyncRoleAsync(AppUser user, List<string> emails, CancellationToken cancellationToken)
     {
-        var code = RoleFor(emails);
+        var code = IsAdminEmail(emails) ? AdminRole
+            : user.Role.Code == AdminRole ? GeneralRole
+            : user.Role.Code;
         if (user.Role.Code == code) return true;
         var role = await _context.Roles.FirstOrDefaultAsync(r => r.Code == code && !r.IsDeleted, cancellationToken);
         if (role is null)
@@ -120,7 +125,7 @@ public sealed partial class AuthService
     }
 
     // Crea la cuenta del primer ingreso. Devuelve null si no hay correo usable o el dominio no es institucional.
-    // Nace como USUARIO_GENERAL; SyncRoleAsync la sube a ADMIN si su correo está en AdminEmails.
+    // Nace como USUARIO_GENERAL; SyncRoleAsync la sube a ADMIN si su correo (de un dominio permitido) está en AdminEmails.
     private async Task<AppUser?> AutoProvisionAsync(
         CentralIdentity identity, List<string> emails, string subject, CancellationToken cancellationToken)
     {
@@ -204,10 +209,9 @@ public sealed partial class AuthService
     private async Task<bool> StillAdminAsync(AppUser user, CancellationToken cancellationToken)
     {
         if (_adminEmails.Count == 0) return false;
-        if (_adminEmails.Contains(user.Email.Trim().ToLowerInvariant())) return true;
         var linked = await _context.UserExternalLogins.Where(l => l.UserId == user.UserId)
             .Select(l => l.Email).ToListAsync(cancellationToken);
-        return linked.Any(e => _adminEmails.Contains(e.Trim().ToLowerInvariant()));
+        return IsAdminEmail(linked.Append(user.Email));
     }
 
     

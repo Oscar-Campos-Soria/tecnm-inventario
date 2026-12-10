@@ -32,6 +32,9 @@ public static class SessionPrincipalValidator
 {
     public const string ActiveStatus = "activo";
 
+    /// <summary>Clave del estado en caché de un usuario; quien cambia su rol la borra al confirmar.</summary>
+    public static string CacheKey(long userId) => $"session-user:{userId}";
+
     public static async Task ValidateAsync(TokenValidatedContext context)
     {
         var principal = context.Principal;
@@ -49,7 +52,7 @@ public static class SessionPrincipalValidator
 
         var state = cacheSeconds > 0
             ? await services.GetRequiredService<IMemoryCache>().GetOrCreateAsync(
-                $"session-user:{userId}",
+                CacheKey(userId),
                 entry =>
                 {
                     entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(cacheSeconds);

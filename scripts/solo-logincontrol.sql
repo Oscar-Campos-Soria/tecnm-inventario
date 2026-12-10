@@ -2,8 +2,10 @@
 -- SOLO LOGINCONTROL — specs/auth.spec.md
 -- El inventario entra solo por LoginControl: sin contraseña, sin registro, sin login directo
 -- Google/Microsoft, sin administración de usuarios ni de roles, sin permisos por usuario.
--- Quedan dos roles:
+-- Quedan tres roles:
 --   ADMIN            correo en Auth:AdminEmails; la API lo recalcula en CADA login (sube o baja).
+--   TECNICO          lo asigna un ADMIN desde la app; sus permisos fijos van en add-tecnico-role.sql
+--                    y este script no lo toca.
 --   USUARIO_GENERAL  todos los demás: tickets.create, locations.view, assistant.use,
 --                    assistant.tickets.propose. Sin assets.view: ve "Mis equipos".
 -- Para bases existentes. Idempotente: repetirlo no cambia nada ni vuelve a cerrar sesiones.
@@ -11,7 +13,8 @@
 -- Va al final de los scripts de producción (scripts/README.md): deja la matriz exacta aunque
 -- un script anterior haya sembrado otra cosa. Reiniciar la API después (caché de permisos).
 -- Uso: psql ... -v ON_ERROR_STOP=1 -f scripts/solo-logincontrol.sql
--- Requiere: database.sql, add-auth-sessions.sql, add-sso-auth-source.sql, add-user-permission-grants.sql.
+-- Requiere: database.sql, add-auth-sessions.sql, add-sso-auth-source.sql, add-user-permission-grants.sql,
+-- add-tecnico-role.sql.
 -- ============================================================
 
 SET search_path TO inventario, public;
@@ -27,20 +30,20 @@ ON CONFLICT (code) DO NOTHING;
 --    contraseña). Va antes de cambiar nada para que la condición vea el estado previo.
 UPDATE refresh_tokens SET revoked_at = now()
 WHERE revoked_at IS NULL
-  AND (EXISTS (SELECT 1 FROM roles WHERE code NOT IN ('ADMIN', 'USUARIO_GENERAL'))
+  AND (EXISTS (SELECT 1 FROM roles WHERE code NOT IN ('ADMIN', 'TECNICO', 'USUARIO_GENERAL'))
        OR EXISTS (SELECT 1 FROM app_users WHERE auth_source <> 'sso' OR password_hash IS NOT NULL));
 
--- 2. TECNICO, RESPONSABLE_AREA y cualquier rol creado a mano → USUARIO_GENERAL.
+-- 2. RESPONSABLE_AREA y cualquier rol creado a mano → USUARIO_GENERAL (TECNICO se conserva).
 --    Los ADMIN actuales siguen ADMIN hasta su próximo login, donde Auth:AdminEmails decide.
 UPDATE app_users
 SET role_id = (SELECT role_id FROM roles WHERE code = 'USUARIO_GENERAL')
-WHERE role_id NOT IN (SELECT role_id FROM roles WHERE code IN ('ADMIN', 'USUARIO_GENERAL'));
+WHERE role_id NOT IN (SELECT role_id FROM roles WHERE code IN ('ADMIN', 'TECNICO', 'USUARIO_GENERAL'));
 
 DELETE FROM role_permissions rp
 USING roles r
-WHERE rp.role_id = r.role_id AND r.code NOT IN ('ADMIN', 'USUARIO_GENERAL');
+WHERE rp.role_id = r.role_id AND r.code NOT IN ('ADMIN', 'TECNICO', 'USUARIO_GENERAL');
 
-DELETE FROM roles WHERE code NOT IN ('ADMIN', 'USUARIO_GENERAL');
+DELETE FROM roles WHERE code NOT IN ('ADMIN', 'TECNICO', 'USUARIO_GENERAL');
 
 -- 3. Sin permisos por usuario. La tabla se conserva vacía mientras la API la lea.
 DELETE FROM user_permission_grants;

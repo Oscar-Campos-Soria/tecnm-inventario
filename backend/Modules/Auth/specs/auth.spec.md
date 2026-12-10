@@ -23,14 +23,16 @@ entra desde el panel de LoginControl y traduce los `?error=`.
 
 | Rol | Quién | Permisos |
 | --- | --- | --- |
-| `ADMIN` | Correo (googleEmail o microsoftEmail) en `Auth:AdminEmails` | Todos |
+| `ADMIN` | Correo (googleEmail o microsoftEmail) **de un dominio de `Auth:AllowedEmailDomains`** en `Auth:AdminEmails` | Todos |
+| `TECNICO` | Lo asigna un ADMIN desde la app (`PUT /api/users/{id}/role`, spec de Users) | Ver spec de Users |
 | `USUARIO_GENERAL` | Cualquier otra cuenta (alumnos y maestros) | `tickets.create`, `locations.view`, `assistant.use`, `assistant.tickets.propose` |
 
-- El rol se **recalcula en cada login** (igualdad exacta, minúsculas y sin espacios): quitar un correo de
-  `Auth:AdminEmails` lo baja a `USUARIO_GENERAL` en su siguiente ingreso; el cambio se audita.
+- En **cada login** (`SyncRoleAsync`; igualdad exacta, minúsculas y sin espacios): correo en `Auth:AdminEmails` → ADMIN;
+  era ADMIN y ya no está → `USUARIO_GENERAL`; TECNICO o USUARIO_GENERAL fuera de la lista → se respeta (no se pisa
+  lo que asignó un ADMIN). Un correo de un dominio no permitido nunca da ADMIN. Cada cambio se audita.
 - Sin `assets.view`, `USUARIO_GENERAL` ve solo "Mis equipos" (`GET /api/assets/mine`) y sus tickets.
-- Matriz completa y migración de bases existentes: `scripts/solo-logincontrol.sql` (TECNICO, RESPONSABLE_AREA y
-  cualquier otro rol pasan a `USUARIO_GENERAL`; se borran `users.manage`, `users.register`, `roles.manage`).
+- Matriz y migración de bases existentes: `scripts/add-tecnico-role.sql` (TECNICO) y `scripts/solo-logincontrol.sql`
+  (ADMIN y USUARIO_GENERAL; RESPONSABLE_AREA y roles creados a mano pasan a `USUARIO_GENERAL`; TECNICO se conserva).
 
 ## Sesión por cookies
 
@@ -77,7 +79,7 @@ Contrato: `specs/module-access.spec.md` y `module-integration.md` de RubenTecNM/
 
 ## Alta previa por un administrador
 
-Una persona puede darse de alta antes de su primer login (`POST /api/users/directory/{id}/import`, spec de Users). Crea la misma cuenta y vínculo que el alta automática (`CentralAccounts.CreateAsync`, compartido) pero sin depender de `Auth:AutoProvision`; en su primer login entra por el vínculo existente. El rol se sigue fijando en cada login según `Auth:AdminEmails`.
+Una persona puede darse de alta antes de su primer login (`POST /api/users/directory/{id}/import`, spec de Users). Crea la misma cuenta y vínculo que el alta automática (`CentralAccounts.CreateAsync`, compartido) ; en su primer login entra por el vínculo existente. El rol sigue la regla de cada login (arriba).
 
 El simulador de desarrollo (`DevStub`) también responde `GET /api/modules/users*` (dos personas ficticias; exige `Authorization` y `X-Module-Id`).
 
@@ -123,13 +125,13 @@ por correo que abre `/api/modules/dev-launch?email=...` (recorrido completo tick
 - `app_users` (user_id, username, email, first_name, last_name, role_id, status, `auth_source`='sso', auditoría +
   soft-delete). `password_hash` (siempre NULL), `welcome_seen` y `user_permission_grants` quedan sin uso.
 - `refresh_tokens` (con sesión central), `user_external_logins` (solo `logincontrol`)
-- `roles` (ADMIN, USUARIO_GENERAL) ↔ `permissions` vía `role_permissions`
+- `roles` (ADMIN, TECNICO, USUARIO_GENERAL) ↔ `permissions` vía `role_permissions`
 - `audit_log` registra acciones relevantes (inmutable)
 
 ## Criterios de aceptación
 
 - [ ] Solo `/auth/remote-login` abre sesión; no existen login por contraseña, registro ni login directo Google/Microsoft
-- [ ] Rol por `Auth:AdminEmails` en cada login (sube y baja, auditado)
+- [ ] Rol por `Auth:AdminEmails` en cada login (sube y baja, auditado); TECNICO asignado por un ADMIN se respeta
 - [ ] Dominio fuera de `Auth:AllowedEmailDomains` → `central_sin_acceso`
 - [ ] Sesión central revocada → la siguiente petición da 401 y se revocan los refresh tokens
 - [x] Endpoint protegido sin token → 401; con token sin permiso → 403

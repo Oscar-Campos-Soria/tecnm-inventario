@@ -69,7 +69,7 @@ public class UsersDirectoryTests
                 : TestRunners.NoValidators;
             Service = new UsersService(Context, null!, validation, TestRunners.Inline,
                 new LoginControlDirectoryClient(Central, options, NullLogger<LoginControlDirectoryClient>.Instance),
-                Audit, options, NullLogger<UsersService>.Instance);
+                Audit, options, NullLogger<UsersService>.Instance, null!, null!, null!);
         }
 
         public void AddUser(long id, string username, string email, string status = "activo")

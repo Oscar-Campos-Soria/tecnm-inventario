@@ -84,6 +84,7 @@ public class CentralLoginTests
             var now = DateTime.UtcNow;
             Context.AddRange(
                 new Role { RoleId = 1, Code = "ADMIN", Name = "Admin", CreatedAt = now, UpdatedAt = now, Version = 1 },
+                new Role { RoleId = 3, Code = "TECNICO", Name = "Técnico", CreatedAt = now, UpdatedAt = now, Version = 1 },
                 new Role { RoleId = 4, Code = "USUARIO_GENERAL", Name = "Usuario", CreatedAt = now, UpdatedAt = now, Version = 1 },
                 User(1, "juan", "juan.perez@tecnm.mx"), User(2, "ana", "ana@tecnm.mx"), User(3, "ana2", "ANA@tecnm.mx"));
             Context.SaveChanges();
@@ -226,6 +227,69 @@ public class CentralLoginTests
 
         await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"], admins: ["otro@tecnm.mx"]);
         Assert.Equal(2, h.Audit.Entries.Count);   // sin cambio de rol no hay auditoría
+    }
+
+    // D2: el rol TECNICO lo asigna un ADMIN desde la app; el login solo decide ADMIN (por AdminEmails).
+    private void Link(Harness h, long userId, string email, long? roleId = null)
+    {
+        if (roleId is { } r) h.Context.AppUsers.Single(u => u.UserId == userId).RoleId = r;
+        h.Context.UserExternalLogins.Add(new UserExternalLogin
+            { UserId = userId, Provider = AuthService.Provider, Subject = CentralId.ToString(), Email = email, LinkedAt = DateTime.UtcNow });
+        h.Context.SaveChanges();
+    }
+
+    [Fact]
+    public async Task Tecnico_fuera_de_AdminEmails_conserva_su_rol_en_cada_login()
+    {
+        var h = new Harness("juan.perez@tecnm.mx");
+        Link(h, 1, "juan.perez@tecnm.mx", roleId: 3);
+
+        await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"], admins: ["otro@tecnm.mx"]);
+        await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"]);
+
+        Assert.Equal("TECNICO", RoleOf(h, "juan.perez@tecnm.mx"));
+        Assert.Empty(h.Audit.Entries);
+        Assert.Equal(2, h.Sessions.Issued.Count);
+    }
+
+    [Fact]
+    public async Task Tecnico_en_AdminEmails_sube_a_ADMIN_y_al_salir_baja_a_USUARIO_GENERAL()
+    {
+        var h = new Harness("juan.perez@tecnm.mx");
+        Link(h, 1, "juan.perez@tecnm.mx", roleId: 3);
+
+        await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"], admins: ["juan.perez@tecnm.mx"]);
+        Assert.Equal("ADMIN", RoleOf(h, "juan.perez@tecnm.mx"));
+
+        await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"], admins: []);
+        Assert.Equal("USUARIO_GENERAL", RoleOf(h, "juan.perez@tecnm.mx"));
+        Assert.Equal(2, h.Audit.Entries.Count(e => e is { TableName: "app_users", Action: "UPDATE" }));
+    }
+
+    [Fact]
+    public async Task Usuario_general_fuera_de_AdminEmails_sigue_igual_sin_auditoria()
+    {
+        var h = new Harness("juan.perez@tecnm.mx");
+        Link(h, 1, "juan.perez@tecnm.mx");
+
+        await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"], admins: ["otro@tecnm.mx"]);
+
+        Assert.Equal("USUARIO_GENERAL", RoleOf(h, "juan.perez@tecnm.mx"));
+        Assert.Empty(h.Audit.Entries);
+    }
+
+    [Fact]
+    public async Task Correo_secundario_fuera_de_dominio_en_AdminEmails_no_da_ADMIN()
+    {
+        // M1: el correo de Microsoft es de un dominio no permitido; aunque esté en AdminEmails no cuenta.
+        var h = new Harness("juan.perez@tecnm.mx", microsoftEmail: "juan@ajeno.test");
+        Link(h, 1, "juan.perez@tecnm.mx");
+
+        var result = await h.Run(null, Code, State, allowedDomains: ["tecnm.mx"], admins: ["juan@ajeno.test"]);
+
+        Assert.Equal("https://inv.test/", result.RedirectUrl);
+        Assert.Equal("USUARIO_GENERAL", RoleOf(h, "juan.perez@tecnm.mx"));
+        Assert.Empty(h.Audit.Entries);
     }
 
     [Fact]

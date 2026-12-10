@@ -17,9 +17,10 @@ public sealed class MaintenancePermissionsTests : PostgresTestBase
     {
         await using var db = await CreateDatabaseAsync();
 
-        Assert.Equal(["ADMIN"], await RolesWithAsync(db, "maintenance.view"));
+        // D2: TECNICO ve y gestiona mantenimientos, pero no los borra.
+        Assert.Equal(["ADMIN", "TECNICO"], await RolesWithAsync(db, "maintenance.view"));
         Assert.Equal(["ADMIN"], await RolesWithAsync(db, "maintenance.delete"));
-        Assert.Equal(["ADMIN"], await RolesWithAsync(db, "maintenance.manage"));
+        Assert.Equal(["ADMIN", "TECNICO"], await RolesWithAsync(db, "maintenance.manage"));
     }
 
     [DockerFact]
@@ -41,8 +42,8 @@ public sealed class MaintenancePermissionsTests : PostgresTestBase
         Assert.Equal(assignmentsBefore, await db.CountAsync("role_permissions", """
             permission_id IN (SELECT permission_id FROM inventario.permissions WHERE code LIKE 'maintenance.%')
             """));
-        // view + delete + manage, solo ADMIN
-        Assert.Equal(3, assignmentsBefore);
+        // ADMIN: view + delete + manage; TECNICO: view + manage
+        Assert.Equal(5, assignmentsBefore);
     }
 
     private static async Task<string[]> RolesWithAsync(PostgresDatabase db, string permissionCode)
