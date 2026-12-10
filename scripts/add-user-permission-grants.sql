@@ -1,6 +1,6 @@
 -- ============================================================
 -- PERMISOS DELEGADOS A UN USUARIO — SIN USO desde solo-logincontrol.sql
--- Ya no se conceden permisos por usuario (la tabla queda vacía). Se crea solo
+-- Ya no se conceden permisos por usuario (solo-logincontrol.sql da de baja lógica las vigentes). Se crea solo
 -- porque la API aún la lee; borrarla cuando el código deje de mapearla.
 -- Idempotente: seguro de re-ejecutar.
 -- Uso: psql ... -v ON_ERROR_STOP=1 -f scripts/add-user-permission-grants.sql
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS user_permission_grants (
 );
 
 COMMENT ON TABLE user_permission_grants IS
-'Sin uso: ya no se conceden permisos por usuario (solo-logincontrol.sql la vacía). Se conserva mientras la API la lea.';
+'Sin uso: ya no se conceden permisos por usuario (solo-logincontrol.sql da de baja las vigentes). Se conserva mientras la API la lea.';
 
 -- Una sola delegación vigente (no borrada) por usuario y permiso.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_user_permission_grants_active

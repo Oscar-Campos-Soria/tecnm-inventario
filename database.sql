@@ -135,7 +135,7 @@ BEGIN
   END IF;
 END $$;
 
--- Permisos delegados (scripts/add-user-permission-grants.sql): ya no se conceden y la tabla queda vacía;
+-- Permisos delegados (scripts/add-user-permission-grants.sql): ya no se conceden; las vigentes se dan de baja lógica;
 -- se conserva mientras la API la lea.
 CREATE TABLE IF NOT EXISTS user_permission_grants (
   user_permission_grant_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

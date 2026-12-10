@@ -31,8 +31,9 @@ entra desde el panel de LoginControl y traduce los `?error=`.
   era ADMIN y ya no está → `USUARIO_GENERAL`; TECNICO o USUARIO_GENERAL fuera de la lista → se respeta (no se pisa
   lo que asignó un ADMIN). Un correo de un dominio no permitido nunca da ADMIN. Cada cambio se audita.
 - Sin `assets.view`, `USUARIO_GENERAL` ve solo "Mis equipos" (`GET /api/assets/mine`) y sus tickets.
-- Matriz y migración de bases existentes: `scripts/add-tecnico-role.sql` (TECNICO) y `scripts/solo-logincontrol.sql`
-  (ADMIN y USUARIO_GENERAL; RESPONSABLE_AREA y roles creados a mano pasan a `USUARIO_GENERAL`; TECNICO se conserva).
+- Matriz y migración de bases existentes: `scripts/add-tecnico-role.sql` (crea TECNICO) y `scripts/solo-logincontrol.sql`
+  (matriz exacta de los tres roles; RESPONSABLE_AREA y roles creados a mano: baja lógica y su gente pasa a
+  `USUARIO_GENERAL`; TECNICO se conserva; todo auditado y sin borrados salvo las excepciones documentadas en el script).
 
 ## Sesión por cookies
 

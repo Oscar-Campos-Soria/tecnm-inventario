@@ -22,9 +22,9 @@ licencias, tickets, incidentes, mantenimientos), el **alta previa** desde el dir
 | `TECNICO` | Lo asigna un ADMIN desde la app; el login lo respeta | `tickets.create`, `tickets.manage`, `incidents.view`, `incidents.create`, `incidents.resolve`, `maintenance.view`, `maintenance.manage`, `assets.view`, `components.manage`, `software.manage`, `history.view`, `locations.view`, `users.view`, `assistant.use`, `assistant.tickets.propose` |
 | `USUARIO_GENERAL` | Cualquier otra cuenta institucional (alumnos y maestros) | `tickets.create`, `locations.view`, `assistant.use`, `assistant.tickets.propose` |
 
-Los permisos por rol son **fijos** (no hay pantalla de roles ni de permisos): `scripts/add-tecnico-role.sql` (TECNICO y los
-permisos nuevos de ADMIN) y `scripts/solo-logincontrol.sql` (ADMIN = todos, USUARIO_GENERAL), los últimos de
-`scripts/README.md`.
+Los permisos por rol son **fijos** (no hay pantalla de roles ni de permisos): `scripts/add-tecnico-role.sql` crea el rol
+TECNICO y los permisos nuevos de ADMIN, y `scripts/solo-logincontrol.sql` (el último de `scripts/README.md`) deja la
+matriz exacta de los tres roles (ADMIN = todos).
 
 Rol en cada login por LoginControl (`AuthService.SyncRoleAsync`): correo (solo de un dominio permitido) en
 `Auth:AdminEmails` → ADMIN; era ADMIN y ya no está → USUARIO_GENERAL; TECNICO o USUARIO_GENERAL fuera de la lista → se
