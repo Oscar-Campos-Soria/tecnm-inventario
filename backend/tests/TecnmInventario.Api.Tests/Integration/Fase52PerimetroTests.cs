@@ -100,6 +100,27 @@ public sealed class Fase52PerimetroTests : PostgresTestBase
 /// <summary>Casos del perímetro que no tocan la base de datos.</summary>
 public sealed class Fase52PerimetroSinBdTests
 {
+    // El único inicio de sesión real (receptor de LoginControl) lleva el límite por IP "auth-login".
+    [Fact]
+    public async Task RemoteLogin_SuperaLimitePorIp_Devuelve429ConRetryAfter()
+    {
+        await using var factory = new ApiFactory(overrides: new Dictionary<string, string?>
+        {
+            ["Security:RateLimiting:LoginPermitLimit"] = "3"
+        });
+        using var client = Fase52PerimetroTests.NewClient(factory);
+        var ticket = new string('a', 64);
+
+        for (var i = 0; i < 3; i++)
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, (await client.GetAsync($"/auth/remote-login?ticket={ticket}")).StatusCode);
+
+        var rejected = await client.GetAsync($"/auth/remote-login?ticket={ticket}");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
+        Assert.True(rejected.Headers.RetryAfter?.Delta > TimeSpan.Zero, "Falta Retry-After");
+        Assert.Equal("application/problem+json", rejected.Content.Headers.ContentType?.MediaType);
+    }
+
     [Fact]
     public async Task Refresh_SuperaLimitePorIp_Devuelve429()
     {

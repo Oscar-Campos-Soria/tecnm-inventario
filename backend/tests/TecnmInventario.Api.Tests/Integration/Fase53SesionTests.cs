@@ -34,7 +34,95 @@ public sealed class Fase53SesionTests : PostgresTestBase
     public Fase53SesionTests(PostgresContainerFixture fixture)
         : base(fixture) { }
 
-    // ── S0: login ──────────────────────────────────────────────────────────
+    // ── S0: login (receptor de LoginControl, con un LoginControl falso) ───
+
+    private sealed class FakeCentral : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    user = new
+                    {
+                        id = Guid.NewGuid(), firstNames = "Persona", paternalLastName = "Prueba", maternalLastName = (string?)null,
+                        googleEmail = "sd53_central@tecnm.test", microsoftEmail = (string?)null,
+                    },
+                    session = new { id = Guid.NewGuid(), expiresAt = DateTimeOffset.UtcNow.AddHours(1) },
+                }),
+            });
+    }
+
+    private static ApiFactory CentralFactory(PostgresDatabase db, IInterceptor failure) => new(db.ConnectionString,
+        new Dictionary<string, string?>
+        {
+            ["Auth:SpaBaseUrl"] = "https://inv.test",
+            ["Auth:AllowedEmailDomains:0"] = "tecnm.test",
+            ["Auth:LoginControl:BaseUrl"] = "https://login.test",
+            ["Auth:LoginControl:ModuleId"] = Guid.NewGuid().ToString(),
+            ["Auth:LoginControl:ApiKey"] = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+        },
+        configureTestServices: services =>
+        {
+            services.AddHttpClient("CentralLogin").ConfigurePrimaryHttpMessageHandler(() => new FakeCentral());
+            services.ConfigureDbContext<TecnmInventarioDbContext>(o => o.AddInterceptors(failure));
+        });
+
+    /// <summary>Paso 1 (ticket) sin fallos; arma el fallo y hace el paso 2 (code + state).</summary>
+    private static async Task<HttpResponseMessage> RemoteLoginWithFailureAsync(HttpClient client, Action arm)
+    {
+        var step1 = await client.GetAsync($"/auth/remote-login?ticket={new string('d', 64)}");
+        Assert.Equal(HttpStatusCode.Redirect, step1.StatusCode);
+        var state = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(step1.Headers.Location!.Query)["state"].ToString();
+        var stateCookie = step1.Headers.GetValues("Set-Cookie").First(c => c.StartsWith(AuthService.StateCookie + "=", StringComparison.Ordinal)).Split(';')[0];
+
+        arm();
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/auth/remote-login?code={new string('c', 64)}&state={Uri.EscapeDataString(state)}");
+        request.Headers.Add("Cookie", stateCookie);
+        return await client.SendAsync(request);
+    }
+
+    private static async Task AssertNoSessionAsync(PostgresDatabase db, HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.DoesNotContain(SetCookies(response), c => c.StartsWith("tecnm_at=", StringComparison.Ordinal) || c.StartsWith("tecnm_rt=", StringComparison.Ordinal));
+        // Rollback completo: ni la cuenta del alta automática, ni su vínculo, ni la sesión, ni su auditoría.
+        Assert.Equal(0, await db.CountAsync("app_users", "email = 'sd53_central@tecnm.test'"));
+        Assert.Equal(0, await db.CountAsync("user_external_logins"));
+        Assert.Equal(0, await db.CountAsync("refresh_tokens"));
+        Assert.Equal(0, await db.CountAsync("audit_log", "table_name IN ('app_users', 'user_external_logins')"));
+    }
+
+    [DockerFact]
+    public async Task RemoteLogin_FallaElCommit_NoEnviaCookiesDeSesion_NiDejaFilas()
+    {
+        await using var db = await CreateDatabaseAsync();
+        var failure = new FailingCommitInterceptor();
+        await using var factory = CentralFactory(db, failure);
+        using var client = Fase52PerimetroTests.NewClient(factory);
+
+        var response = await RemoteLoginWithFailureAsync(client, () => failure.Armed = true);
+
+        await AssertNoSessionAsync(db, response);
+    }
+
+    // Falla el ÚLTIMO guardado (la sesión), después de crear la cuenta, su vínculo y su auditoría:
+    // todo el alta se revierte porque va en una sola transacción.
+    [DockerFact]
+    public async Task RemoteLogin_FallaUnSaveChanges_NoEnviaCookiesDeSesion_NiDejaFilas()
+    {
+        await using var db = await CreateDatabaseAsync();
+        var failure = new FailingSaveChangesInterceptor
+        {
+            When = context => context.ChangeTracker.Entries<RefreshToken>().Any(e => e.State == EntityState.Added),
+        };
+        await using var factory = CentralFactory(db, failure);
+        using var client = Fase52PerimetroTests.NewClient(factory);
+
+        var response = await RemoteLoginWithFailureAsync(client, () => failure.Armed = true);
+
+        await AssertNoSessionAsync(db, response);
+    }
 
     // ── S1: cookies solo después de confirmar ──────────────────────────────
 
@@ -191,6 +279,28 @@ public sealed class Fase53SesionTests : PostgresTestBase
         Assert.Equal(HttpStatusCode.Unauthorized, (await GetAssetsWithBearerAsync(client, session)).StatusCode);
     }
 
+    // El refresh carga el token sin el filtro de AppUser (H4): un usuario borrado lógicamente no renueva,
+    // su token queda revocado y no se emiten cookies nuevas.
+    [DockerFact]
+    public async Task Refresh_UsuarioBorradoLogicamente_Devuelve401_YRevocaElToken()
+    {
+        await using var db = await CreateDatabaseAsync();
+        var userId = await InsertUserAsync(db, "sd53_refresh_borrado");
+        await using var factory = new ApiFactory(db.ConnectionString);
+        using var client = Fase52PerimetroTests.NewClient(factory);
+        var session = await LoginAsync(client, "sd53_refresh_borrado");
+
+        await db.ExecuteAsync($"UPDATE inventario.app_users SET is_deleted = true WHERE user_id = {userId}");
+        var response = await PostRefreshAsync(client, session.RefreshToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        // Solo puede borrar cookies (tecnm_at=; ...), nunca emitir una con valor.
+        Assert.DoesNotContain(SetCookies(response), c =>
+            (c.StartsWith("tecnm_at=", StringComparison.Ordinal) || c.StartsWith("tecnm_rt=", StringComparison.Ordinal))
+            && c.Split(';')[0].Split('=', 2)[1].Length > 0);
+        Assert.Equal(0, await db.CountAsync("refresh_tokens", $"user_id = {userId} AND revoked_at IS NULL"));
+    }
+
     [DockerFact]
     public async Task TokenVigente_RolCambiado_Devuelve401()
     {
@@ -343,9 +453,12 @@ public sealed class Fase53SesionTests : PostgresTestBase
     {
         public volatile bool Armed;
 
+        /// <summary>Si se define, solo falla el SaveChanges que cumple la condición (p. ej. el último de un flujo).</summary>
+        public Func<DbContext, bool>? When { get; init; }
+
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-            => Armed
+            => Armed && (When is null || When(eventData.Context!))
                 ? throw new InvalidOperationException("Fallo de SaveChanges simulado (test 5.3).")
                 : ValueTask.FromResult(result);
     }

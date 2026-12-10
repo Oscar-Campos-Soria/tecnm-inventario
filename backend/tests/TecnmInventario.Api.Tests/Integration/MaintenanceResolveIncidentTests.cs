@@ -68,12 +68,62 @@ public sealed class MaintenanceResolveIncidentTests : MaintenanceTestBase
     {
         await using var env = await CreateEnvAsync();
         var (_, incidentId, recordId) = await CorrectiveInProgressAsync(env);
-        var (token, _) = await env.CreateUserAsync("c1_tecnico", "ADMIN");
+        var (token, _) = await env.CreateUserAsync("c1_tecnico", "TECNICO");
 
         var response = await CompleteResolvingAsync(env, recordId, token);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("RESUELTO", await IncidentStatusAsync(env, incidentId));
+    }
+
+    // Ningún rol fijo tiene maintenance.manage sin incidents.resolve; la comprobación del servicio
+    // (MaintenanceService.CompleteMaintenanceAsync) se protege con un rol de prueba que solo gestiona mantenimiento.
+    private static async Task<string> MaintenanceOnlyUserAsync(MaintenanceEnv env, string username)
+    {
+        await env.Db.ExecuteAsync("""
+            INSERT INTO inventario.roles (code, name) VALUES ('ZZ_SOLO_MANT', 'Solo mantenimiento (prueba)')
+            ON CONFLICT (code) DO NOTHING;
+            INSERT INTO inventario.role_permissions (role_id, permission_id)
+            SELECT r.role_id, p.permission_id FROM inventario.roles r, inventario.permissions p
+            WHERE r.code = 'ZZ_SOLO_MANT' AND p.code IN ('maintenance.view', 'maintenance.manage')
+            ON CONFLICT DO NOTHING;
+            """);
+        return (await env.CreateUserAsync(username, "ZZ_SOLO_MANT")).Token;
+    }
+
+    [DockerFact]
+    public async Task ManageSinIncidentsResolve_403_YNoCambiaNada()
+    {
+        await using var env = await CreateEnvAsync();
+        var (assetId, incidentId, recordId) = await CorrectiveInProgressAsync(env);
+        var recordVersion = await env.RecordVersionAsync(recordId);
+        var token = await MaintenanceOnlyUserAsync(env, "c1_solo_mant");
+
+        var response = await CompleteResolvingAsync(env, recordId, token);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var body = await MaintenanceEnv.ReadAsync(response);
+        Assert.Equal("No tienes permiso para realizar esta acción.", body.GetProperty("detail").GetString());
+        Assert.Equal("EN_CURSO", await env.RecordStatusAsync(recordId));
+        Assert.Equal(recordVersion, await env.RecordVersionAsync(recordId));
+        Assert.Equal("EN_REPARACION", await IncidentStatusAsync(env, incidentId));
+        Assert.Equal("EN_MANTENIMIENTO", await env.AssetStatusAsync(assetId));
+        Assert.Equal(0, await env.AuditCountAsync("incidents", incidentId, "UPDATE"));
+        Assert.Equal(0, await env.AuditCountAsync("maintenance_records", recordId, "UPDATE"));
+    }
+
+    [DockerFact]
+    public async Task ManageSinIncidentsResolve_SinResolverIncidente_CompletaNormal()
+    {
+        // Sin resolveIncident no hace falta incidents.resolve: completar sigue igual.
+        await using var env = await CreateEnvAsync();
+        var (_, incidentId, recordId) = await CorrectiveInProgressAsync(env);
+        var token = await MaintenanceOnlyUserAsync(env, "c1_solo_mant_b");
+
+        var response = await env.CompleteAsync(recordId, 0, new { expectedVersion = await env.RecordVersionAsync(recordId) }, token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("EN_REPARACION", await IncidentStatusAsync(env, incidentId));
     }
 
     [DockerTheory]

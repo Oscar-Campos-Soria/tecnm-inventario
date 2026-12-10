@@ -99,7 +99,7 @@ public sealed class UsersDirectoryIntegrationTests : PostgresTestBase
         public Task<long> Count(string sql) => Db.ScalarAsync<long>(sql);
     }
 
-    private async Task<Env> CreateEnvAsync()
+    private async Task<Env> CreateEnvAsync(Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null)
     {
         var db = await CreateDatabaseAsync();
         var central = new FakeCentral();
@@ -113,7 +113,11 @@ public sealed class UsersDirectoryIntegrationTests : PostgresTestBase
             ["Auth:LoginControl:ApiKey"] = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
         };
         var factory = new ApiFactory(db.ConnectionString, settings, configureTestServices: services =>
-            services.AddHttpClient("CentralLogin").ConfigurePrimaryHttpMessageHandler(() => central));
+        {
+            services.AddHttpClient("CentralLogin").ConfigurePrimaryHttpMessageHandler(() => central);
+            if (interceptor is not null)
+                services.ConfigureDbContext<TecnmInventario.Api.Data.TecnmInventarioDbContext>(o => o.AddInterceptors(interceptor));
+        });
         return new Env(db, factory, Fase52PerimetroTests.NewClient(factory), central);
     }
 
@@ -191,5 +195,63 @@ public sealed class UsersDirectoryIntegrationTests : PostgresTestBase
         Assert.Equal(HttpStatusCode.Forbidden,
             (await env.SendAsync(HttpMethod.Post, $"/api/users/directory/{LauraId}/import", general!)).StatusCode);
         Assert.Empty(env.Central.UserRequests);
+    }
+
+    // Carrera del alta: otra transacción inserta la misma identidad en OTRAS mayúsculas justo antes del INSERT.
+    // Los índices únicos sobre lower(...) la detectan (23505) y la API responde 409 con un texto propio, sin filtrar
+    // nada de PostgreSQL.
+    [DockerTheory]
+    [InlineData("username", "Ya existe un usuario con ese nombre.")]
+    [InlineData("email", "Ya existe un usuario con ese correo.")]
+    public async Task AltaPrevia_Violacion23505DeIndiceLower_SeTraduceA409(string column, string expectedDetail)
+    {
+        var race = new RivalInsertInterceptor();
+        await using var env = await CreateEnvAsync(race);
+        race.ConnectionString = env.Db.ConnectionString;
+        var admin = await env.LoginAsync(AdminId, $"admin@{Domain}");
+        Assert.NotNull(admin);
+
+        race.Rival = column == "username" ? ("LAURA", "rival1@test.local") : ("rival_2", $"LAURA@{Domain.ToUpperInvariant()}");
+        var response = await env.SendAsync(HttpMethod.Post, $"/api/users/directory/{LauraId}/import", admin!);
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.True(race.Fired, "El interceptor no llegó a insertar la fila rival.");
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(expectedDetail, JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString());
+        foreach (var leak in new[] { "ux_app_users", "duplicate key", "23505", "violates", "Npgsql", "inventario." })
+            Assert.DoesNotContain(leak, body, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, await env.Count($"SELECT count(*) FROM inventario.user_external_logins WHERE subject = '{LauraId}'"));
+    }
+
+    private sealed class RivalInsertInterceptor : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        public string ConnectionString { get; set; } = "";
+        public (string Username, string Email)? Rival { get; set; }
+        public bool Fired { get; private set; }
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var adding = eventData.Context!.ChangeTracker.Entries<TecnmInventario.Api.Core.Entities.AppUser>()
+                .Any(e => e.State == Microsoft.EntityFrameworkCore.EntityState.Added);
+            if (adding && Rival is { } r)
+            {
+                Rival = null;
+                await using var connection = new Npgsql.NpgsqlConnection(ConnectionString);
+                await connection.OpenAsync(cancellationToken);
+                await using var command = new Npgsql.NpgsqlCommand("""
+                    INSERT INTO inventario.app_users (username, email, first_name, last_name, role_id, status, auth_source)
+                    SELECT @u, @e, 'Rival', 'Carrera', role_id, 'activo', 'sso'
+                    FROM inventario.roles WHERE code = 'USUARIO_GENERAL'
+                    """, connection);
+                command.Parameters.AddWithValue("u", r.Username);
+                command.Parameters.AddWithValue("e", r.Email);
+                await command.ExecuteNonQueryAsync(cancellationToken);
+                Fired = true;
+            }
+
+            return result;
+        }
     }
 }
