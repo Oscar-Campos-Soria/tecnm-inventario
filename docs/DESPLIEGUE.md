@@ -120,8 +120,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f add-app-users-lower-indexes.sql   # u
 
 | Clave | Por defecto |
 |---|---|
-| `Security__RateLimiting__LoginPermitLimit` / `LoginWindowSeconds` | 10 / 60 |
-| `Security__RateLimiting__RefreshPermitLimit` / `RefreshWindowSeconds` | 30 / 60 |
+| `Security__RateLimiting__LoginPermitLimit` / `LoginWindowSeconds` | 300 / 60 (por IP; cada entrada gasta 2 y una escuela entera puede salir por la misma IP) |
+| `Security__RateLimiting__RefreshPermitLimit` / `RefreshWindowSeconds` | 300 / 60 |
 | `Security__RateLimiting__AccountMaxFailures` | 5 |
 | `Security__RateLimiting__AccountFailureWindowMinutes` / `AccountLockoutMinutes` | 15 / 15 |
 | `Security__SessionValidation__CacheSeconds` | 30 |

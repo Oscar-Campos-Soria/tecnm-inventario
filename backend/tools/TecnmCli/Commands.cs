@@ -27,7 +27,7 @@ internal static class Commands
         ("schedule-backup", "Programar el respaldo diario a las 02:00"),
         ("ports | ports set --web N --api N [--db N|off] --yes", "Ver o elegir los puertos de pantallas, API y base de datos"),
         ("sandbox", "Modo desarrollo en este equipo (Ctrl+C para detener)"),
-        ("sandbox seed [--count N] | sandbox clear --yes", "Cargar (100,000 de cada tipo por omisión) o borrar datos de prueba SBX en la BD de desarrollo"),
+        ("sandbox seed [--count N] | sandbox data | sandbox clear --yes", "Cargar (100,000 de cada tipo por omisión), contar por tabla o borrar datos de prueba SBX en la BD de desarrollo"),
         ("sandbox urls", "URLs para entrar al sandbox como ADMIN y como USUARIO_GENERAL (simulador de LoginControl)"),
         ("ai status | ai install | ai test | ai disable", "Asistente IA por OmniRoute (proveedores externos)"),
         ("ai keys list|add P|remove P --code-stdin", "API keys de proveedores (con LoginControl conectado, solo ADMIN: código de Perfil > Generar código para la CLI; stdin: el código y, en add, la key; --model M si no es nvidia/gemini)"),
@@ -158,6 +158,9 @@ internal static class Commands
                     case "seed":
                         var count = args.Get("count") is { } c ? (int.TryParse(c, out var seedN) ? seedN : throw CliException.Usage("--count: un número.")) : SandboxData.DefaultCount;
                         return new CommandResult(SandboxData.Seed(count), new { total = SandboxData.Count() });
+                    case "data":
+                        var tables = SandboxData.Summary();
+                        return new CommandResult(tables is not null, tables);
                     case "urls":
                         if (SandboxSetup.Prepare(d) is not { } devEnv) return new CommandResult(false);
                         SandboxSetup.PrintLaunchUrls(devEnv);
@@ -166,7 +169,7 @@ internal static class Commands
                         RequireYes(args, "Borra todos los datos de prueba (SBX) de la BD de desarrollo.");
                         return new CommandResult(SandboxData.Clear(), new { total = SandboxData.Count() });
                 }
-                throw CliException.Usage("sandbox: usa sandbox, sandbox seed [--count N], sandbox clear --yes o sandbox urls.");
+                throw CliException.Usage("sandbox: usa sandbox, sandbox seed [--count N], sandbox data, sandbox clear --yes o sandbox urls.");
             case "ai" when args.Sub == "keys": return AiKeys(args, d);
             case "ai":
                 NoMoreWords(args, 2);

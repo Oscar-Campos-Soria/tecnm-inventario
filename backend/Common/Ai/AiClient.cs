@@ -245,6 +245,9 @@ public sealed class AiClient : IAiClient
         if (!response.IsSuccessStatusCode)
         {
             _logger.LogWarning("IA: el gateway respondió {Status}", (int)response.StatusCode);
+            // OmniRoute responde esto cuando ninguna clave de proveedor está conectada: el modelo (combo) no existe.
+            if ((await response.Content.ReadAsStringAsync(ct)).Contains("Unable to determine provider", StringComparison.Ordinal))
+                throw new AiUnavailableException("El asistente IA no tiene ningún proveedor conectado. Pide al administrador que agregue su clave (tecnm > Asistente IA).");
             throw new AiUnavailableException($"El asistente IA respondió {(int)response.StatusCode}.");
         }
 

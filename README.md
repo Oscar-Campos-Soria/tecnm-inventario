@@ -169,7 +169,7 @@ levantado:
 | Asistente IA | `tecnm ai install` · `status` · `test` · `disable` |
 | API keys de la IA | `tecnm ai keys list` · `add <proveedor>` · `remove <proveedor>` (piden un código de ADMIN: Perfil → Generar código para la CLI) |
 | Desarrollar con recarga en caliente | `tecnm sandbox` |
-| Datos de prueba | `tecnm sandbox seed` · `tecnm sandbox clear --yes` · `tecnm sandbox urls` (cómo entrar como ADMIN y como usuario general) |
+| Datos de prueba | `tecnm sandbox seed` (muestra el avance por tabla) · `tecnm sandbox data` (cuántos hay) · `tecnm sandbox clear --yes` · `tecnm sandbox urls` (cómo entrar como ADMIN y como usuario general) |
 | Todo lo demás | `tecnm help` |
 
 Todos los comandos aceptan `--json` (un objeto JSON en stdout) y devuelven códigos de salida estables:

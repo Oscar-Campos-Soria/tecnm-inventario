@@ -8,7 +8,7 @@ Alta masiva de activos desde **Excel (.xlsx) o CSV**, con revisión previa fila 
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |
-| GET | `/api/bulk-import/assets/template.xlsx` | Plantilla: hoja Activos (encabezados + ejemplo) y hoja Catálogos (tipos, ubicaciones, fabricantes) |
+| GET | `/api/bulk-import/assets/template.xlsx` | Plantilla: hoja Activos (solo encabezados), hoja Ejemplo (no se importa) y hoja Catálogos (tipos, ubicaciones, fabricantes) |
 | POST | `/api/bulk-import/assets/preview` | `multipart/form-data` (`file`): revisa sin escribir; devuelve filas con sus errores |
 | POST | `/api/bulk-import/assets/commit` | Mismo archivo: vuelve a revisar y crea todo en una transacción |
 

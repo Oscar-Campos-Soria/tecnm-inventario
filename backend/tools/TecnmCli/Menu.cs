@@ -193,6 +193,7 @@ internal static class Menu
         [
             new("1", "Iniciar el sandbox (BD, API y pantallas)", "Sandbox", "sandbox"),
             new("2", "Cargar datos de prueba (100,000 de cada tipo)", "Sandbox", "sandbox seed [--count N]"),
+            new("5", "Ver cuántos datos hay por tabla", "Sandbox", "sandbox data"),
             new("3", "Borrar los datos de prueba", "Sandbox", "sandbox clear --yes"),
             new("4", "Ver las URLs de entrada (ADMIN y usuario general)", "Sandbox", "sandbox urls"),
             new("0", "Volver", " "),
@@ -207,6 +208,7 @@ internal static class Menu
                 if (int.TryParse(Ui.Ask("¿Cuántos?", SandboxData.DefaultCount.ToString()), out var n)) SandboxData.Seed(n);
                 else Ui.Error("Escribe un número.");
                 break;
+            case "5": SandboxData.Summary(); break;
             case "4": if (SandboxSetup.Prepare(d) is { } env) SandboxSetup.PrintLaunchUrls(env); break;
             case "3":
                 if (Ui.Confirm("Se borran todos los datos de prueba (SBX) de la BD de desarrollo. ¿Continuar?")) SandboxData.Clear();

@@ -311,11 +311,7 @@ internal sealed partial class Deployment(string root)
         }
 
         Ui.Title("Construyendo e iniciando contenedores");
-        if (Shell.Stream("docker", Compose("up", "-d", "--build")) != 0 || !WaitDatabase()) return false;
-        if (!ApplyScripts()) return false;
-        // La API arrancó antes del esquema: se reinicia para que sus servicios en segundo plano lo vean.
-        Shell.Stream("docker", Compose("restart", "api"));
-        if (!WaitHealthy()) return false;
+        if (Shell.Stream("docker", Compose("build")) != 0 || !Deploy()) return false;
 
         Ui.Title("Listo");
         Ui.Info($"Pantallas: {WebUrl}");
@@ -345,9 +341,22 @@ internal sealed partial class Deployment(string root)
         if (!Backup()) { Ui.Error("Sin respaldo no se actualiza."); return false; }
 
         if (Shell.Stream("docker", Compose("build")) != 0) { Ui.Error("Falló la construcción; producción sigue con la versión anterior."); return false; }
-        if (Shell.Stream("docker", Compose("up", "-d")) != 0 || !WaitDatabase()) return false;
-        if (!ApplyScripts()) return false;
-        return WaitHealthy();
+        return Deploy();
+    }
+
+    /// <summary>Con las imágenes ya construidas: primero la base y su esquema, después la API nueva, que así nunca ve un esquema viejo.</summary>
+    private bool Deploy()
+    {
+        if (Shell.Stream("docker", Compose("up", "-d", "db")) != 0 || !WaitDatabase()) return false;
+        Shell.Capture("docker", Compose("stop", "api"));
+        if (!ApplyScripts())
+        {
+            // El contenedor sigue siendo el de la versión anterior (aún no se recrea); en una primera instalación no existe.
+            Shell.Capture("docker", Compose("start", "api"));
+            Ui.Error("No se actualizó la API: sigue la versión anterior. Corrige el error de arriba y repite.");
+            return false;
+        }
+        return Shell.Stream("docker", Compose("up", "-d")) == 0 && WaitHealthy();
     }
 
     /// <summary>database.sql y scripts/ en el orden del README (son idempotentes).</summary>

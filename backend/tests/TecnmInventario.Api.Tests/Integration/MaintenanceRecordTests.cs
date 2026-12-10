@@ -22,6 +22,15 @@ public sealed class MaintenanceRecordTests : MaintenanceTestBase
     private static Task<HttpResponseMessage> RecordAsync(MaintenanceEnv env, object body, string? token = null)
         => env.PostAsync("/api/maintenance/record", body, token);
 
+    [DockerFact]
+    public async Task SinFechaDeRealizacion_400_NoError500()
+    {
+        await using var env = await CreateEnvAsync();
+        var response = await RecordAsync(env, new { assetId = await env.InsertAssetAsync(), maintenanceTypeId = env.TypeId, description = "Sin fecha" });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("La fecha de realización es obligatoria.", await response.Content.ReadAsStringAsync());
+    }
+
     private static object Body(
         MaintenanceEnv env,
         long assetId,

@@ -65,6 +65,12 @@ public class CliDeployLogicTests
         Assert.NotEmpty(ProdEnv.AccessProblems(ProdEnv.Parse(ProdEnv.Generate("h", "ana@otro.com", "ejemplo.edu.mx"))));
     }
 
+    [Theory]
+    [InlineData("@paso 3 11 Equipos por compra", "  [ 3/11] Equipos por compra      ")]
+    [InlineData("@listo 100000", "+100,000\n")]
+    [InlineData("ERROR:  relation does not exist", null)]
+    public void Avance_de_la_siembra(string line, string? expected) => Assert.Equal(expected, SandboxData.StepText(line));
+
     [Fact]
     public void Contrasena_de_Admin_solo_acepta_la_correcta()
     {

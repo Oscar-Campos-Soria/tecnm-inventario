@@ -125,7 +125,8 @@ public class RecordMaintenanceValidator : AbstractValidator<RecordMaintenanceCom
             .NotNull().WithMessage("La fecha de realización es obligatoria.")
             .Must(d => MaintenanceDates.ToUtc(d!.Value) <= DateTime.UtcNow.Add(ClockSkew))
                 .WithMessage("La fecha de realización no puede ser futura.")
-                .When(x => x.PerformedAt is not null);
+                // Solo esta regla: sin CurrentValidator la condición también apagaba el NotNull de arriba.
+                .When(x => x.PerformedAt is not null, ApplyConditionTo.CurrentValidator);
 
         RuleFor(x => x.StartedAt)
             .Must((command, started) => MaintenanceDates.ToUtc(started!.Value) <= MaintenanceDates.ToUtc(command.PerformedAt!.Value))
