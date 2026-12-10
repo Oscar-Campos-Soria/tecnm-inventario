@@ -1,0 +1,17 @@
+# Módulo users
+
+Ruta `/users` (permiso `users.roles.assign`: solo ADMIN). Menú "Usuarios", grupo Sistema, orden 80.
+
+Asignar el rol **TECNICO** o **USUARIO_GENERAL** a una cuenta. No hay altas ni edición: las cuentas nacen al entrar por
+LoginControl (o con el alta previa de la ficha del activo, `users.import`). ADMIN no se asigna aquí: sale de
+`ADMIN_EMAILS` en cada login.
+
+- Lista paginada (20) y buscable por nombre, usuario o correo (`GET /api/users/accounts`).
+- Cada fila: persona, estado y rol. Con `canAssignRole` un selector Técnico / Usuario general; las cuentas ADMIN
+  muestran "Administrador por configuración" y la propia "(tu cuenta)", sin selector.
+- Cambiar el rol pide confirmación (`confirmDialog`) con lo que cambia; el selector no se mueve hasta que el servidor
+  confirma (`PUT /api/users/{id}/role` con `expectedVersion`).
+- 409: aviso "Otra persona modificó la cuenta…" con el botón "Recargar" (nunca reintenta solo).
+- La sesión abierta de esa persona se renueva sola con el rol nuevo (el backend invalida su caché de sesión).
+
+Lógica pura en `roles.ts` (`roles.spec.ts`). API: `backend/Modules/Users/specs/users.spec.md`.

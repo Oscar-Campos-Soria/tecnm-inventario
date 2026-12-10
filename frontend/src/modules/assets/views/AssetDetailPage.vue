@@ -439,7 +439,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
                 {{ user.firstName }} {{ user.lastName }}<template v-if="user.username"> ({{ user.username }})</template>
               </option>
             </select>
-            <AssetDirectoryLookup v-if="hasPermission('assets.update')" @select="selectDirectoryUser" />
+            <AssetDirectoryLookup v-if="hasPermission('users.import')" @select="selectDirectoryUser" />
           </div>
           <div>
             <label for="assignment-type" class="mb-1 block text-sm font-medium text-foreground">Tipo de asignación</label>
