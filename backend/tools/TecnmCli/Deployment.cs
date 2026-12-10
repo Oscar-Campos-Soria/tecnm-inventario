@@ -160,6 +160,7 @@ internal sealed partial class Deployment(string root)
     public bool Start()
     {
         Ready();
+        WarnPendingAccess();
         return Shell.Stream("docker", Compose("up", "-d")) == 0 && WaitHealthy();
     }
 
@@ -200,13 +201,31 @@ internal sealed partial class Deployment(string root)
             throw new CliException(ExitCodes.NotReady, "ENV_INVALID", string.Join(" ", problems), "Corrige database/.env.prod.");
     }
 
-    /// <summary>Sin ADMIN_EMAILS y ALLOWED_EMAIL_DOMAINS válidos nadie podría entrar al sistema recién instalado.</summary>
+    /// <summary>Sin ADMIN_EMAILS y ALLOWED_EMAIL_DOMAINS válidos nadie podría administrar o entrar al sistema.</summary>
     private static void AccessGuard(IReadOnlyDictionary<string, string> env)
     {
         var problems = ProdEnv.AccessProblems(env);
         if (problems.Count > 0)
             throw new CliException(ExitCodes.Usage, "ACCESS_INVALID", string.Join(" ", problems),
                 "Indica --admin-emails a@dominio,b@dominio --domains dominio (o tecnm admin).");
+    }
+
+    /// <summary>Antes de actualizar: con el acceso incompleto la API queda "en línea" pero nadie puede entrar.</summary>
+    private static void CentralLoginGuard(IReadOnlyDictionary<string, string> env)
+    {
+        var problems = ProdEnv.CentralLoginProblems(env);
+        if (problems.Count > 0)
+            throw new CliException(ExitCodes.NotReady, "ENV_INVALID", string.Join(" ", problems),
+                "Corrige database/.env.prod con los datos que entrega LoginControl al registrar el módulo.");
+    }
+
+    /// <summary>Instalar y arrancar no exigen los accesos: LoginControl los entrega al registrar el sitio, que puede ser después.</summary>
+    private void WarnPendingAccess()
+    {
+        var env = Env;
+        var pending = ProdEnv.AccessProblems(env).Concat(ProdEnv.CentralLoginProblems(env)).ToList();
+        if (pending.Count > 0)
+            Ui.Warn($"El acceso está incompleto. {string.Join(" ", pending)} Complétalo en database/.env.prod y ejecuta tecnm start.");
     }
 
     private bool WaitHealthy()
@@ -243,8 +262,21 @@ internal sealed partial class Deployment(string root)
 
     // ------------------------------------------------------ instalar/actualizar
 
-    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")]
-    private static partial Regex HostPattern();
+    // Solo dígitos no es un host: casi siempre es el puerto escrito por error.
+    [GeneratedRegex("^(?![0-9]+$)[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")]
+    internal static partial Regex HostPattern();
+
+    private const string DbVolume = "tecnm-prod_pgdata";
+
+    /// <summary>PostgreSQL conserva la contraseña con la que se creó: un .env.prod nuevo sobre esa base deja a la API sin conexión.</summary>
+    private static void OrphanDatabaseGuard()
+    {
+        if (Shell.Capture("docker", ["volume", "inspect", DbVolume]).Code != 0) return;
+        throw new CliException(ExitCodes.NotReady, "DATABASE_EXISTS",
+            "Ya existe la base de datos de una instalación anterior, pero falta su database/.env.prod (ahí está su contraseña).",
+            "Recupera ese archivo. Si NO necesitas esos datos, bórralos: "
+            + $"docker rm -f tecnm-prod-web-1 tecnm-prod-api-1 tecnm-prod-db-1; docker volume rm {DbVolume}");
+    }
 
     public static string DefaultHost => Shell.LocalIPv4() ?? "localhost";
 
@@ -256,9 +288,11 @@ internal sealed partial class Deployment(string root)
         if (!File.Exists(EnvFile))
         {
             host = string.IsNullOrWhiteSpace(host) ? DefaultHost : host.Trim();
-            if (!HostPattern().IsMatch(host)) throw CliException.Usage($"«{host}» no es una IP o nombre válido (sin https:// ni puerto).", null);
-            var fresh = ProdEnv.Generate(host, string.Join(',', ProdEnv.SplitList(adminEmails)), string.Join(',', ProdEnv.SplitList(domains)));
-            AccessGuard(ProdEnv.Parse(fresh));
+            if (!HostPattern().IsMatch(host)) throw CliException.Usage($"«{host}» no es una IP o nombre válido (sin https:// ni puerto; p. ej. localhost).", null);
+            OrphanDatabaseGuard();
+            var fresh = ProdEnv.Generate(host, string.Join(',', ProdEnv.SplitList(adminEmails)), domains is null ? ProdEnv.DefaultDomains : string.Join(',', ProdEnv.SplitList(domains)));
+            // Los accesos se pueden capturar después de instalar; si vienen, deben ser válidos.
+            if (adminEmails is not null || domains is not null) AccessGuard(ProdEnv.Parse(fresh));
             Directory.CreateDirectory(Path.GetDirectoryName(EnvFile)!);
             Certificates.WriteSecret(EnvFile, fresh);
             Ui.Ok($"database/.env.prod creado para {host} con contraseñas aleatorias (no se muestran).");
@@ -267,7 +301,6 @@ internal sealed partial class Deployment(string root)
         {
             Ui.Info("database/.env.prod ya existe: se conserva.");
             if (adminEmails is not null || domains is not null) SetAccess(adminEmails, domains);
-            AccessGuard(Env);
         }
         Ready();
 
@@ -278,14 +311,11 @@ internal sealed partial class Deployment(string root)
         }
 
         Ui.Title("Construyendo e iniciando contenedores");
-        if (Shell.Stream("docker", Compose("up", "-d", "--build")) != 0 || !WaitDatabase()) return false;
-        if (!ApplyScripts()) return false;
-        // La API arrancó antes del esquema: se reinicia para que sus servicios en segundo plano lo vean.
-        Shell.Stream("docker", Compose("restart", "api"));
-        if (!WaitHealthy()) return false;
+        if (Shell.Stream("docker", Compose("build")) != 0 || !Deploy()) return false;
 
         Ui.Title("Listo");
         Ui.Info($"Pantallas: {WebUrl}");
+        WarnPendingAccess();
         Ui.Info("Instala el certificado raíz en cada equipo para quitar la advertencia (opción C o tecnm cert help).");
         // Un sistema sin respaldo automático se olvida: se programa solo. Con "dotnet run" no se puede (necesita el exe).
         try { ScheduleBackup(); }
@@ -305,13 +335,28 @@ internal sealed partial class Deployment(string root)
     {
         Ui.Title("Actualizar");
         Ready();
+        AccessGuard(Env);
+        CentralLoginGuard(Env);
         if (PendingCommit() is { } commit) Ui.Info($"Código a desplegar: {commit}  (haz git pull antes si hace falta)");
         if (!Backup()) { Ui.Error("Sin respaldo no se actualiza."); return false; }
 
         if (Shell.Stream("docker", Compose("build")) != 0) { Ui.Error("Falló la construcción; producción sigue con la versión anterior."); return false; }
-        if (Shell.Stream("docker", Compose("up", "-d")) != 0 || !WaitDatabase()) return false;
-        if (!ApplyScripts()) return false;
-        return WaitHealthy();
+        return Deploy();
+    }
+
+    /// <summary>Con las imágenes ya construidas: primero la base y su esquema, después la API nueva, que así nunca ve un esquema viejo.</summary>
+    private bool Deploy()
+    {
+        if (Shell.Stream("docker", Compose("up", "-d", "db")) != 0 || !WaitDatabase()) return false;
+        Shell.Capture("docker", Compose("stop", "api"));
+        if (!ApplyScripts())
+        {
+            // El contenedor sigue siendo el de la versión anterior (aún no se recrea); en una primera instalación no existe.
+            Shell.Capture("docker", Compose("start", "api"));
+            Ui.Error("No se actualizó la API: sigue la versión anterior. Corrige el error de arriba y repite.");
+            return false;
+        }
+        return Shell.Stream("docker", Compose("up", "-d")) == 0 && WaitHealthy();
     }
 
     /// <summary>database.sql y scripts/ en el orden del README (son idempotentes).</summary>
@@ -335,7 +380,7 @@ internal sealed partial class Deployment(string root)
 
     // ------------------------------------------------------------- respaldos
 
-    public bool Backup()
+    public bool Backup(string? protect = null)
     {
         Ui.Title("Respaldo");
         Ready();
@@ -364,11 +409,21 @@ internal sealed partial class Deployment(string root)
             Ui.Warn("No se pudieron respaldar los documentos (¿la API está detenida?). La base de datos sí quedó.");
         }
 
-        foreach (var old in BackupFiles.ToDelete(Directory.GetFiles(BackupDir).Select(Path.GetFileName)!))
+        foreach (var old in BackupFiles.ToDelete(Directory.GetFiles(BackupDir).Select(Path.GetFileName)!, protect))
             File.Delete(Path.Combine(BackupDir, old));
         Ui.Info($"Se conservan los últimos {BackupFiles.Keep} respaldos en database/backups/. Cópialos también fuera del servidor.");
         return true;
     }
+
+    /// <summary>
+    /// Vacía el esquema y carga el respaldo en una sola transacción. "pg_restore --clean" no sirve con respaldos de otra versión:
+    /// no puede borrar tablas de las que dependen objetos que el respaldo no conoce. El SQL se genera completo antes de
+    /// tocar la base: un .dump dañado no llega a borrar nada.
+    /// </summary>
+    internal const string RestoreScript =
+        "f=$(mktemp) && trap 'rm -f \"$f\"' EXIT"
+        + " && { echo 'SET client_min_messages = warning; DROP SCHEMA IF EXISTS inventario CASCADE;' && pg_restore --no-owner -f -; } > \"$f\""
+        + " && psql -X -q -v ON_ERROR_STOP=1 --single-transaction -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -o /dev/null -f \"$f\"";
 
     /// <summary>Reemplaza todos los datos por los del respaldo. Quien llama ya confirmó (menú: RESTAURAR; directo: --yes).</summary>
     public bool Restore(string stamp)
@@ -377,28 +432,30 @@ internal sealed partial class Deployment(string root)
         Ready();
         if (!BackupStamps().Contains(stamp))
             throw new CliException(ExitCodes.Usage, "BACKUP_NOT_FOUND", $"No existe el respaldo «{stamp}» en database/backups/.", "tecnm backup list");
-        if (!Backup()) { Ui.Error("No se pudo sacar el respaldo de seguridad: no se restaura."); return false; }
+        if (!Backup(protect: stamp)) { Ui.Error("No se pudo sacar el respaldo de seguridad: no se restaura."); return false; }
 
-        var env = Env;
         Shell.Stream("docker", Compose("stop", "api"));
         int code;
         using (var dump = File.OpenRead(Path.Combine(BackupDir, BackupFiles.DbFile(stamp))))
-            code = Shell.PipeIn("docker", Compose("exec", "-T", "db", "pg_restore", "--clean", "--if-exists", "--no-owner",
-                "--single-transaction", "-U", env["POSTGRES_USER"], "-d", env["POSTGRES_DB"]), dump);
+            code = Shell.PipeIn("docker", Compose("exec", "-T", "db", "sh", "-c", RestoreScript), dump);
+        if (code == 0) Ui.Ok("Base de datos restaurada.");
+        // El respaldo puede ser de una versión anterior: se lleva al esquema que espera esta API antes de encenderla.
+        var upgraded = code == 0 && ApplyScripts();
         Shell.Stream("docker", Compose("start", "api"));
-        if (code != 0) { Ui.Error("pg_restore falló; la transacción se revirtió y los datos siguen como estaban."); return false; }
-        Ui.Ok("Base de datos restaurada.");
+        if (code != 0) { Ui.Error("La restauración falló; la transacción se revirtió y los datos siguen como estaban."); return false; }
 
         var docs = Path.Combine(BackupDir, BackupFiles.DocsFile(stamp));
-        if (File.Exists(docs) && WaitHealthy())
+        if (File.Exists(docs))
         {
+            if (!WaitHealthy()) { Ui.Error("Los datos se restauraron, pero los documentos no: la API no respondió."); return false; }
             using var tar = File.OpenRead(docs);
             var docsCode = Shell.PipeIn("docker", Compose("exec", "-T", "api", "sh", "-c",
                 "find /data/documents -mindepth 1 -delete && tar xzf - -C /data"), tar);
             if (docsCode != 0) { Ui.Error("Falló la restauración de documentos."); return false; }
             Ui.Ok("Documentos restaurados.");
         }
-        return true;
+        if (!upgraded) Ui.Error("Los datos se restauraron, pero faltó actualizar su esquema: corrige el error de arriba y ejecuta tecnm update.");
+        return upgraded;
     }
 
     private const string BackupTaskName = "TecNM Inventario respaldo";
@@ -446,7 +503,7 @@ internal sealed partial class Deployment(string root)
         var domains = ProdEnv.SplitList(env.GetValueOrDefault("ALLOWED_EMAIL_DOMAINS"));
         Ui.Info($"ADMIN_EMAILS:          {(admins.Length == 0 ? "(vacío)" : string.Join(", ", admins))}");
         Ui.Info($"ALLOWED_EMAIL_DOMAINS: {(domains.Length == 0 ? "(vacío)" : string.Join(", ", domains))}");
-        foreach (var problem in ProdEnv.AccessProblems(env)) Ui.Warn(problem);
+        foreach (var problem in ProdEnv.AccessProblems(env).Concat(ProdEnv.CentralLoginProblems(env))) Ui.Warn(problem);
         Ui.Info("No hay usuarios ni contraseñas aquí: quien tenga un correo de la lista entra como ADMIN en su próximo login por LoginControl; los demás, como USUARIO_GENERAL.");
         return (admins, domains);
     }

@@ -30,7 +30,7 @@ public sealed class UsersDirectoryIntegrationTests : PostgresTestBase
         {
             id = LauraId, firstNames = "Laura", paternalLastName = "Ramírez", maternalLastName = "Soto",
             googleEmail = $"laura@{Domain}", microsoftEmail = (string?)null,
-            student = new { enrollmentNumber = "22050341", career = "ISC", semester = 6 },
+            student = new { enrollmentNumber = "22050341", careerName = "ISC", semester = 6 },
         });
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

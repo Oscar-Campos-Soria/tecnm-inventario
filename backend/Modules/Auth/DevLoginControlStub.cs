@@ -108,7 +108,7 @@ public static class DevLoginControlStub
         {
             id = guid, firstNames = first, paternalLastName = paternal, maternalLastName = maternal,
             googleEmail = email, microsoftEmail = (string?)null,
-            student = enrollment is null ? null : new { enrollmentNumber = enrollment, career = "Ingeniería en Sistemas Computacionales", semester = 6 },
+            student = enrollment is null ? null : new { enrollmentNumber = enrollment, careerName = "Ingeniería Informática", semester = 6 },
         };
         return new Person(guid, (first + paternal + maternal).ToLowerInvariant().Replace(" ", ""), email, enrollment, json);
     }

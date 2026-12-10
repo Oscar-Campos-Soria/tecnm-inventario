@@ -338,6 +338,16 @@ public class CentralLoginTests
     }
 
     [Fact]
+    public async Task LoginControl_caido_se_distingue_de_un_canje_rechazado()
+    {
+        var h = new Harness("juan.perez@tecnm.mx", status: HttpStatusCode.BadGateway);
+        var result = await h.Run(null, Code, State);
+
+        Assert.EndsWith($"/login?error={AuthService.ErrorUnavailable}", result.RedirectUrl);
+        Assert.Empty(h.Sessions.Issued);
+    }
+
+    [Fact]
     public async Task Canje_rechazado_por_LoginControl_da_error_generico()
     {
         var h = new Harness("juan.perez@tecnm.mx", status: HttpStatusCode.BadRequest);

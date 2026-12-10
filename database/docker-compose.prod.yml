@@ -94,7 +94,10 @@ services:
       - "${WEB_PORT:-6010}:${WEB_PORT:-6010}"
       - "${API_PORT:-6011}:${API_PORT:-6011}"
     volumes:
-      - ./certs:/etc/nginx/certs:ro
+      # Solo lo que nginx usa: ca.key (firma certificados nuevos) no entra al contenedor. Si falta un archivo, falla
+      # en vez de que Docker cree una carpeta con su nombre.
+      - { type: bind, source: ./certs/server.crt, target: /etc/nginx/certs/server.crt, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./certs/server.key, target: /etc/nginx/certs/server.key, read_only: true, bind: { create_host_path: false } }
     security_opt: [no-new-privileges:true]
     networks: [front]
     logging: *logging

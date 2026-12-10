@@ -80,6 +80,15 @@ public sealed partial class AuthService
 
     public const string ErrorNoAccess = "central_sin_acceso";
 
+    public const string ErrorUnavailable = "central_no_disponible";
+
+    public const string ErrorLocalBlocked = "local_bloqueado";
+
+    public const string ErrorLocalCode = "local_vencido";
+
+    /// <summary>Cuenta que crea la CLI (TecnmCli.Deployment.LocalAdminSql). El ":" impide que un correo genere el mismo usuario.</summary>
+    public const string LocalAdminUsername = "admin:local";
+
     private const string AdminRole = "ADMIN";
 
     private const string GeneralRole = "USUARIO_GENERAL";
@@ -151,7 +160,7 @@ public sealed partial class AuthService
 
     private bool IsAllowedEmailDomain(string email) => CentralAccounts.IsAllowedEmailDomain(_options.AllowedEmailDomains, email);
 
-    private async Task<(ExchangeResponse? Exchange, bool Forbidden)> ExchangeAsync(AuthOptions.LoginControlOptions central, string code, CancellationToken cancellationToken)
+    private async Task<(ExchangeResponse? Exchange, string Error)> ExchangeAsync(AuthOptions.LoginControlOptions central, string code, CancellationToken cancellationToken)
     {
         try
         {
@@ -167,17 +176,18 @@ public sealed partial class AuthService
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("LoginControl rechazó el canje ({Status})", (int)response.StatusCode);
-                return (null, response.StatusCode == System.Net.HttpStatusCode.Forbidden);
+                return (null, response.StatusCode == System.Net.HttpStatusCode.Forbidden ? ErrorNoAccess
+                    : (int)response.StatusCode >= 500 ? ErrorUnavailable : ErrorFailed);
             }
             var body = await response.Content.ReadFromJsonAsync<ExchangeResponse>(cancellationToken: timeout.Token);
             // Sin session no hay cómo validar la vigencia central después: se trata como canje fallido.
-            return (body is { User.Id: var id, Session.Id: var sid } && id != Guid.Empty && sid != Guid.Empty ? body : null, false);
+            return (body is { User.Id: var id, Session.Id: var sid } && id != Guid.Empty && sid != Guid.Empty ? body : null, ErrorFailed);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or NotSupportedException)
         {
-            // Sin detalles al navegador: el canje falló y punto.
+            // Sin detalles al navegador: solo si LoginControl no respondió o si el canje falló.
             _logger.LogWarning("No se pudo canjear el código con LoginControl: {Error}", ex.GetType().Name);
-            return (null, false);
+            return (null, ex is HttpRequestException or TaskCanceledException ? ErrorUnavailable : ErrorFailed);
         }
     }
 
@@ -246,9 +256,9 @@ public sealed partial class AuthService
                 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(command.State)))
                 return Fail(ErrorFailed);
 
-            var (exchange, forbidden) = await ExchangeAsync(central, command.Code, cancellationToken);
-            // 403 = módulo deshabilitado o persona sin asignación vigente; lo demás (400/401/409, red) = reintentar desde LoginControl.
-            if (exchange is null) return Fail(forbidden ? ErrorNoAccess : ErrorFailed);
+            var (exchange, error) = await ExchangeAsync(central, command.Code, cancellationToken);
+            // 403 = módulo deshabilitado o persona sin asignación vigente; red, timeout o 5xx = no disponible; lo demás (400/401/409) = reintentar desde LoginControl.
+            if (exchange is null) return Fail(error);
             var identity = exchange.User!;
             var centralSession = new CentralSession(identity.Id, exchange.Session!.Id, exchange.Session.ExpiresAt);
 
@@ -327,7 +337,44 @@ public sealed partial class AuthService
         }, cancellationToken);
     }
 
-    
+    /// <summary>Canjea el código de la CLI por una sesión del administrador local. Con LoginControl configurado siempre se rechaza.</summary>
+    public async Task<CentralLoginResponse> LocalAdminLoginAsync(
+        LocalAdminLoginCommand command, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(command, cancellationToken);
+        return await _transactions.RunAsync<CentralLoginResponse>(async () =>
+        {
+            var http = _httpContextAccessor.HttpContext ?? throw new InvalidOperationException("No hay una petición HTTP activa.");
+            http.Response.Headers["Referrer-Policy"] = "no-referrer";
+            if (_options.LoginControl.IsConfigured) return Fail(ErrorLocalBlocked);
+            if (command.Code is null || !Secret().IsMatch(command.Code)) return Fail(ErrorLocalCode);
+
+            var user = await _context.AppUsers.Include(u => u.Role).FirstOrDefaultAsync(
+                u => u.Username == LocalAdminUsername && !u.IsDeleted && u.Status == "activo", cancellationToken);
+            if (user is null) return Fail(ErrorLocalCode);
+
+            var hash = AuthSessionIssuer.HashToken(command.Code);
+            var now = DateTime.UtcNow;
+            var codes = _context.CliAuthCodes.Where(c => c.CodeHash == hash && c.UserId == user.UserId);
+            // UPDATE condicionado: de dos peticiones simultáneas con el mismo código solo una entra.
+            if (await codes.Where(c => c.UsedAt == null && c.ExpiresAt > now)
+                    .ExecuteUpdateAsync(s => s.SetProperty(c => c.UsedAt, now), cancellationToken) != 1)
+                return Fail(ErrorLocalCode);
+
+            await _auditLog.LogAsync("cli_auth_codes", await codes.Select(c => c.CliAuthCodeId).SingleAsync(cancellationToken), "UPDATE",
+                new { Used = false }, new { Used = true, user.UserId, Source = "acceso local" }, cancellationToken);
+            _logger.LogWarning("Entrada del administrador local (LoginControl sin configurar)");
+
+            var session = await _sessions.IssueAsync(user, familyId: null, cancellationToken);
+            _hooks.OnCommit(() =>
+            {
+                _sessions.WriteCookies(session);
+                return Task.CompletedTask;
+            });
+            return new CentralLoginResponse(SpaUrl("/"));
+        }, cancellationToken);
+    }
+
     public async Task<AuthUserResponse> GetMeAsync(
         GetMeQuery query, CancellationToken cancellationToken)
     {
@@ -444,7 +491,8 @@ public sealed partial class AuthService
         }
 
         var user = current.User;
-        if (user.IsDeleted || user.Status != "activo")
+        if (user.IsDeleted || user.Status != "activo"
+            || (user.Username == LocalAdminUsername && _options.LoginControl.IsConfigured))
         {
             current.RevokedAt = now;
             await _context.SaveChangesAsync(cancellationToken);

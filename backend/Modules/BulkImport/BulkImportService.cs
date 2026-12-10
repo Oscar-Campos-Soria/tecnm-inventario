@@ -155,11 +155,20 @@ public sealed class BulkImportService
         }
         sheet.Cell(1, 1).Style.Fill.SetBackgroundColor(XLColor.LightYellow);
         sheet.Cell(1, 2).Style.Fill.SetBackgroundColor(XLColor.LightYellow);
-        var example = new[] { "TEC-0001", types.FirstOrDefault()?.Code ?? "PC", manufacturers.FirstOrDefault() ?? "", "", "SN123456", "lab-1-pc01", locations.FirstOrDefault()?.Code ?? "", "Borra esta fila de ejemplo" };
-        for (var c = 0; c < example.Length; c++) sheet.Cell(2, c + 1).Value = example[c];
-        sheet.Cell(4, 1).Value = "Amarillo = obligatorio. tipo: código o nombre; ubicacion: código; fabricante y modelo: nombre exacto.";
-        sheet.Cell(4, 1).Style.Font.SetItalic();
+        var example = new[] { "TEC-0001", types.FirstOrDefault()?.Code ?? "PC", manufacturers.FirstOrDefault() ?? "", "", "SN123456", "lab-1-pc01", locations.FirstOrDefault()?.Code ?? "", "Equipo de ejemplo" };
         sheet.Columns().AdjustToContents();
+
+        // En su propia hoja: la carga solo lee la primera, así que el ejemplo nunca se importa como un equipo.
+        var help = book.Worksheets.Add("Ejemplo");
+        help.Cell(1, 1).Value = "Llena la hoja Activos desde la fila 2. Amarillo = obligatorio. tipo: código o nombre; ubicacion: código; fabricante y modelo: nombre exacto.";
+        help.Cell(1, 1).Style.Font.SetItalic();
+        for (var c = 0; c < example.Length; c++)
+        {
+            help.Cell(3, c + 1).Value = AssetImportParser.Columns[c];
+            help.Cell(3, c + 1).Style.Font.SetBold();
+            help.Cell(4, c + 1).Value = example[c];
+        }
+        help.Columns().AdjustToContents(3, 4);
 
         var catalogs = book.Worksheets.Add("Catálogos");
         catalogs.Cell(1, 1).Value = "Tipo (código)"; catalogs.Cell(1, 2).Value = "Tipo (nombre)";

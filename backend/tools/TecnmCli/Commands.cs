@@ -17,7 +17,7 @@ internal static class Commands
         ("status", "Contenedores, salud, URL, certificado, último respaldo e IA (sale con 1 si no está en línea)"),
         ("start | stop | restart", "Iniciar, detener o reiniciar el sistema"),
         ("logs [--tail N]", "Últimas líneas de api y web (80 por omisión)"),
-        ("install [--host IP] --admin-emails A,B --domains D", "Instalar por primera vez (host: la IP detectada si no se indica; correos ADMIN y dominios de correo permitidos)"),
+        ("install [--host IP] [--admin-emails A,B] [--domains D]", "Instalar por primera vez (host: la IP detectada si no se indica; los accesos se pueden capturar después)"),
         ("update --yes", "Respaldar, reconstruir y reiniciar con el código actual"),
         ("backup", "Respaldar ahora (base de datos y documentos)"),
         ("backup list", "Respaldos disponibles"),
@@ -27,10 +27,10 @@ internal static class Commands
         ("schedule-backup", "Programar el respaldo diario a las 02:00"),
         ("ports | ports set --web N --api N [--db N|off] --yes", "Ver o elegir los puertos de pantallas, API y base de datos"),
         ("sandbox", "Modo desarrollo en este equipo (Ctrl+C para detener)"),
-        ("sandbox seed [--count N] | sandbox clear --yes", "Cargar (100,000 de cada tipo por omisión) o borrar datos de prueba SBX en la BD de desarrollo"),
+        ("sandbox seed [--count N] | sandbox data | sandbox clear --yes", "Cargar (100,000 de cada tipo por omisión), contar por tabla o borrar datos de prueba SBX en la BD de desarrollo"),
         ("sandbox urls", "URLs para entrar al sandbox como ADMIN y como USUARIO_GENERAL (simulador de LoginControl)"),
         ("ai status | ai install | ai test | ai disable", "Asistente IA por OmniRoute (proveedores externos)"),
-        ("ai keys list|add P|remove P --code-stdin", "API keys de proveedores (solo ADMIN: código de Perfil > Generar código para la CLI; stdin: el código y, en add, la key; --model M si no es nvidia/gemini)"),
+        ("ai keys list|add P|remove P --code-stdin", "API keys de proveedores (con LoginControl conectado, solo ADMIN: código de Perfil > Generar código para la CLI; stdin: el código y, en add, la key; --model M si no es nvidia/gemini)"),
         ("mail setup | mail test <correo> | mail disable", "Avisos de tickets por correo (SMTP; Microsoft 365: smtp.office365.com:587 con SMTP AUTH)"),
         ("help", "Esta ayuda"),
     ];
@@ -158,6 +158,9 @@ internal static class Commands
                     case "seed":
                         var count = args.Get("count") is { } c ? (int.TryParse(c, out var seedN) ? seedN : throw CliException.Usage("--count: un número.")) : SandboxData.DefaultCount;
                         return new CommandResult(SandboxData.Seed(count), new { total = SandboxData.Count() });
+                    case "data":
+                        var tables = SandboxData.Summary();
+                        return new CommandResult(tables is not null, tables);
                     case "urls":
                         if (SandboxSetup.Prepare(d) is not { } devEnv) return new CommandResult(false);
                         SandboxSetup.PrintLaunchUrls(devEnv);
@@ -166,7 +169,7 @@ internal static class Commands
                         RequireYes(args, "Borra todos los datos de prueba (SBX) de la BD de desarrollo.");
                         return new CommandResult(SandboxData.Clear(), new { total = SandboxData.Count() });
                 }
-                throw CliException.Usage("sandbox: usa sandbox, sandbox seed [--count N], sandbox clear --yes o sandbox urls.");
+                throw CliException.Usage("sandbox: usa sandbox, sandbox seed [--count N], sandbox data, sandbox clear --yes o sandbox urls.");
             case "ai" when args.Sub == "keys": return AiKeys(args, d);
             case "ai":
                 NoMoreWords(args, 2);
@@ -194,9 +197,10 @@ internal static class Commands
     {
         var action = args.Words.Count > 2 ? args.Words[2] : throw CliException.Usage("ai keys: usa list, add <proveedor> o remove <proveedor>.");
         NoMoreWords(args, action == "list" ? 3 : 4);
-        if (!args.Has("code-stdin")) throw CliException.Usage("Falta --code-stdin: el código se lee de la entrada. Genéralo en el sistema: Perfil > Generar código para la CLI.");
+        // Sin LoginControl nadie puede generar el código: no se exige.
+        if (d.CentralConfigured && !args.Has("code-stdin")) throw CliException.Usage("Falta --code-stdin: el código se lee de la entrada. Genéralo en el sistema: Perfil > Generar código para la CLI.");
         string Line(string prompt) => Console.IsInputRedirected ? (Console.In.ReadLine() ?? "").TrimEnd('\r') : Ui.Secret(prompt);
-        if (!d.RedeemCliCode(Line("Código para la CLI")))
+        if (args.Has("code-stdin") && Line("Código para la CLI") is var code && d.CentralConfigured && !d.RedeemCliCode(code))
             throw new CliException(ExitCodes.Failed, "ADMIN_REQUIRED", "Código incorrecto, usado o vencido.", $"Entra al inventario con LoginControl, ve a Perfil > Generar código para la CLI ({d.WebUrl}/profile).");
 
         string Provider() => args.Words.Count > 3 ? args.Words[3] : throw CliException.Usage($"ai keys {action}: falta el proveedor.");

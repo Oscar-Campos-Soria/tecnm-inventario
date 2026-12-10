@@ -55,6 +55,16 @@ public class AuthController : ControllerBase
         return Ok(result);
     }
 
+    // Enlace que abre `tecnm` (sección Admin) en el servidor; se rechaza en cuanto LoginControl está configurado.
+    [HttpGet("local-admin")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
+    public async Task<IActionResult> LocalAdmin([FromQuery] string? code, CancellationToken cancellationToken)
+    {
+        var result = await _service.LocalAdminLoginAsync(new LocalAdminLoginCommand(code), cancellationToken);
+        return Redirect(result.RedirectUrl);
+    }
+
     // Ruta fija que LoginControl resuelve sobre la URL del sitio: ?ticket= (paso 1) o ?code=&state= (paso 2).
     // El "/" inicial la saca del prefijo api/auth: nginx y el proxy de Vite la mandan a la API en el origen de la SPA.
     [HttpGet("/auth/remote-login")]

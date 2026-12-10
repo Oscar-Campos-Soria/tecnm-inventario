@@ -8,13 +8,17 @@ import BrandMark from '../../../shared/components/BrandMark.vue'
 const ERRORS: Record<string, string> = {
   central_sin_acceso: 'Tu cuenta institucional aún no tiene acceso al inventario. Pide acceso al administrador.',
   central_fallido: 'No se pudo completar el acceso desde LoginControl. Vuelve a abrir el inventario desde tu panel.',
+  central_no_disponible: 'LoginControl no responde en este momento. Espera unos minutos y vuelve a intentarlo.',
   central_no_configurado: 'El acceso con cuenta institucional no está habilitado en este servidor.',
+  local_bloqueado: 'El acceso directo está bloqueado porque LoginControl ya está conectado. Entra con tu cuenta institucional.',
+  local_vencido: 'El enlace de administrador ya se usó o venció. Genera otro con tecnm, opción Admin.',
 }
 
 const route = useRoute()
 const error = ref(ERRORS[String(route.query.error ?? '')] ?? '')
 const centralLoginUrl = ref<string | null>(null)
 const loaded = ref(false)
+const serverDown = ref(false)
 const devLogins = ref<{ label: string; email: string }[]>([])
 const otherEmail = ref('')
 const goTo = (url: string) => window.location.assign(url)
@@ -29,36 +33,41 @@ onMounted(() => {
       centralLoginUrl.value = info.centralLoginUrl
       devLogins.value = info.devLogins ?? []
     })
-    .catch(() => (centralLoginUrl.value = null))
+    .catch(() => (serverDown.value = true))
     .finally(() => (loaded.value = true))
 })
 </script>
 
 <template>
   <div>
-    <div class="mb-8 md:hidden">
-      <BrandMark size="h-10 w-10" />
+    <div class="flex flex-col items-center text-center">
+      <BrandMark size="h-16 w-16" />
+      <h1 class="mt-5 font-display text-2xl font-semibold text-foreground">TecNM Tickets and Inv</h1>
+      <p class="mt-1.5 text-sm text-muted-foreground">Mesa de ayuda e inventario de activos tecnológicos del TecNM.</p>
     </div>
-
-    <h1 class="font-display text-2xl font-semibold text-foreground">Inicia sesión</h1>
-    <p class="mt-1.5 text-sm text-muted-foreground">
-      Mesa de ayuda e inventario de activos tecnológicos del TecNM.
-    </p>
 
     <p v-if="error" role="alert" class="mt-6 rounded-lg bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive-ink">
       {{ error }}
     </p>
 
     <!-- El acceso empieza en LoginControl: desde su panel se abre el inventario. -->
-    <a
-      v-if="centralLoginUrl"
-      :href="centralLoginUrl"
-      rel="noreferrer"
-      class="mt-8 flex min-h-[52px] w-full items-center justify-center gap-3 rounded-lg bg-primary px-4 text-base font-semibold text-on-primary transition-colors duration-150 hover:bg-secondary"
-    >
-      Entrar con LoginControl
-    </a>
-    <p v-else-if="loaded && devLogins.length === 0" class="mt-8 text-sm text-muted-foreground">
+    <template v-if="centralLoginUrl">
+      <a
+        :href="centralLoginUrl"
+        rel="noreferrer"
+        class="mt-8 flex min-h-[52px] w-full items-center justify-center gap-3 rounded-lg bg-primary px-4 text-base font-semibold text-on-primary transition-colors duration-150 hover:bg-secondary"
+      >
+        Entrar con mi cuenta institucional
+      </a>
+      <p class="mt-4 text-center text-sm text-muted-foreground">
+        Usa tu correo <span class="font-medium text-foreground">@itsmva.edu.mx</span> o
+        <span class="font-medium text-foreground">@monclova.tecnm.mx</span>. Se abrirá LoginControl: inicia sesión y elige el inventario en tu panel.
+      </p>
+    </template>
+    <p v-else-if="serverDown" role="alert" class="mt-8 text-center text-sm text-destructive-ink">
+      El sistema no responde en este momento. Espera unos minutos y recarga la página.
+    </p>
+    <p v-else-if="loaded && devLogins.length === 0" class="mt-8 text-center text-sm text-muted-foreground">
       El acceso con LoginControl no está configurado en este servidor.
     </p>
 

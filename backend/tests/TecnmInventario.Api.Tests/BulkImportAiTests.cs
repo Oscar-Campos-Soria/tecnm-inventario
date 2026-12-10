@@ -239,6 +239,23 @@ public class BulkImportAiTests
     private static readonly Microsoft.Extensions.Logging.ILogger<AiClient> Log =
         Microsoft.Extensions.Logging.Abstractions.NullLogger<AiClient>.Instance;
 
+    [Fact]
+    public async Task Sin_proveedor_conectado_lo_dice_en_vez_de_un_400()
+    {
+        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        var client = new AiClient(new HttpClient(new RejectingHandler()),
+            Microsoft.Extensions.Options.Options.Create(new AiOptions { BaseUrl = "http://ia:8080/" }), cache, Log);
+        var error = await Assert.ThrowsAsync<AiUnavailableException>(() => client.ChatAsync([], null, CancellationToken.None));
+        Assert.Contains("ningún proveedor conectado", error.Message);
+    }
+
+    private sealed class RejectingHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)
+            { Content = new StringContent("{\"error\":{\"message\":\"Unable to determine provider for model 'tecnm-asistente'.\"}}") });
+    }
+
     private sealed class StubHandler(string body) : HttpMessageHandler
     {
         public int Calls { get; private set; }

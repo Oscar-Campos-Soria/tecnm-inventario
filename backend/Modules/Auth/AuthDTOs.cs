@@ -12,6 +12,9 @@ public sealed record CentralLoginCommand(string? Ticket, string? Code, string? S
 
 public sealed record CentralLoginResponse(string RedirectUrl);
 
+/// <summary>Entrada del administrador local con el código de un solo uso de la CLI; solo mientras LoginControl no esté configurado.</summary>
+public sealed record LocalAdminLoginCommand(string? Code);
+
 /// <summary>Perfil y permisos efectivos del usuario autenticado.</summary>
 public sealed record GetMeQuery;
 

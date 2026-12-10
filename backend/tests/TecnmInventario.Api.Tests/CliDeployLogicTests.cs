@@ -60,8 +60,65 @@ public class CliDeployLogicTests
     {
         var ok = ProdEnv.Parse(ProdEnv.Generate("192.168.1.50", "Ana@Ejemplo.edu.mx, luis@ejemplo.edu.mx", "ejemplo.edu.mx"));
         Assert.Empty(ProdEnv.AccessProblems(ok));
-        Assert.NotEmpty(ProdEnv.AccessProblems(ProdEnv.Parse(ProdEnv.Generate("h"))));
+        // Sin indicar nada quedan los dominios institucionales: solo falta el administrador.
+        Assert.Contains("ADMIN_EMAILS", Assert.Single(ProdEnv.AccessProblems(ProdEnv.Parse(ProdEnv.Generate("h")))));
         Assert.NotEmpty(ProdEnv.AccessProblems(ProdEnv.Parse(ProdEnv.Generate("h", "ana@otro.com", "ejemplo.edu.mx"))));
+    }
+
+    [Theory]
+    [InlineData("@paso 3 11 Equipos por compra", "  [ 3/11] Equipos por compra      ")]
+    [InlineData("@listo 100000", "+100,000\n")]
+    [InlineData("ERROR:  relation does not exist", null)]
+    public void Avance_de_la_siembra(string line, string? expected) => Assert.Equal(expected, SandboxData.StepText(line));
+
+    [Fact]
+    public void Contrasena_de_Admin_solo_acepta_la_correcta()
+    {
+        var hash = AdminPassword.Hash("una-clave-larga");
+        Assert.DoesNotContain("una-clave", hash);
+        Assert.True(AdminPassword.Verify("una-clave-larga", hash));
+        Assert.False(AdminPassword.Verify("otra-clave-larga", hash));
+        Assert.False(AdminPassword.Verify("", null));
+        Assert.False(AdminPassword.Verify("x", "no.es-un-hash"));
+    }
+
+    [Fact]
+    public void LoginControl_cuenta_como_conectado_solo_con_sus_tres_datos()
+    {
+        var env = new Dictionary<string, string> { ["LOGINCONTROL_BASE_URL"] = "https://login.test", ["LOGINCONTROL_API_KEY"] = "k" };
+        Assert.False(Deployment.IsCentralConfigured(env));
+        env["LOGINCONTROL_MODULE_ID"] = Guid.NewGuid().ToString();
+        Assert.True(Deployment.IsCentralConfigured(env));
+    }
+
+    [Theory]
+    [InlineData("localhost", true)]
+    [InlineData("192.168.1.50", true)]
+    [InlineData("inventario.tecnm.mx", true)]
+    [InlineData("6010", false)]
+    [InlineData("localhost:6010", false)]
+    [InlineData("https://localhost", false)]
+    public void Host_no_acepta_un_puerto(string host, bool valid) => Assert.Equal(valid, Deployment.HostPattern().IsMatch(host));
+
+    [Fact]
+    public void Conexion_con_LoginControl_exige_las_tres_variables_y_https_alcanzable()
+    {
+        Dictionary<string, string> With(string url) => new()
+        {
+            ["LOGINCONTROL_BASE_URL"] = url, ["LOGINCONTROL_MODULE_ID"] = "m", ["LOGINCONTROL_API_KEY"] = "k",
+        };
+        Assert.Empty(ProdEnv.CentralLoginProblems(With("https://login.ejemplo.mx")));
+        Assert.Equal(3, ProdEnv.CentralLoginProblems(ProdEnv.Parse(ProdEnv.Generate("h"))).Count);
+        Assert.Single(ProdEnv.CentralLoginProblems(With("http://login.ejemplo.mx")));
+        Assert.Single(ProdEnv.CentralLoginProblems(With("https://localhost:7001")));
+    }
+
+    [Fact]
+    public void El_respaldo_que_se_va_a_restaurar_no_se_borra_por_antiguo()
+    {
+        var files = Enumerable.Range(1, BackupFiles.Keep + 1).Select(d => BackupFiles.DbFile($"202612{d:00}-020000")).ToList();
+        Assert.Equal([files[0]], BackupFiles.ToDelete(files));
+        Assert.Empty(BackupFiles.ToDelete(files, protect: "20261201-020000"));
     }
 
     [Fact]
@@ -69,6 +126,20 @@ public class CliDeployLogicTests
     {
         Assert.Equal(Deployment.HashCode("ABCD2345"), Deployment.HashCode(" abcd-2345 "));
         Assert.Equal(TecnmInventario.Api.Modules.Auth.AuthSessionIssuer.HashToken("ABCD2345"), Deployment.HashCode("abcd 2345"));
+    }
+
+    [Theory]
+    [InlineData("nvidia", null)]
+    [InlineData("nvapi-abc123", "parece una API key")]
+    [InlineData("sk-abc123", "parece una API key")]
+    [InlineData("0123456789abcdef0123456789abcdef", "parece una API key")]
+    [InlineData("open ai", "Nombre no válido")]
+    public void Proveedor_de_IA_distingue_una_clave_de_un_nombre(string provider, string? expected)
+    {
+        var problem = Deployment.ProviderProblem(provider);
+        if (expected is null) { Assert.Null(problem); return; }
+        Assert.Contains(expected, problem);
+        Assert.DoesNotContain(provider, problem);
     }
 
     [Fact]

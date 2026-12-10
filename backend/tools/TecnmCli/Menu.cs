@@ -18,6 +18,7 @@ internal static class Menu
         new("P", "Programar respaldo diario", "Respaldos", "schedule-backup"),
         new("9", "Instalar por primera vez", "Instalación", "install --host <ip>"),
         new("5", "Actualizar a la versión actual", "Instalación", "update --yes"),
+        new("A", "Admin: ver claves y entrar al sistema", "Administrador", null),
         new("8", "Administradores y dominios de correo", "Instalación", "admin [--admin-emails A,B] [--domains D]"),
         new("O", "Puertos (web, API, base de datos)", "Instalación", "ports | ports set --web N --api N --db N --yes"),
         new("C", "Certificado HTTPS", "Instalación", "cert status | cert trust | cert renew --yes | cert help"),
@@ -95,15 +96,10 @@ internal static class Menu
             case "6": d.Backup(); break;
             case "7": Restore(d); break;
             case "8": Admins(d); break;
+            case "A": AdminPanel(d); break;
             case "9":
-                var host = d.IsInstalled ? null : Ui.Ask("IP o nombre con el que entrarán los usuarios (sin puerto)", Deployment.DefaultHost);
-                string? emails = null, domains = null;
-                if (!d.IsInstalled)
-                {
-                    domains = Ui.Ask("Dominios de correo institucional permitidos (separados por comas, p. ej. monclova.tecnm.mx)");
-                    emails = Ui.Ask("Correos de los administradores (separados por comas; entran por LoginControl)");
-                }
-                d.Install(host, emails, domains);
+                if (d.IsInstalled) Reinstall(d);
+                else d.Install(Ui.Ask("IP o nombre con el que entrarán los usuarios (sin puerto)", Deployment.DefaultHost));
                 break;
             case "C": Certificate(d); break;
             case "O": Ports(d); break;
@@ -113,6 +109,15 @@ internal static class Menu
             case "I": Ai(d); break;
             default: Ui.Warn("Opción no válida."); break;
         }
+    }
+
+    /// <summary>Opción 9 con .env.prod ya creado: repite o completa la instalación, pero con aviso y respaldo.</summary>
+    private static void Reinstall(Deployment d)
+    {
+        Ui.Warn("El sistema ya está instalado. Tus datos y database/.env.prod se conservan.");
+        if (!Ui.Confirm($"Se respalda, se reconstruye con {d.PendingCommit() ?? "el código actual"} y se reinicia. ¿Continuar?")) return;
+        // Una instalación a medias puede no tener base que respaldar: se deja completar, pero solo si lo confirman.
+        if (d.Backup() || Ui.Confirm("No se pudo respaldar (normal si la instalación quedó a medias). ¿Continuar SIN respaldo?")) d.Install(null);
     }
 
     private static void Restore(Deployment d)
@@ -139,12 +144,65 @@ internal static class Menu
         d.SetAccess(emails.Length == 0 ? null : emails, domains.Length == 0 ? null : domains);
     }
 
+    /// <summary>
+    /// Sin LoginControl la sección abre directo (la primera vez se crea su contraseña); conectado, pide la contraseña.
+    /// Si se conectó sin haberla creado, la crea un ADMIN con el código de su perfil.
+    /// </summary>
+    private static bool AdminPanelGate(Deployment d)
+    {
+        if (!d.HasAdminPassword)
+        {
+            if (d.CentralConfigured && !AdminGate(d)) return false;
+            Ui.Title("Crea la contraseña de esta sección");
+            Ui.Info($"Se pedirá aquí cuando LoginControl esté conectado. Mínimo {Deployment.MinAdminPassword} caracteres.");
+            var password = Ui.Secret("Contraseña nueva");
+            if (password.Length < Deployment.MinAdminPassword) { Ui.Error("Es muy corta."); return false; }
+            if (Ui.Secret("Repítela") != password) { Ui.Error("No coinciden."); return false; }
+            d.SetAdminPassword(password);
+            Ui.Ok("Contraseña guardada.");
+            return true;
+        }
+        if (!d.CentralConfigured) return true;
+
+        Ui.Title("Solo administradores");
+        for (var attempt = 1; attempt <= Deployment.CodeAttempts; attempt++)
+        {
+            if (d.CheckAdminPassword(Ui.Secret("Contraseña de la sección Admin"))) return true;
+            Ui.Error($"Contraseña incorrecta ({attempt}/{Deployment.CodeAttempts}).");
+        }
+        Ui.Info($"¿La olvidaste? Borra la línea {Deployment.AdminPanelKey} de database/.env.prod y vuelve a entrar aquí.");
+        return false;
+    }
+
+    private static void AdminPanel(Deployment d)
+    {
+        if (!d.IsInstalled) { Ui.Warn("Instala el sistema primero (opción 9)."); return; }
+        if (!AdminPanelGate(d)) return;
+        while (true)
+        {
+            MenuItem[] items =
+            [
+                new("1", "Ver toda la configuración y las claves", "Admin"),
+                new("2", d.CentralConfigured ? "Abrir el sistema (entras con LoginControl)" : "Entrar al sistema como administrador", "Admin"),
+                new("0", "Volver", " "),
+            ];
+            switch (Ui.Choose("Admin", items))
+            {
+                case "1": d.ShowConfiguration(); break;
+                case "2": d.OpenAsLocalAdmin(); break;
+                default: return;
+            }
+            Ui.Pause();
+        }
+    }
+
     private static void SandboxMenu(Deployment d)
     {
         MenuItem[] items =
         [
             new("1", "Iniciar el sandbox (BD, API y pantallas)", "Sandbox", "sandbox"),
             new("2", "Cargar datos de prueba (100,000 de cada tipo)", "Sandbox", "sandbox seed [--count N]"),
+            new("5", "Ver cuántos datos hay por tabla", "Sandbox", "sandbox data"),
             new("3", "Borrar los datos de prueba", "Sandbox", "sandbox clear --yes"),
             new("4", "Ver las URLs de entrada (ADMIN y usuario general)", "Sandbox", "sandbox urls"),
             new("0", "Volver", " "),
@@ -159,6 +217,7 @@ internal static class Menu
                 if (int.TryParse(Ui.Ask("¿Cuántos?", SandboxData.DefaultCount.ToString()), out var n)) SandboxData.Seed(n);
                 else Ui.Error("Escribe un número.");
                 break;
+            case "5": SandboxData.Summary(); break;
             case "4": if (SandboxSetup.Prepare(d) is { } env) SandboxSetup.PrintLaunchUrls(env); break;
             case "3":
                 if (Ui.Confirm("Se borran todos los datos de prueba (SBX) de la BD de desarrollo. ¿Continuar?")) SandboxData.Clear();
@@ -219,7 +278,7 @@ internal static class Menu
             new("2", "Estado y memoria", "Asistente IA", "ai status"),
             new("3", "Probar", "Asistente IA", "ai test"),
             new("4", "Apagar (conserva claves y combos)", "Asistente IA", "ai disable"),
-            new("5", "Claves API de proveedores (pide el código de un ADMIN)", "Asistente IA", "ai keys list | add <proveedor> | remove <proveedor>"),
+            new("5", "Claves API de proveedores", "Asistente IA", "ai keys list | add <proveedor> | remove <proveedor>"),
             new("0", "Volver", " "),
         ];
         switch (Ui.Choose("Asistente IA (carga masiva y Pregúntale)", items, () => Ui.Info($"\n  {line}")))
@@ -248,7 +307,8 @@ internal static class Menu
 
     private static void AiKeys(Deployment d)
     {
-        if (!AdminGate(d)) { Ui.Error("Demasiados intentos."); return; }
+        // Sin LoginControl nadie puede entrar a generar un código: no se pide nada.
+        if (d.CentralConfigured && !AdminPanelGate(d)) return;
         while (true)
         {
             MenuItem[] items =
@@ -267,6 +327,7 @@ internal static class Menu
                 case "2":
                     var provider = Ui.Ask("Proveedor (nvidia, gemini, openai, mistral…)").Trim().ToLowerInvariant();
                     if (provider.Length == 0) break;
+                    if (Deployment.ProviderProblem(provider) is { } problem) { Ui.Warn(problem); break; }
                     var apiKey = Ui.Secret($"API key de {provider}");
                     var model = Deployment.HasDefaultModel(provider) ? null : Ui.Ask($"Modelo de {provider} (p. ej. gpt-4o-mini)");
                     d.AiKeyAdd(provider, apiKey, model);

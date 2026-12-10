@@ -71,6 +71,14 @@ public static class SessionPrincipalValidator
             return;
         }
 
+        // El administrador local solo existe mientras LoginControl no esté configurado.
+        if (state.Username == AuthService.LocalAdminUsername
+            && services.GetRequiredService<IOptions<AuthOptions>>().Value.LoginControl.IsConfigured)
+        {
+            context.Fail("El acceso local está bloqueado.");
+            return;
+        }
+
         // Sesión nacida en LoginControl: sigue vigente solo mientras la central lo diga (caché de 60 s).
         if (CentralSession.FromClaims(type => principal!.FindFirst(type)?.Value) is { } central
             && !await services.GetRequiredService<CentralSessionValidator>().IsValidAsync(central, context.HttpContext.RequestAborted))
@@ -86,8 +94,8 @@ public static class SessionPrincipalValidator
             .IgnoreQueryFilters(["SoftDelete"])
             .AsNoTracking()
             .Where(u => u.UserId == userId)
-            .Select(u => new UserSessionState(u.Status, u.IsDeleted, u.Role.Code))
+            .Select(u => new UserSessionState(u.Status, u.IsDeleted, u.Role.Code, u.Username))
             .FirstOrDefaultAsync(cancellationToken);
 
-    private sealed record UserSessionState(string Status, bool IsDeleted, string RoleCode);
+    private sealed record UserSessionState(string Status, bool IsDeleted, string RoleCode, string Username);
 }

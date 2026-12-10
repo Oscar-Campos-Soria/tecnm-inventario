@@ -17,6 +17,10 @@ internal static class Shell
     public static (int Code, string Output) Capture(string file, IEnumerable<string> args, Stream? input = null)
         => Exec(file, args, null, input, null, capture: true);
 
+    /// <summary>Como Capture, pero entrega cada línea de stderr en cuanto llega (avance de una operación larga).</summary>
+    public static (int Code, string Output) CaptureLive(string file, IEnumerable<string> args, Stream input, Action<string> onErrorLine)
+        => Exec(file, args, null, input, null, capture: true, onErrorLine);
+
     /// <summary>Manda un archivo o texto por stdin; la salida se muestra.</summary>
     public static int PipeIn(string file, IEnumerable<string> args, Stream input)
         => Exec(file, args, null, input, null, capture: false).Code;
@@ -26,7 +30,7 @@ internal static class Shell
         => Exec(file, args, null, null, outputFile, capture: false).Code;
 
     private static (int Code, string Output) Exec(
-        string file, IEnumerable<string> args, string? cwd, Stream? input, string? outputFile, bool capture)
+        string file, IEnumerable<string> args, string? cwd, Stream? input, string? outputFile, bool capture, Action<string>? onErrorLine = null)
     {
         // --json: lo que normalmente se vería en pantalla se guarda en los mensajes (stdout queda solo para el JSON).
         var quiet = Ui.Json && !capture;
@@ -59,7 +63,8 @@ internal static class Shell
             });
 
             var output = string.Empty;
-            var stderr = quiet || capture ? process.StandardError.ReadToEndAsync() : Task.FromResult("");
+            var stderr = onErrorLine is not null ? ReadLinesAsync(process.StandardError, onErrorLine)
+                : quiet || capture ? process.StandardError.ReadToEndAsync() : Task.FromResult("");
             if (outputFile is not null)
             {
                 using var file2 = File.Create(outputFile);
@@ -76,6 +81,12 @@ internal static class Shell
             process.WaitForExit();
             return (process.ExitCode, output);
         }
+    }
+
+    private static async Task<string> ReadLinesAsync(StreamReader reader, Action<string> onLine)
+    {
+        while (await reader.ReadLineAsync() is { } line) onLine(line);
+        return "";
     }
 
     /// <summary>GET a /api/health. Acepta el certificado si es válido o si lo firmó la CA propia.</summary>

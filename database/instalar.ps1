@@ -6,17 +6,17 @@
     1. Revisa Docker y Docker Compose.
     2. Compila tecnm.exe dentro de un contenedor del SDK de .NET (el servidor solo necesita Docker y Git).
     3. Agrega el CLI al PATH del usuario y define TECNM_ROOT.
-    4. Ejecuta "tecnm install" (pide los correos de los administradores y los dominios permitidos: todos entran por LoginControl).
+    4. Ejecuta "tecnm install". Los accesos (ADMIN_EMAILS y LOGINCONTROL_*) se capturan después en database/.env.prod.
     Se puede volver a ejecutar: recompila el CLI y la instalación se salta lo que ya existe.
 
 .PARAMETER HostName
     IP o nombre con el que entrarán los usuarios (sin https:// ni puerto). Por omisión, la IP detectada.
 
 .PARAMETER AdminEmails
-    Correos que entran como ADMIN, separados por comas (solo la primera instalación; se pregunta si falta).
+    Correos que entran como ADMIN, separados por comas (opcional; solo la primera instalación).
 
 .PARAMETER Domains
-    Dominios de correo institucional permitidos, separados por comas (solo la primera instalación; se pregunta si falta).
+    Dominios de correo institucional permitidos, separados por comas (opcional; por omisión, los dos institucionales).
 
 .PARAMETER SoloCli
     Solo compila y registra el comando tecnm (para actualizar el CLI sin tocar el sistema).
@@ -70,9 +70,9 @@ Ok "tecnm.exe en $Dist"
 Step 'Registrando el comando tecnm'
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (-not $userPath) { $userPath = '' }
-if (-not (($userPath -split ';') -contains $Dist)) {
-    [Environment]::SetEnvironmentVariable('Path', ($userPath.TrimEnd(';') + ';' + $Dist).TrimStart(';'), 'User')
-}
+# Se quita el tecnm de otras copias del repositorio: si queda antes en el PATH, se abriría esa versión.
+$others = $userPath -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -notlike '*\backend\tools\TecnmCli\dist' }
+[Environment]::SetEnvironmentVariable('Path', ((@($others) + $Dist) -join ';'), 'User')
 [Environment]::SetEnvironmentVariable('TECNM_ROOT', $Root, 'User')
 $env:Path = "$env:Path;$Dist"
 $env:TECNM_ROOT = $Root
@@ -85,8 +85,6 @@ $installArgs = @('install')
 if ($HostName) { $installArgs += @('--host', $HostName) }
 $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
 if (-not (Test-Path (Join-Path $PSScriptRoot '.env.prod'))) {
-    if ($interactive -and -not $Domains) { $Domains = Read-Host 'Dominios de correo institucional permitidos (separados por comas, p. ej. monclova.tecnm.mx)' }
-    if ($interactive -and -not $AdminEmails) { $AdminEmails = Read-Host 'Correos de los administradores (separados por comas; entran por LoginControl)' }
     if ($AdminEmails) { $installArgs += @('--admin-emails', $AdminEmails) }
     if ($Domains) { $installArgs += @('--domains', $Domains) }
 }

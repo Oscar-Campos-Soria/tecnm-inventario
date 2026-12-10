@@ -62,7 +62,8 @@ Contrato: `specs/module-access.spec.md` y `module-integration.md` de RubenTecNM/
 - Paso 2 (`code` 64 hex + `state`): borra la cookie **antes** de canjear y compara en tiempo constante; sin
   coincidencia no canjea. Canje `POST {BaseUrl}/api/modules/exchange` con `Authorization: Bearer ApiKey` y
   `{moduleId, code}` (10 s). `403` (módulo deshabilitado o usuario sin acceso) → `/login?error=central_sin_acceso`;
-  cualquier otro error (400/401/409, red, timeout) → `/login?error=central_fallido`, sin detalles.
+  red, timeout o 5xx → `/login?error=central_no_disponible`; cualquier otro error (400/401/409) →
+  `/login?error=central_fallido`, sin detalles.
 - **Quién entra**: el acceso en LoginControl es *opt-out*: cualquier cuenta institucional de un dominio permitido
   entra salvo exclusión del superadmin (o módulo `adminOnly`). Por eso los porteros reales del inventario son
   `Auth:AllowedEmailDomains` (el correo debe ser de un dominio permitido, igualdad exacta; fuera de Development la
@@ -103,6 +104,13 @@ El simulador de desarrollo (`DevStub`) también responde `GET /api/modules/users
 (`scripts/add-cli-auth-codes.sql`) guarda solo su SHA-256, el usuario y `expires_at`/`used_at`; la generación se audita (INSERT)
 sin el código. La CLI `tecnm` (en el servidor) lo canjea con un `UPDATE ... WHERE used_at IS NULL AND expires_at > now() ... RETURNING`
 que exige usuario activo con rol ADMIN y audita el uso (UPDATE); rechazo genérico si falla. La SPA lo ofrece en Perfil.
+
+## Administrador local (solo sin LoginControl)
+
+`GET /api/auth/local-admin?code=` abre la sesión de la cuenta `admin:local` con un código de 64 hex, de un solo uso y 1 minuto, que
+solo crea la CLI en el servidor (`tecnm` → Admin; inserta la cuenta la primera vez y el hash en `cli_auth_codes`). Se audita la
+creación y el uso. Si `Auth:LoginControl` está configurado se rechaza el enlace (`local_bloqueado`) y también cada petición y cada
+refresh de una sesión local que siguiera abierta. Código inválido, usado o vencido → `local_vencido`.
 
 ## Entradas de prueba (solo desarrollo)
 

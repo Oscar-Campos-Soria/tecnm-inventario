@@ -103,7 +103,6 @@ public sealed class AiImportProcessor
         var template = await _bulkImport.GetImportTemplateAsync(new GetImportTemplateQuery(), ct);
         using var book = new XLWorkbook(new MemoryStream(template.Content));
         var sheet = book.Worksheet("Activos");
-        sheet.Rows(2, 4).Clear();
 
         var origin = AssetImportParser.Columns.Length + 1;
         sheet.Cell(1, origin).Value = "origen";

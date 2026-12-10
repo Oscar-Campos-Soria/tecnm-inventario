@@ -108,3 +108,4 @@ graphify-out/
 # Certificados del despliegue (los genera el CLI tecnm)
 database/certs/
 database/backups/
+database/docker-compose.e2e.yml

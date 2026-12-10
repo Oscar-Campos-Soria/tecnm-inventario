@@ -21,6 +21,10 @@ Tecnológico Nacional de México: de la compra a la baja formal, con auditoría 
 
 </div>
 
+> **En desarrollo (diciembre de 2026).** Seguimos haciendo cambios y falta probar el acceso con el LoginControl real.
+> Para actualizar: cierra `tecnm`, haz `git pull` y vuelve a ejecutar el instalador; conserva tus datos y tu
+> `database/.env.prod`. Instala desde una sola copia del repositorio por equipo.
+
 ---
 
 ## Instalación en 5 minutos
@@ -41,7 +45,7 @@ cd tecnm-inventario
 bash database/instalar.sh --host localhost
 ```
 
-El instalador hace todo y solo te pregunta los **dominios de correo permitidos** y los **correos de los administradores**
+El instalador hace todo sin pedirte datos de acceso; esos se capturan [después de instalar](#después-de-instalar-el-acceso)
 (todos entran por LoginControl; no hay usuarios ni contraseñas locales):
 
 1. Revisa Docker y compila el comando `tecnm`.
@@ -54,6 +58,24 @@ programar, ve a [Desarrollo](#desarrollo): ahí no necesitas esta instalación.)
 (`-HostName <IP-o-nombre>` en Windows, `--host <IP-o-nombre>` en Linux). Volver a ejecutar el instalador es seguro.
 
 > El instalador de Linux todavía no se ha probado en un servidor Linux real.
+
+### Después de instalar: el acceso
+
+Mientras no conectes LoginControl solo se entra desde el servidor: `tecnm` → **A) Admin** → *Entrar al sistema como
+administrador*. Ese acceso se bloquea al conectar LoginControl, y la sección Admin pasa a pedir su contraseña.
+
+Para que entren los demás, registra el sitio (`https://<host>:6010`) en LoginControl y captura en
+`database/.env.prod` lo que te entregue, más los correos de quienes administran:
+
+```env
+LOGINCONTROL_BASE_URL=https://<LoginControl>
+LOGINCONTROL_MODULE_ID=<id del módulo>
+LOGINCONTROL_API_KEY=<clave del módulo>
+ADMIN_EMAILS=<correo institucional>,<otro>
+```
+
+Aplícalo con `tecnm start` (no `restart`, que no relee el archivo). `tecnm admin` muestra lo que falte.
+`ALLOWED_EMAIL_DOMAINS` ya viene con los dos dominios institucionales.
 
 ---
 
@@ -148,7 +170,7 @@ levantado:
 | Asistente IA | `tecnm ai install` · `status` · `test` · `disable` |
 | API keys de la IA | `tecnm ai keys list` · `add <proveedor>` · `remove <proveedor>` (piden un código de ADMIN: Perfil → Generar código para la CLI) |
 | Desarrollar con recarga en caliente | `tecnm sandbox` |
-| Datos de prueba | `tecnm sandbox seed` · `tecnm sandbox clear --yes` · `tecnm sandbox urls` (cómo entrar como ADMIN y como usuario general) |
+| Datos de prueba | `tecnm sandbox seed` (muestra el avance por tabla) · `tecnm sandbox data` (cuántos hay) · `tecnm sandbox clear --yes` · `tecnm sandbox urls` (cómo entrar como ADMIN y como usuario general) |
 | Todo lo demás | `tecnm help` |
 
 Todos los comandos aceptan `--json` (un objeto JSON en stdout) y devuelven códigos de salida estables:
