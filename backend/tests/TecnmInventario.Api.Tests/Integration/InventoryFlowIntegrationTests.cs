@@ -32,6 +32,8 @@ public sealed class InventoryFlowIntegrationTests : PostgresTestBase
         var pending = h.AddAsset(AssetStatusCodes.Disponible);
         var elsewhere = h.AddAsset(AssetStatusCodes.Disponible);
         elsewhere.CurrentLocationId = AssetFlowsHarness.LocationB;
+        var moved = h.AddAsset(AssetStatusCodes.Disponible);
+        var disposed = h.AddAsset(AssetStatusCodes.DadoDeBaja);
         h.Context.SaveChanges();
 
         // Crear: un solo conteo abierto por ubicación.
@@ -53,6 +55,9 @@ public sealed class InventoryFlowIntegrationTests : PostgresTestBase
         Assert.True((await scan.ScanInventoryAssetAsync(new ScanInventoryAssetCommand(sessionId, found.InventoryCode, null, null), default)).AlreadyChecked);
         Assert.Equal(InventoryRecordStatusCodes.Sobrante,
             (await scan.ScanInventoryAssetAsync(new ScanInventoryAssetCommand(sessionId, elsewhere.InventoryCode, null, null), default)).Status);
+        Assert.Equal(InventoryRecordStatusCodes.EnOtroLugar,
+            (await scan.ScanInventoryAssetAsync(new ScanInventoryAssetCommand(sessionId, moved.InventoryCode, AssetFlowsHarness.LocationB, null), default)).Status);
+        Assert.Equal(0, await db.CountAsync("inventory_records", $"inventory_session_id = {sessionId} and asset_id = {disposed.AssetId}"));
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             scan.ScanInventoryAssetAsync(new ScanInventoryAssetCommand(sessionId, "NO-EXISTE-999", null, null), default));
 
@@ -69,6 +74,37 @@ public sealed class InventoryFlowIntegrationTests : PostgresTestBase
         var marked = await new InventorySessionsService(h.Context, user, audit, TestRunners.NoValidators, TestRunners.Inline)
             .MarkInventoryRecordNotFoundAsync(new MarkInventoryRecordNotFoundCommand(sessionId, missingRecord.InventoryRecordId, missingRecord.Version), default);
         Assert.Equal(InventoryRecordStatusCodes.NoEncontrado, marked.Status);
+
+        // "Sí está" corrige un "No está": escanearlo en su ubicación esperada lo deja encontrado.
+        var corrected = await scan.ScanInventoryAssetAsync(
+            new ScanInventoryAssetCommand(sessionId, missing.InventoryCode, missingRecord.ExpectedLocationId, null), default);
+        Assert.Equal(InventoryRecordStatusCodes.Encontrado, corrected.Status);
+        Assert.False(corrected.AlreadyChecked);
+        var correctedRecord = await h.Context.InventoryRecords.AsNoTracking().SingleAsync(r => r.InventoryRecordId == corrected.InventoryRecordId);
+        marked = await new InventorySessionsService(h.Context, user, audit, TestRunners.NoValidators, TestRunners.Inline)
+            .MarkInventoryRecordNotFoundAsync(new MarkInventoryRecordNotFoundCommand(sessionId, correctedRecord.InventoryRecordId, correctedRecord.Version), default);
+
+        // Detalle paginado: resumen del conteo completo, orden por resultado y filtro.
+        Task<InventorySessionDetail> Detail(int page, int size, string? status = null) =>
+            scan.GetInventorySessionByIdAsync(new GetInventorySessionByIdQuery(sessionId, page, size, status), default);
+        var all = await Detail(1, 100);
+        Assert.Equal(session.ExpectedAssets + 1, all.Records.TotalCount); // + el sobrante
+        Assert.Equal(all.Records.TotalCount, all.Summary.Values.Sum());
+        Assert.Equal(all.Records.Items.GroupBy(r => r.Status).ToDictionary(g => g.Key, g => g.Count()), all.Summary);
+        Assert.Equal(3, all.ToReconcile); // sobrante, en otro lugar y no encontrado
+        var order = InventoryRecordStatusCodes.DisplayOrder.ToList();
+        Assert.Equal(all.Records.Items.Select(r => order.IndexOf(r.Status)).Order(), all.Records.Items.Select(r => order.IndexOf(r.Status)));
+        var second = await Detail(2, 1);
+        Assert.Equal(all.Records.Items[1].InventoryRecordId, Assert.Single(second.Records.Items).InventoryRecordId);
+        Assert.Equal(all.Summary, second.Summary);
+        foreach (var status in order)
+        {
+            var filtered = await Detail(1, 100, status);
+            Assert.All(filtered.Records.Items, r => Assert.Equal(status, r.Status));
+            Assert.Equal(all.Summary.GetValueOrDefault(status), filtered.Records.TotalCount);
+            Assert.Equal(filtered.Records.TotalCount, filtered.Records.Items.Count);
+        }
+        Assert.False(new GetInventorySessionByIdValidator().Validate(new GetInventorySessionByIdQuery(sessionId, Status: "OTRO")).IsValid);
 
         // Ajustar exige el conteo cerrado.
         var adjust = new InventorySessionsService(h.Context, user, audit, TestRunners.NoValidators, TestRunners.Inline);

@@ -4,6 +4,7 @@ import type {
   InventoryCatalogs,
   LocationOption,
   PagedResult,
+  RecordStatus,
   ScanResult,
   SessionDetail,
   SessionSummary,
@@ -15,8 +16,8 @@ export const inventoryApi = {
   list(pageNumber = 1) {
     return http.get<PagedResult<SessionSummary>>(`${base}?pageNumber=${pageNumber}&pageSize=20`)
   },
-  get(sessionId: number) {
-    return http.get<SessionDetail>(`${base}/${sessionId}`)
+  get(sessionId: number, pageNumber = 1, status?: RecordStatus) {
+    return http.get<SessionDetail>(`${base}/${sessionId}?pageNumber=${pageNumber}&pageSize=50${status ? `&status=${status}` : ''}`)
   },
   create(name: string, locationId: number) {
     return http.post<{ inventorySessionId: number; expectedAssets: number }>(base, { name, locationId })

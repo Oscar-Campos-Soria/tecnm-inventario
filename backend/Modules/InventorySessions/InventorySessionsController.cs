@@ -24,8 +24,10 @@ public class InventorySessionsController : ControllerBase
         => Ok(await _service.GetInventorySessionsAsync(new GetInventorySessionsQuery(pagination.PageNumber, pagination.PageSize), cancellationToken));
 
     [HttpGet("{sessionId:long}")]
-    public async Task<ActionResult<InventorySessionDetail>> GetSession(long sessionId, CancellationToken cancellationToken)
-        => Ok(await _service.GetInventorySessionByIdAsync(new GetInventorySessionByIdQuery(sessionId), cancellationToken));
+    public async Task<ActionResult<InventorySessionDetail>> GetSession(
+        long sessionId, [FromQuery] PagedRequest pagination, [FromQuery] string? status, CancellationToken cancellationToken)
+        => Ok(await _service.GetInventorySessionByIdAsync(
+            new GetInventorySessionByIdQuery(sessionId, pagination.PageNumber, pagination.PageSize, status), cancellationToken));
 
     [HttpPost]
     public async Task<ActionResult<CreateInventorySessionResponse>> CreateSession(

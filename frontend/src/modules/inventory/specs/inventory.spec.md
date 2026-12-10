@@ -13,6 +13,8 @@ Contar físicamente los equipos de un área, cerrar el conteo y conciliar las di
 ## Flujos
 - Lista de conteos con avance y paginación; "Nuevo conteo" pide nombre (máx. 150) y área.
 - Registrar equipo: escribir o escanear el código (QR o barras con `CameraScanner`, solo si el navegador soporta `BarcodeDetector`) y pulsar "Registrar".
+- Renglones en páginas de 50, ordenados por resultado (pendientes primero); el filtro y la página los resuelve el servidor. El avance y los totales son del conteo completo.
+- Por renglón: "Sí está" (pendiente o no encontrado; lo registra en su ubicación esperada) y "No está".
 - Cerrar el conteo (con confirmación) y cancelarlo con motivo.
 - Conciliación: por cada diferencia, ajustar ubicación, reportar faltante (crea incidente) o "Sin cambio".
 

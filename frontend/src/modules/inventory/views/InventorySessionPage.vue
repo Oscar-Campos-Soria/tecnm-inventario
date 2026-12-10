@@ -31,19 +31,46 @@ const feedback = ref<{ kind: 'ok' | 'warn' | 'error'; text: string } | null>(nul
 const busyRecord = ref<number | null>(null)
 const pageError = ref('')
 const filter = ref<RecordStatus | 'TODOS'>('TODOS')
+const page = ref(1)
+const paging = ref(false)
 const codeInput = ref<HTMLInputElement | null>(null)
 
 const isOpen = computed(() => session.value?.status === 'abierta')
-const ORDER: RecordStatus[] = ['PENDIENTE', 'EN_OTRO_LUGAR', 'SOBRANTE', 'NO_ENCONTRADO', 'ENCONTRADO']
 
-async function load() {
-  session.value = await inventoryApi.get(sessionId.value)
+// Solo cuenta la última petición: una respuesta atrasada no pisa el filtro o la página actual.
+let lastLoad = 0
+async function load(): Promise<void> {
+  const request = ++lastLoad
+  const detail = await inventoryApi.get(sessionId.value, page.value, filter.value === 'TODOS' ? undefined : filter.value)
+  if (request !== lastLoad) return
+  // La página se quedó vacía (p. ej. se atendió su último renglón): ir a la última que exista.
+  if (detail.records.items.length === 0 && page.value > 1) {
+    page.value = Math.max(1, detail.records.totalPages)
+    return load()
+  }
+  session.value = detail
+}
+
+async function show(nextFilter: RecordStatus | 'TODOS', nextPage = 1) {
+  filter.value = nextFilter
+  page.value = nextPage
+  pageError.value = ''
+  paging.value = true
+  try {
+    await load()
+  } catch (err) {
+    pageError.value = err instanceof ApiError ? err.message : 'No se pudo cargar la lista.'
+  } finally {
+    paging.value = false
+  }
 }
 
 watch(
   sessionId,
   () => {
     state.value = 'loading'
+    filter.value = 'TODOS'
+    page.value = 1
     load()
       .then(() => {
         state.value = 'ready'
@@ -59,16 +86,10 @@ onMounted(() => {
   inventoryApi.catalogs().then((c) => (catalogs.value = c)).catch(() => (catalogs.value = null))
 })
 
-const records = computed(() => {
-  const list = session.value?.records ?? []
-  const filtered = filter.value === 'TODOS' ? list : list.filter((r) => r.status === filter.value)
-  return [...filtered].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status))
-})
-const total = computed(() => session.value?.records.length ?? 0)
-const checked = computed(() => session.value?.records.filter((r) => r.status !== 'PENDIENTE').length ?? 0)
-const toReconcile = computed(
-  () => session.value?.records.filter((r) => ['EN_OTRO_LUGAR', 'SOBRANTE', 'NO_ENCONTRADO'].includes(r.status) && !r.adjustment).length ?? 0,
-)
+const records = computed(() => session.value?.records.items ?? [])
+const total = computed(() => Object.values(session.value?.summary ?? {}).reduce((sum, n) => sum + n, 0))
+const checked = computed(() => total.value - (session.value?.summary.PENDIENTE ?? 0))
+const toReconcile = computed(() => session.value?.toReconcile ?? 0)
 
 // ---------- Conteo abierto ----------
 
@@ -93,6 +114,25 @@ async function scan(value?: string) {
     // Listo para el siguiente escaneo (el lector USB escribe en el campo con foco).
     await nextTick()
     codeInput.value?.focus()
+  }
+}
+
+// Confirmar sin escáner: equivale a escanearlo en su ubicación esperada.
+async function markFound(r: InventoryRecord) {
+  if (!session.value) return
+  pageError.value = ''
+  busyRecord.value = r.inventoryRecordId
+  try {
+    await inventoryApi.scan(session.value.inventorySessionId, r.inventoryCode, r.expectedLocationId!)
+  } catch (err) {
+    pageError.value = err instanceof ApiError ? err.message : 'No se pudo marcar.'
+  }
+  try {
+    await load()
+  } catch {
+    pageError.value ||= 'No se pudo actualizar la lista. Recarga la página.'
+  } finally {
+    busyRecord.value = null
   }
 }
 
@@ -121,6 +161,7 @@ async function close() {
   try {
     await inventoryApi.close(session.value.inventorySessionId, session.value.version)
     filter.value = 'TODOS'
+    page.value = 1
     await load()
   } catch (err) {
     pageError.value = err instanceof ApiError && err.status === 409
@@ -142,6 +183,7 @@ async function cancel() {
   try {
     await inventoryApi.cancel(session.value.inventorySessionId, session.value.version, reason.trim())
     filter.value = 'TODOS'
+    page.value = 1
   } catch (err) {
     pageError.value = err instanceof ApiError && err.status === 409
       ? 'Otra persona modificó el conteo. Recargamos los datos.'
@@ -293,7 +335,7 @@ const FILTERS: (RecordStatus | 'TODOS')[] = ['TODOS', 'PENDIENTE', 'ENCONTRADO',
             'min-h-[44px] cursor-pointer rounded-full border px-3 text-sm transition-colors duration-150',
             filter === f ? 'border-accent bg-accent/10 font-semibold text-primary' : 'border-border text-secondary hover:bg-muted',
           ]"
-          @click="filter = f"
+          @click="show(f)"
         >
           {{ f === 'TODOS' ? 'Todos' : RECORD_LABELS[f] }} ({{ f === 'TODOS' ? total : (session.summary[f] ?? 0) }})
         </button>
@@ -316,6 +358,14 @@ const FILTERS: (RecordStatus | 'TODOS')[] = ['TODOS', 'PENDIENTE', 'ENCONTRADO',
           <span :class="['chip', RECORD_CLASSES[r.status]]">{{ RECORD_LABELS[r.status] }}</span>
 
           <!-- Acciones mientras el conteo está abierto -->
+          <UiButton
+            v-if="isOpen && r.expectedLocationId !== null && ['PENDIENTE', 'NO_ENCONTRADO'].includes(r.status)"
+            :aria-label="`Sí está: ${r.inventoryCode}`"
+            :disabled="busyRecord === r.inventoryRecordId"
+            @click="markFound(r)"
+          >
+            Sí está
+          </UiButton>
           <UiButton
             v-if="isOpen && r.expectedLocationId !== null && r.status !== 'NO_ENCONTRADO'"
             :disabled="busyRecord === r.inventoryRecordId"
@@ -351,6 +401,14 @@ const FILTERS: (RecordStatus | 'TODOS')[] = ['TODOS', 'PENDIENTE', 'ENCONTRADO',
           </template>
         </li>
       </ul>
+
+      <nav v-if="session.records.totalPages > 1" class="flex items-center justify-between" aria-label="Paginación de equipos">
+        <p class="text-sm text-muted-foreground">Página {{ session.records.pageNumber }} de {{ session.records.totalPages }}</p>
+        <div class="flex gap-2">
+          <UiButton :disabled="paging || page <= 1" @click="show(filter, page - 1)">Anterior</UiButton>
+          <UiButton :disabled="paging || page >= session.records.totalPages" @click="show(filter, page + 1)">Siguiente</UiButton>
+        </div>
+      </nav>
 
       <div v-if="isOpen" class="flex flex-wrap justify-end gap-2">
         <UiButton @click="cancel">Cancelar conteo</UiButton>

@@ -12,7 +12,7 @@ diferencias **una por una** (nada cambia solo).
 | --- | --- | --- |
 | `GET` | `/api/inventory-sessions` | Conteos (paginado) con avance |
 | `POST` | `/api/inventory-sessions` | Abre conteo `{name, locationId}` |
-| `GET` | `/api/inventory-sessions/{id}` | Detalle con renglones, estado calculado y resumen |
+| `GET` | `/api/inventory-sessions/{id}?pageNumber=&pageSize=&status=` | Detalle: resumen y `toReconcile` del conteo completo, y `records` paginado (máx. 100), pendientes primero; `status` filtra por resultado |
 | `POST` | `/api/inventory-sessions/{id}/scan` | Registra un equipo `{inventoryCode, locationFoundId?, notes?}` |
 | `POST` | `/api/inventory-sessions/{id}/records/{recordId}/not-found?expectedVersion=N` | Marca no encontrado |
 | `POST` | `/api/inventory-sessions/{id}/close?expectedVersion=N` | Cierra el conteo |
@@ -54,7 +54,7 @@ diferencias **una por una** (nada cambia solo).
 - `/inventory`: conteos y "Nuevo conteo".
 - `/inventory/:id`: abierto → escaneo (lector USB o teclado con foco
   automático; cámara con `BarcodeDetector` donde exista), "¿Dónde estás?",
-  "No está" por renglón, filtros por resultado y "Cerrar conteo". Cerrado →
+  "Sí está" (equivale a escanearlo en su ubicación esperada) y "No está" por renglón, filtros por resultado y "Cerrar conteo". Cerrado →
   conciliación con "Mover a …", "Reportar extraviado" y "Sin cambio".
 
 ## Datos
