@@ -84,21 +84,24 @@ internal sealed partial class Deployment
         }
         if (!IsHealthy()) { Ui.Error("La API no responde: inicia el sistema (opción 1) y vuelve a intentarlo."); return false; }
 
-        var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(LocalAdminSql));
-        var (exit, output) = Shell.Capture("docker", Psql("-t", "-A", "-v", $"h={HashCode(code)}"), input);
-        if (exit != 0 || !output.Split('\n').Any(l => l.Trim().Length > 0 && l.Trim().All(char.IsDigit)))
-        {
-            Ui.Error($"No se pudo crear el acceso: {output.Trim()}");
-            return false;
-        }
-
+        if (LocalAdminCode() is not { } code) return false;
         var url = $"https://{Host}:{Ports.Api}/api/auth/local-admin?code={code}";
         Shell.OpenBrowser(url);
         Ui.Ok("Abriendo el navegador. Si no se abre, copia este enlace (sirve una vez y vence en 1 minuto):");
         Ui.Info($"  {url}");
         Ui.Info("Este acceso se bloquea solo cuando conectes LoginControl.");
         return true;
+    }
+
+    /// <summary>Código de un solo uso para /api/auth/local-admin; null si no se pudo crear (ya avisó).</summary>
+    private string? LocalAdminCode()
+    {
+        var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(LocalAdminSql));
+        var (exit, output) = Shell.Capture("docker", Psql("-t", "-A", "-v", $"h={HashCode(code)}"), input);
+        if (exit == 0 && output.Split('\n').Any(l => l.Trim().Length > 0 && l.Trim().All(char.IsDigit))) return code;
+        Ui.Error($"No se pudo crear el acceso: {output.Trim()}");
+        return null;
     }
 }
 

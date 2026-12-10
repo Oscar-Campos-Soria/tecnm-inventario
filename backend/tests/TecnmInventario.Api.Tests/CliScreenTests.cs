@@ -52,6 +52,51 @@ public class CliScreenTests
             }
     }
 
+    [Fact]
+    public void El_chat_de_Tecsito_cabe_en_cualquier_tamano_y_siempre_muestra_lo_que_se_escribe()
+    {
+        var history = Enumerable.Range(0, 40).SelectMany(i => TecsitoChat.Said("Tecsito", $"respuesta {i} {new string('x', i * 5)}", Tone.Primary)).ToList();
+        foreach (var mood in Enum.GetValues<TecsitoMood>())
+            for (var width = 10; width <= 200; width += 5)
+                for (var height = 1; height <= 60; height++)
+                {
+                    var up = int.MaxValue;
+                    var frame = Text(TecsitoChat.Frame(history, new string('a', 400) + "Z", mood, "modelo", ref up, width, height, Still));
+                    Assert.True(frame.Count <= height && frame.All(l => l.Length < width), $"{width}x{height}");
+                    Assert.True(height < 2 || frame.Any(l => l.Contains("Z")), $"No se ve lo escrito: {width}x{height}");
+                    Assert.InRange(up, 0, 10_000);
+                }
+    }
+
+    [Fact]
+    public void Tecsito_se_mueve_parpadea_y_no_cambia_de_tamano()
+    {
+        foreach (var mood in Enum.GetValues<TecsitoMood>())
+        {
+            var frames = Enumerable.Range(0, 100).Select(i => Text(TecsitoIcon.Lines(mood, TimeSpan.FromMilliseconds(i * 80)))).ToList();
+            Assert.All(frames, f => Assert.True(f.Count == TecsitoIcon.Height && f.All(l => l.Length == TecsitoIcon.Width)));
+            Assert.True(frames.Select(f => string.Concat(f)).Distinct().Count() >= 3, $"{mood} no se anima");
+        }
+    }
+
+    [Fact]
+    public void La_respuesta_de_Tecsito_llega_sin_secuencias_y_avisa_que_un_borrador_no_se_crea()
+    {
+        Assert.Equal(["Tecsito", "  Hay 3 laptops", "  - una", ""],
+            TecsitoChat.Said("Tecsito", "Hay **3** \x1b[31mlaptops\n\n- una", Tone.Primary).Select(n => n.Text));
+
+        var json = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"answer":"Listo","model":"m","steps":[{"tool":"buscar_activos","summary":"activos LAPTOP","error":null},
+             {"tool":"proponer_ticket","summary":"borrador","error":null},{"tool":"x","summary":"No se pudo consultar","error":"sin permiso"}]}
+            """);
+        var reply = Deployment.TecsitoAnswer(json);
+        Assert.Equal("Listo", reply.Answer);
+        Assert.Equal(4, reply.Notes.Count);
+        Assert.Contains("sin permiso", reply.Notes[2]);
+        Assert.Contains("no se crea", reply.Notes[3]);
+        Assert.DoesNotContain(Deployment.TecsitoAnswer(System.Text.Json.Nodes.JsonNode.Parse("""{"answer":"ok","steps":[{"tool":"proponer_ticket","error":"falló"}]}""")).Notes, n => n.Contains("borrador"));
+    }
+
     [Theory]
     [InlineData(120, 30, "████████╗")]
     [InlineData(120, 24, "████████╗")]

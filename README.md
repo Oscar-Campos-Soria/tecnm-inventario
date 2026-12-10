@@ -168,6 +168,7 @@ levantado:
 | Certificado HTTPS | `tecnm cert` · `tecnm cert trust` · `tecnm cert renew --yes` · `tecnm cert help` |
 | Programar el respaldo diario | `tecnm schedule-backup` (el instalador ya lo hace) |
 | Asistente IA | `tecnm ai install` · `status` · `test` · `disable` |
+| Hablar con Tecsito en la terminal | `tecnm tecsito` (Esc para salir; mientras LoginControl no esté conectado) |
 | API keys de la IA | `tecnm ai keys list` · `add <proveedor>` · `remove <proveedor>` (piden un código de ADMIN: Perfil → Generar código para la CLI) |
 | Desarrollar con recarga en caliente | `tecnm sandbox` |
 | Datos de prueba | `tecnm sandbox seed` (muestra el avance por tabla) · `tecnm sandbox data` (cuántos hay) · `tecnm sandbox clear --yes` · `tecnm sandbox urls` (cómo entrar como ADMIN y como usuario general) |

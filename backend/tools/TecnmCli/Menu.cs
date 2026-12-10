@@ -33,6 +33,7 @@ internal static class Menu
         new("V", "Editar configuración", "Administración", null, "Cambia database/.env.prod: LoginControl, administradores, correo e IA."),
         new("E", "Acceso al sistema", "Administración", null, "Abre el sistema en el navegador como administrador."),
         new("S", "Sandbox", "Desarrollo", "sandbox", "Copia de desarrollo en este equipo, con datos de prueba."),
+        new("T", "Hablar con Tecsito", "Ayuda", "tecsito", "Pregúntale al asistente por equipos, tickets o cómo se hace algo."),
         new("D", "Documentación", "Ayuda", null, "Guía de despliegue y README, aquí mismo."),
         new("?", "Comandos disponibles", "Ayuda", "help", "Todo lo que se puede hacer sin menú."),
         new("0", "Salir", " "),
@@ -134,6 +135,7 @@ internal static class Menu
             case "P": return Result(d.ScheduleBackup());
             case "S": return SandboxMenu(d);
             case "I": return Ai(d);
+            case "T": return d.Tecsito() ? Outcome.Back : Outcome.Failed;
             case "D": return View("Documentación", Document(d, "Despliegue", "docs", "DESPLIEGUE.md"), Document(d, "README", "README.md"));
             case "?": return View("Comandos de tecnm (sin menú)", new ViewerPage("Comandos", CommandHelp));
             default: return Show(() => Ui.Warn("Opción no válida."));

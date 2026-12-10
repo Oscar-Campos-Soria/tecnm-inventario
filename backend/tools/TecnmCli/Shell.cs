@@ -89,15 +89,18 @@ internal static class Shell
         return "";
     }
 
-    /// <summary>GET a /api/health. Acepta el certificado si es válido o si lo firmó la CA propia.</summary>
+    /// <summary>Acepta el certificado si es válido o si lo firmó la CA propia.</summary>
+    public static HttpClientHandler TrustingHandler(string certDir) => new()
+    {
+        ServerCertificateCustomValidationCallback = (_, cert, _, errors) =>
+            errors == SslPolicyErrors.None
+            || (errors == SslPolicyErrors.RemoteCertificateChainErrors && cert is not null && Certificates.IsTrusted(cert, certDir)),
+    };
+
+    /// <summary>GET a /api/health.</summary>
     public static bool IsHealthy(string url, string certDir)
     {
-        using var handler = new HttpClientHandler
-        {
-            ServerCertificateCustomValidationCallback = (_, cert, _, errors) =>
-                errors == SslPolicyErrors.None
-                || (errors == SslPolicyErrors.RemoteCertificateChainErrors && cert is not null && Certificates.IsTrusted(cert, certDir)),
-        };
+        using var handler = TrustingHandler(certDir);
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(3) };
         try
         {
