@@ -13,6 +13,7 @@ public static class RateLimitPolicies
 {
     public const string Login = "auth-login";
     public const string Refresh = "auth-refresh";
+    public const string TicketCreate = "tickets-create";
 }
 
 /// <summary>
@@ -58,6 +59,8 @@ public static class PerimeterSecurityExtensions
                 RateLimitPolicies.Login, o => (o.LoginPermitLimit, o.LoginWindowSeconds)));
             options.AddPolicy(RateLimitPolicies.Refresh, context => FixedWindowByIp(context,
                 RateLimitPolicies.Refresh, o => (o.RefreshPermitLimit, o.RefreshWindowSeconds)));
+            options.AddPolicy(RateLimitPolicies.TicketCreate, context => FixedWindowByIp(context,
+                RateLimitPolicies.TicketCreate, o => (o.TicketCreatePermitLimit, o.TicketCreateWindowSeconds)));
             options.OnRejected = WriteRejectionAsync;
         });
 

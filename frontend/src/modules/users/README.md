@@ -14,4 +14,8 @@ LoginControl (o con el alta previa de la ficha del activo, `users.import`). ADMI
 - 409: aviso "Otra persona modificó la cuenta…" con el botón "Recargar" (nunca reintenta solo).
 - La sesión abierta de esa persona se renueva sola con el rol nuevo (el backend invalida su caché de sesión).
 
+- Clic en el nombre → `/users/:userId` (`UserCustodyPage.vue`, permiso `assets.view`): sus equipos asignados con el
+  estado del vale de resguardo y "Ver vale (PDF)", cuántos vales faltan por firmar y los equipos que ya devolvió
+  (`GET /api/users/{id}/custody`).
+
 Lógica pura en `roles.ts` (`roles.spec.ts`). API: `backend/Modules/Users/specs/users.spec.md`.

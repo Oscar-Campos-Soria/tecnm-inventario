@@ -17,6 +17,7 @@ Diseño: `specs/vale-resguardo.design.md`. Tabla: `scripts/add-custody-vouchers.
 |---|---|---|
 | `GET /api/assets/{assetId}/assignments/{assignmentId}/vouchers` | `assets.view` | `CustodyVoucherResponse[]` |
 | `POST /api/assets/{assetId}/assignments/{assignmentId}/vouchers` | `assignments.manage`; 400 si ya hay vigente o está devuelta | `CustodyVoucherResponse` |
+| `GET /api/users/{userId}/custody` | `assets.view` | Vista del admin (`/users/:id`): datos del usuario, equipos asignados vigentes con sus vales y equipos ya devueltos. Usuario borrado también; inexistente → 404 |
 | `GET /api/custody-vouchers/mine` | autenticado; solo los suyos, pendientes primero | `CustodyVoucherResponse[]` |
 | `GET /api/custody-vouchers/{id}/pdf` | resguardante o `assets.view` (403 si no) | PDF |
 | `POST /api/custody-vouchers/{id}/sign` `{expectedVersion, signaturePngBase64}` | resguardante → `CUENTA_PROPIA`; con `assignments.manage` → `PRESENCIAL` + testigo; si no 403 | `CustodyVoucherResponse` |

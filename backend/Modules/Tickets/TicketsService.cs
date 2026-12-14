@@ -230,6 +230,15 @@ public sealed class TicketsService
                     throw new BusinessRuleViolationException("La ubicación especificada no existe.");
             }
 
+            // Duplicados y exceso (TicketGuard): después del lock del activo (regla 19), serializado por solicitante.
+            await TicketGuard.LockRequesterAsync(_context, userId, cancellationToken);
+            if (await TicketGuard.FindDuplicateAsync(_context, userId, command.CategoryId, command.AssetId, command.Title, cancellationToken) is { } duplicate)
+                throw new ConflictException(TicketGuard.DuplicateMessage(duplicate));
+            if (_options.MaxPerUserPerDay > 0
+                && await TicketGuard.CreatedLastDayAsync(_context, userId, DateTime.UtcNow, cancellationToken) >= _options.MaxPerUserPerDay
+                && !await TicketAccess.IsManagerAsync(_permissions, _currentUser, cancellationToken))
+                throw new TooManyRequestsException(TimeSpan.FromHours(1), TicketGuard.LimitMessage);
+
             // TransactionRunner confirma ticket + audit_log juntos. El ticket no toca el estado del activo.
 
             var ticket = new Ticket
@@ -244,6 +253,8 @@ public sealed class TicketsService
                 Description = string.IsNullOrWhiteSpace(command.Description) ? null : command.Description.Trim(),
                 CreatedBy = userId,
                 UpdatedBy = userId,
+                // Explícito (no solo el default de la BD): TicketGuard cuenta por fecha de alta.
+                CreatedAt = DateTime.UtcNow,
                 Version = 1
             };
 

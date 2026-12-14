@@ -414,6 +414,18 @@ public sealed class ProposeTicketTool : IAssistantTool
             }
         }
 
+        // Mismo freno que POST /api/tickets: si ya hay uno abierto sobre esto, se ofrece ese en vez de otro borrador.
+        var duplicate = await TicketGuard.FindDuplicateAsync(
+            ctx.Db, ctx.UserId, category.Id, assetId, title, ct);
+        if (duplicate is not null)
+        {
+            return new ToolResult($"Ya existe el ticket {TicketMail.Number(duplicate.TicketId)} abierto sobre esto", new JsonObject
+            {
+                ["ticket_existente"] = new JsonObject { ["ticket_id"] = duplicate.TicketId, ["titulo"] = duplicate.Title },
+                ["aviso"] = $"No se preparó borrador: el usuario ya tiene abierto el ticket {TicketMail.Number(duplicate.TicketId)}. Dile que lo siga ahí y que puede agregar un comentario.",
+            });
+        }
+
         return new ToolResult($"Borrador de ticket «{title}» (aún sin crear)", new JsonObject
         {
             ["borrador"] = new JsonObject

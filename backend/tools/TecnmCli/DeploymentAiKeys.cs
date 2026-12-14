@@ -80,6 +80,21 @@ internal sealed partial class Deployment
         return null;
     }
 
+    /// <summary>Claves de proveedor activas en OmniRoute; null si no se pudo consultar (no se afirma nada).</summary>
+    private int? ActiveProviders()
+    {
+        using var http = OmniLogin();
+        if (http is null) return null;
+        try
+        {
+            return ListProviders(http).Count(k => k.Active);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
     public sealed record ProviderKey(string Id, string Provider, string Name, bool Active, string MaskedKey);
 
     private static List<ProviderKey> ListProviders(HttpClient http) =>

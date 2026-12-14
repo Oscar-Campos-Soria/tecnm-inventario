@@ -19,6 +19,14 @@ public sealed class RateLimitingOptions
 
     public int RefreshWindowSeconds { get; set; } = 60;
 
+    /// <summary>
+    /// Altas de ticket por IP y ventana. Alto a propósito: en el TecNM un laboratorio entero sale por la misma IP
+    /// (NAT); el límite fino es por usuario (Tickets:MaxPerUserPerDay). Esto solo frena un script.
+    /// </summary>
+    public int TicketCreatePermitLimit { get; set; } = 20;
+
+    public int TicketCreateWindowSeconds { get; set; } = 3600;
+
     /// <summary>Fallos de login permitidos por identificador dentro de la ventana.</summary>
     public int AccountMaxFailures { get; set; } = 5;
 

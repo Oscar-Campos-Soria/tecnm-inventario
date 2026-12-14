@@ -23,6 +23,21 @@ public sealed record GetAssignmentVouchersQuery(long AssetId, long AssetAssignme
 
 public sealed record GetMyCustodyVouchersQuery;
 
+/// <summary>Vista del admin: todo lo de un usuario con relación a equipos (GET /api/users/{id}/custody).</summary>
+public sealed record GetUserCustodyQuery(long UserId);
+
+public sealed record UserCustodyAsset(
+    long AssetId, string InventoryCode, string AssetTypeName, string? ManufacturerName, string ModelName,
+    string? SerialNumber, string StatusName, string? LocationName, long AssetAssignmentId, string AssignmentTypeName,
+    DateTime AssignedAt, IReadOnlyList<CustodyVoucherResponse> Vouchers);
+
+public sealed record UserCustodyPastAssignment(
+    long AssetId, string InventoryCode, string ModelName, DateTime AssignedAt, DateTime ReturnedAt);
+
+public sealed record UserCustodyResponse(
+    long UserId, string Username, string FullName, string Email, string RoleName, string Status,
+    IReadOnlyList<UserCustodyAsset> Assets, IReadOnlyList<UserCustodyPastAssignment> Returned);
+
 public sealed record IssueCustodyVoucherCommand(long AssetId, long AssetAssignmentId);
 
 public sealed record GetCustodyVoucherPdfQuery(long CustodyVoucherId);

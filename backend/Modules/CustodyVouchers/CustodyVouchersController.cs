@@ -33,6 +33,11 @@ public class CustodyVouchersController : ControllerBase
         long assetId, long assignmentId, CancellationToken cancellationToken)
         => Ok(await _service.IssueForAssignmentAsync(new IssueCustodyVoucherCommand(assetId, assignmentId), cancellationToken));
 
+    [HttpGet("api/users/{userId:long}/custody")]
+    [Authorize(Policy = "assets.view")]
+    public async Task<ActionResult<UserCustodyResponse>> GetUserCustody(long userId, CancellationToken cancellationToken)
+        => Ok(await _service.GetUserCustodyAsync(new GetUserCustodyQuery(userId), cancellationToken));
+
     [HttpGet("api/custody-vouchers/mine")]
     public async Task<ActionResult<IReadOnlyList<CustodyVoucherResponse>>> GetMine(CancellationToken cancellationToken)
         => Ok(await _service.GetMyVouchersAsync(new GetMyCustodyVouchersQuery(), cancellationToken));

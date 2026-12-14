@@ -77,6 +77,28 @@ public sealed class CustodyVoucherIssueTests : PostgresTestBase, IAsyncDisposabl
         _h.Context.ChangeTracker.Clear(); // touch_version subió la versión en la BD
     }
 
+    // Vista del admin: equipos vigentes del usuario con sus vales, y lo que ya devolvió.
+    [DockerFact]
+    public async Task Resguardo_de_un_usuario_junta_sus_equipos_vales_y_devoluciones()
+    {
+        await StartAsync();
+        var kept = _h.AddAsset(AssetStatusCodes.Disponible);
+        var gone = _h.AddAsset(AssetStatusCodes.Disponible);
+        var r1 = await Assign(kept.AssetId, kept.Version);
+        var r2 = await Assign(gone.AssetId, gone.Version);
+        await Return(gone.AssetId, r2.AssetVersion, r2.AssetAssignmentId);
+        var service = new CustodyVouchersService(_h.Context, null!, null!, null!, null!, null!, TestRunners.NoValidators, TestRunners.Inline);
+
+        var custody = await service.GetUserCustodyAsync(new GetUserCustodyQuery(AssetFlowsHarness.TechnicianId), default);
+
+        var asset = Assert.Single(custody.Assets);
+        Assert.Equal((kept.InventoryCode, r1.AssetAssignmentId), (asset.InventoryCode, asset.AssetAssignmentId));
+        Assert.Equal(CustodyVoucherStatusCodes.Pendiente, Assert.Single(asset.Vouchers).Status);
+        Assert.Equal(gone.InventoryCode, Assert.Single(custody.Returned).InventoryCode);
+        Assert.Equal("Técnico Integración", custody.FullName);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.GetUserCustodyAsync(new GetUserCustodyQuery(999_999), default));
+    }
+
     [DockerFact]
     public async Task Asignar_crea_un_vale_pendiente_sin_cambios()
     {

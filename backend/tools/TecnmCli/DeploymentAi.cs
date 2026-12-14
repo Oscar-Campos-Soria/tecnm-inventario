@@ -145,7 +145,12 @@ internal sealed partial class Deployment
         var healthy = enabled && AiHealthy();
         var keyConfigured = !string.IsNullOrEmpty(Env.GetValueOrDefault("IA_API_KEY"));
         var model = Env.GetValueOrDefault("IA_MODEL", AiGateway.DefaultModel);
-        Ui.Info(enabled ? (healthy ? "IA: ● lista" : "IA: ○ sin responder") : "IA: apagada");
+        // Encendido no basta: sin clave de proveedor OmniRoute no conoce el combo y Tecsito no contesta.
+        var providers = healthy ? ActiveProviders() : null;
+        Ui.Info(!enabled ? "IA: apagada"
+            : !healthy ? "IA: ○ sin responder"
+            : providers == 0 ? "IA: ◐ encendida pero sin proveedor: agrega una clave (tecnm ai keys add nvidia o gemini)"
+            : "IA: ● lista");
         Ui.Info($"Combo: {model} · clave de la API: {(keyConfigured ? "configurada" : "falta (tecnm ai install)")}");
         string? usage = null;
         var (code, id) = Shell.Capture("docker", Compose("ps", "-q", AiGateway.Service));
@@ -154,7 +159,7 @@ internal sealed partial class Deployment
             usage = Shell.Capture("docker", ["stats", "--no-stream", "--format", "Memoria: {{.MemUsage}}   CPU: {{.CPUPerc}}", id.Trim()]).Output.Trim();
             Ui.Info(usage);
         }
-        return new AiStatusInfo(enabled, healthy, keyConfigured, model, usage);
+        return new AiStatusInfo(enabled, healthy && providers != 0, keyConfigured, model, usage, providers);
     }
 
     /// <summary>Prueba real: una pregunta corta por el combo; dice qué modelo contestó y en cuánto.</summary>
@@ -208,4 +213,4 @@ internal sealed partial class Deployment
     }
 }
 
-internal sealed record AiStatusInfo(bool Enabled, bool Healthy, bool KeyConfigured, string Model, string? Usage);
+internal sealed record AiStatusInfo(bool Enabled, bool Healthy, bool KeyConfigured, string Model, string? Usage, int? Providers);

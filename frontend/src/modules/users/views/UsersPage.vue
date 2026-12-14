@@ -110,7 +110,7 @@ const field = 'min-h-[44px] rounded-md border border-border bg-background px-3 t
           </tr>
           <tr v-for="u in result.items" :key="u.userId" class="border-b border-border last:border-0">
             <td class="px-4 py-3">
-              <p class="font-medium text-foreground">{{ u.fullName }}</p>
+              <RouterLink :to="{ name: 'user-custody', params: { userId: u.userId } }" class="font-medium text-primary hover:underline">{{ u.fullName }}</RouterLink>
               <p class="text-xs text-muted-foreground">{{ u.username }}, {{ u.email }}</p>
             </td>
             <td class="px-4 py-3 capitalize text-secondary">{{ u.status }}</td>

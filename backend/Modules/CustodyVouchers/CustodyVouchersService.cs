@@ -74,6 +74,45 @@ public class CustodyVouchersService
         return list.OrderBy(v => v.Status == CustodyVoucherStatusCodes.Pendiente ? 0 : 1).ThenBy(v => v.InventoryCode).ToList();
     }
 
+    /// <summary>Equipos que tiene asignados un usuario, con sus vales, y lo que ya devolvió (más reciente primero).</summary>
+    public async Task<UserCustodyResponse> GetUserCustodyAsync(GetUserCustodyQuery query, CancellationToken cancellationToken)
+    {
+        await _validation.ValidateAsync(query, cancellationToken);
+        // Usuarios dados de baja también: su historial de resguardo sigue importando.
+        var user = await _context.AppUsers.AsNoTracking().IgnoreQueryFilters(["SoftDelete"])
+            .Where(u => u.UserId == query.UserId)
+            .Select(u => new { u.UserId, u.Username, FullName = u.FirstName + " " + u.LastName, u.Email, RoleName = u.Role.Name, u.Status })
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new KeyNotFoundException("El usuario no existe.");
+
+        var assignments = await _context.AssetAssignments.AsNoTracking()
+            .Where(a => a.AssignedTo == query.UserId && !a.Asset.IsDeleted)
+            .Select(a => new
+            {
+                a.AssetAssignmentId, a.AssetId, a.Asset.InventoryCode, TypeName = a.Asset.Model.AssetType.Name,
+                ManufacturerName = a.Asset.Model.Manufacturer != null ? a.Asset.Model.Manufacturer.Name : null,
+                a.Asset.Model.ModelName, a.Asset.SerialNumber, StatusName = a.Asset.AssetStatus.Name,
+                LocationName = a.Asset.CurrentLocation != null ? a.Asset.CurrentLocation.Name : null,
+                AssignmentTypeName = a.AssignmentType.Name, a.AssignedAt, a.ReturnedAt,
+            })
+            .ToListAsync(cancellationToken);
+
+        var currentIds = assignments.Where(a => a.ReturnedAt == null).Select(a => a.AssetAssignmentId).ToList();
+        var vouchers = (await ListAsync(v => currentIds.Contains(v.AssetAssignmentId), cancellationToken))
+            .ToLookup(v => v.AssetAssignmentId);
+
+        return new UserCustodyResponse(
+            user.UserId, user.Username, user.FullName, user.Email, user.RoleName, user.Status,
+            assignments.Where(a => a.ReturnedAt == null).OrderBy(a => a.InventoryCode)
+                .Select(a => new UserCustodyAsset(a.AssetId, a.InventoryCode, a.TypeName, a.ManufacturerName, a.ModelName,
+                    a.SerialNumber, a.StatusName, a.LocationName, a.AssetAssignmentId, a.AssignmentTypeName, a.AssignedAt,
+                    vouchers[a.AssetAssignmentId].OrderByDescending(v => v.GeneratedAt).ToList()))
+                .ToList(),
+            assignments.Where(a => a.ReturnedAt != null).OrderByDescending(a => a.ReturnedAt)
+                .Select(a => new UserCustodyPastAssignment(a.AssetId, a.InventoryCode, a.ModelName, a.AssignedAt, a.ReturnedAt!.Value))
+                .ToList());
+    }
+
     /// <summary>"Generar vale" para una asignación activa que no tiene vale vigente (anteriores a los vales).</summary>
     public async Task<CustodyVoucherResponse> IssueForAssignmentAsync(
         IssueCustodyVoucherCommand command, CancellationToken cancellationToken)

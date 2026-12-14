@@ -197,6 +197,48 @@ public class TicketsTests
         Assert.DoesNotContain("PasswordHash", System.Text.Json.JsonSerializer.Serialize(e));
     }
 
+    // Duplicados y exceso (TicketGuard): mismo solicitante, ticket abierto, mismo problema.
+    [Fact]
+    public async Task Duplicado_del_mismo_equipo_o_mismo_titulo_es_409_con_el_ticket_abierto()
+    {
+        var h = new Harness().As(UserAId, "USUARIO_GENERAL");
+        h.AssignAsset(10, UserAId);
+        var first = await h.Create("No prende", assetId: 10);
+
+        var sameAsset = await Assert.ThrowsAsync<ConflictException>(() => h.Create("Otra cosa del equipo", assetId: 10));
+        Assert.Contains(TicketMail.Number(first.TicketId), sameAsset.Message);
+
+        var noAsset = await h.Create("Sin internet");
+        var sameTitle = await Assert.ThrowsAsync<ConflictException>(() => h.Create("  SIN INTERNET "));
+        Assert.Contains(TicketMail.Number(noAsset.TicketId), sameTitle.Message);
+
+        // Otro usuario con el mismo título no choca; un ticket cerrado tampoco bloquea.
+        h.As(UserBId, "USUARIO_GENERAL");
+        await h.Create("Sin internet");
+        h.As(UserAId, "USUARIO_GENERAL");
+        h.ForceStatus(noAsset.TicketId, TicketStatusCodes.Cancelado);
+        await h.Create("Sin internet");
+        Assert.Equal(4, h.Context.Tickets.Count());
+    }
+
+    [Fact]
+    public async Task Mas_de_tres_tickets_en_24_horas_es_429_salvo_quien_atiende_tickets()
+    {
+        var h = new Harness().As(UserAId, "USUARIO_GENERAL");
+        for (var i = 1; i <= 3; i++) await h.Create($"Problema {i}");
+
+        var ex = await Assert.ThrowsAsync<TooManyRequestsException>(() => h.Create("Problema 4"));
+        Assert.Equal(TicketGuard.LimitMessage, ex.Message);
+
+        // Los de hace más de 24 horas ya no cuentan.
+        foreach (var t in h.Context.Tickets) t.CreatedAt = DateTime.UtcNow.AddHours(-25);
+        h.Context.SaveChanges();
+        await h.Create("Problema 4");
+
+        h.As(TechnicianId, "ADMIN_TEC");
+        for (var i = 1; i <= 5; i++) await h.Create($"Levantado por técnico {i}");
+    }
+
     [Fact]
     public async Task UsuarioGeneral_solo_liga_sus_equipos_y_el_tecnico_cualquiera()
     {
