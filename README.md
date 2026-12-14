@@ -183,8 +183,9 @@ Detalle de cada comando: [`specs/deployment.spec.md`](specs/deployment.spec.md).
 ### Respaldos
 
 `tecnm backup` guarda la base de datos (`pg_dump`) y los documentos en `database/backups/`, y conserva los últimos
-14. El instalador programa uno diario a las 02:00 (Programador de tareas en Windows, crontab en Linux) y
-`tecnm status` avisa si falta. `tecnm restore` saca un respaldo de seguridad antes de reemplazar los datos.
+14. El instalador programa uno diario a las 02:00 (Programador de tareas en Windows, crontab en Linux); en Windows
+corre también en batería y, si el equipo estaba apagado a esa hora, al volver. `tecnm status` avisa si falta o si el
+último respaldo tiene más de 26 h (Docker debe estar encendido para respaldar). `tecnm restore` saca un respaldo de seguridad antes de reemplazar los datos.
 **Copia los respaldos también fuera del servidor.**
 
 ### Puertos

@@ -152,6 +152,8 @@ internal sealed partial class Deployment(string root)
         Ui.Info($"Pantallas: {WebUrl}");
         Ui.Info($"Certificado: {(status.CertificateDaysLeft is { } d ? $"{d} días" : "no hay")}   Último respaldo: {status.LastBackup ?? "ninguno"}");
         if (status.Installed && !status.BackupScheduled) Ui.Warn("Respaldo diario NO programado: opción P o tecnm schedule-backup.");
+        else if (status.Installed && BackupSchedule.IsStale(status.LastBackup, DateTime.Now))
+            Ui.Warn("Respaldo diario programado, pero no ha corrido en más de 26 h: ¿Docker apagado a las 02:00? Vuelve a programarlo (opción P) o respalda a mano.");
         else if (status.Installed) Ui.Info("Respaldo diario: programado (02:00)");
         Ui.Info($"Asistente IA: {(status.AiEnabled ? (status.AiHealthy ? "listo" : "sin responder") : "apagado")}");
     }
@@ -490,9 +492,16 @@ internal sealed partial class Deployment(string root)
                 "Con 'dotnet run' no se puede programar: usa el tecnm publicado.", "database/instalar.ps1 o database/instalar.sh");
         if (OperatingSystem.IsWindows())
         {
-            var code = Shell.Stream("schtasks", ["/Create", "/F", "/SC", "DAILY", "/ST", "02:00", "/TN", BackupTaskName, "/TR", $"\"{exe}\" respaldar"]);
+            var xml = Path.Combine(Path.GetTempPath(), "tecnm-respaldo.xml");
+            int code;
+            try
+            {
+                File.WriteAllText(xml, BackupSchedule.WindowsTaskXml(exe, Root, DateTime.Today), Encoding.Unicode);
+                code = Shell.Stream("schtasks", ["/Create", "/F", "/TN", BackupTaskName, "/XML", xml]);
+            }
+            finally { File.Delete(xml); }
             if (code != 0) { Ui.Error("schtasks no pudo crear la tarea."); return false; }
-            Ui.Ok($"Tarea '{BackupTaskName}' creada en el Programador de tareas.");
+            Ui.Ok($"Tarea '{BackupTaskName}' creada: diaria a las 02:00, también en batería y, si el equipo estaba apagado, al volver.");
             return true;
         }
 

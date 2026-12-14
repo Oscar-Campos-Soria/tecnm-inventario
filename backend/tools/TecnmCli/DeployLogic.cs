@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
@@ -65,6 +66,58 @@ internal static class BackupFiles
         var old = Stamps(names).Skip(Keep).Where(s => s != protect).ToHashSet();
         return names.Where(f => old.Any(s => f == DbFile(s) || f == DocsFile(s))).ToList();
     }
+}
+
+/// <summary>Respaldo diario de las 02:00: la tarea de Windows y el aviso de que no ha corrido.</summary>
+internal static class BackupSchedule
+{
+    /// <summary>Más de un día y un margen sin respaldo nuevo: la tarea programada no está corriendo.</summary>
+    public static readonly TimeSpan MaxAge = TimeSpan.FromHours(26);
+
+    public static bool IsStale(string? lastStamp, DateTime now) =>
+        lastStamp is null
+        || !DateTime.TryParseExact(lastStamp, "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var last)
+        || now - last > MaxAge;
+
+    /// <summary>
+    /// Tarea del Programador de tareas. "schtasks /SC DAILY" deja activas "solo con corriente" y sin recuperar la hora
+    /// perdida, así que en una laptop en batería o suspendida a las 02:00 nunca corría (resultado 0x800710E0).
+    /// Aquí: corre en batería y, si a las 02:00 estaba apagada o suspendida, corre en cuanto vuelve (StartWhenAvailable).
+    /// Usa la sesión del usuario (InteractiveToken) porque Docker Desktop vive en esa sesión.
+    /// </summary>
+    public static string WindowsTaskXml(string exe, string root, DateTime today) => $"""
+        <?xml version="1.0" encoding="UTF-16"?>
+        <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+          <RegistrationInfo><Description>Respaldo diario de TecNM Inventario (tecnm respaldar).</Description></RegistrationInfo>
+          <Triggers>
+            <CalendarTrigger>
+              <StartBoundary>{today:yyyy-MM-dd}T02:00:00</StartBoundary>
+              <Enabled>true</Enabled>
+              <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+            </CalendarTrigger>
+          </Triggers>
+          <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+          <Settings>
+            <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+            <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+            <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+            <StartWhenAvailable>true</StartWhenAvailable>
+            <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+            <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
+            <AllowStartOnDemand>true</AllowStartOnDemand>
+            <Enabled>true</Enabled>
+            <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>
+            <RestartOnFailure><Interval>PT15M</Interval><Count>3</Count></RestartOnFailure>
+          </Settings>
+          <Actions Context="Author">
+            <Exec>
+              <Command>{SecurityElement.Escape(exe)}</Command>
+              <Arguments>respaldar</Arguments>
+              <WorkingDirectory>{SecurityElement.Escape(root)}</WorkingDirectory>
+            </Exec>
+          </Actions>
+        </Task>
+        """;
 }
 
 /// <summary>database/.env.prod: generación con secretos aleatorios y validación.</summary>

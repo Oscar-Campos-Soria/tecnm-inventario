@@ -17,6 +17,28 @@ public class CliDeployLogicTests
     }
 
     [Fact]
+    public void Tarea_de_respaldo_corre_en_bateria_y_recupera_la_hora_perdida()
+    {
+        var xml = System.Xml.Linq.XDocument.Parse(BackupSchedule.WindowsTaskXml(@"C:\Prog & Co\tecnm.exe", @"C:\repo", new DateTime(2026, 12, 14)));
+        string Value(string name) => xml.Descendants().First(e => e.Name.LocalName == name).Value;
+        Assert.Equal("false", Value("DisallowStartIfOnBatteries"));
+        Assert.Equal("false", Value("StopIfGoingOnBatteries"));
+        Assert.Equal("true", Value("StartWhenAvailable"));
+        Assert.Equal("2026-12-14T02:00:00", Value("StartBoundary"));
+        Assert.Equal(@"C:\Prog & Co\tecnm.exe", Value("Command"));
+        Assert.Equal("respaldar", Value("Arguments"));
+    }
+
+    [Fact]
+    public void Respaldo_viejo_o_ausente_se_marca_como_atrasado()
+    {
+        var now = new DateTime(2026, 12, 14, 9, 0, 0);
+        Assert.True(BackupSchedule.IsStale(null, now));
+        Assert.True(BackupSchedule.IsStale("20261213-020000", now.AddHours(4)));
+        Assert.False(BackupSchedule.IsStale("20261214-020000", now));
+    }
+
+    [Fact]
     public void Sandbox_env_genera_secretos_que_faltan_y_conserva_los_que_ya_hay()
     {
         var example = File.ReadAllText(RepoFile("database", ".env.example"));
