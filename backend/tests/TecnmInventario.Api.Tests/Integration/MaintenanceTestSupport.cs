@@ -94,8 +94,8 @@ public sealed class MaintenanceEnv : IAsyncDisposable
     {
         var code = $"M2-{Interlocked.Increment(ref _counter):D4}-{Guid.NewGuid().ToString("N")[..6]}";
         return Db.ScalarAsync<long>($"""
-            INSERT INTO inventario.assets (inventory_code, asset_type_id, asset_status_id)
-            SELECT '{code}', at.asset_type_id, s.asset_status_id
+            INSERT INTO inventario.assets (inventory_code, model_id, asset_status_id)
+            SELECT '{code}', inventario.generic_model_id(at.asset_type_id), s.asset_status_id
             FROM inventario.asset_types at
             CROSS JOIN inventario.asset_statuses s
             WHERE at.code = 'PC' AND s.code = '{statusCode}'

@@ -91,6 +91,9 @@ public partial class TecnmInventarioDbContext
             "LicenseType",
             "LocationType",
             "MaintenanceType",
+            // 3FN (normalize-3nf.sql): Asset.ModelId es REQUERIDA; un modelo borrado
+            // sigue identificando tipo y fabricante de sus equipos.
+            "Model",
             "MovementReason",
             "RelationType",
             "Service",
@@ -356,7 +359,6 @@ public partial class TecnmInventarioDbContext
             entity.Property(e => e.ReplacedById).HasColumnName("replaced_by_id");
             entity.Property(e => e.CreatedIp).HasColumnName("created_ip");
             entity.Property(e => e.UserAgent).HasMaxLength(512).HasColumnName("user_agent");
-            entity.Property(e => e.CentralUserId).HasColumnName("central_user_id");
             entity.Property(e => e.CentralSessionId).HasColumnName("central_session_id");
             entity.Property(e => e.CentralSessionExpiresAt).HasColumnName("central_session_expires_at");
 

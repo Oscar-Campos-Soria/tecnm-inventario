@@ -148,7 +148,7 @@ activas sin vale (crea uno `PENDIENTE`, `ASIGNACION`).
 
 ## Normalización de la base (revisión pedida)
 
-Hallazgos en `database.sql`; cada corrección requiere migración de datos y va en una fase **aparte**, después de
+Resuelto en `specs/normalizacion-3fn.design.md` (2026-12-13). Hallazgos en `database.sql`; cada corrección requiere migración de datos y va en una fase **aparte**, después de
 los vales:
 
 1. **`assets.manufacturer_id` duplica `models.manufacturer_id`** (dependencia transitiva, viola 3FN). Pueden

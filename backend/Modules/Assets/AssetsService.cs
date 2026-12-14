@@ -319,15 +319,17 @@ public sealed class AssetsService
             var initialStatus = await _context.AssetStatuses
                 .FirstAsync(s => s.Code == AssetStatusCodes.Disponible && !s.IsDeleted, cancellationToken);
 
+            // 3FN: tipo y fabricante los define el modelo; sin modelo, el "Genérico" de (fabricante, tipo).
+            var model = await AssetModelResolver.ResolveAsync(_context, _auditLog,
+                assetType.AssetTypeId, command.ManufacturerId, command.ModelId, _currentUser.UserId, cancellationToken);
+
             var now = DateTime.UtcNow;
 
             var asset = new Asset
             {
                 InventoryCode = command.InventoryCode,
-                AssetTypeId = assetType.AssetTypeId,
                 AssetStatusId = initialStatus.AssetStatusId,
-                ManufacturerId = command.ManufacturerId,
-                ModelId = command.ModelId,
+                ModelId = model.ModelId,
                 CurrentLocationId = command.CurrentLocationId,
                 SerialNumber = command.SerialNumber,
                 Hostname = command.Hostname,
@@ -352,9 +354,9 @@ public sealed class AssetsService
                 newData: new
                 {
                     asset.InventoryCode,
-                    asset.AssetTypeId,
+                    assetType.AssetTypeId,
                     asset.AssetStatusId,
-                    asset.ManufacturerId,
+                    model.ManufacturerId,
                     asset.ModelId,
                     asset.CurrentLocationId,
                     asset.SerialNumber,
@@ -380,10 +382,9 @@ public sealed class AssetsService
         // (D2), incluido el del propio Asset, por eso el Where explícito.
         var asset = await _context.Assets
             .IgnoreQueryFilters(["SoftDelete"])
-            .Include(a => a.AssetType)
             .Include(a => a.AssetStatus)
-            .Include(a => a.Manufacturer)
-            .Include(a => a.Model)
+            .Include(a => a.Model).ThenInclude(m => m.AssetType)
+            .Include(a => a.Model).ThenInclude(m => m.Manufacturer)
             .FirstOrDefaultAsync(a => a.AssetId == query.AssetId && !a.IsDeleted, cancellationToken);
 
         if (asset is null)
@@ -394,10 +395,10 @@ public sealed class AssetsService
         return new GetAssetByIdResponse(
             asset.AssetId,
             asset.InventoryCode,
-            asset.AssetType.Code,
+            asset.Model.AssetType.Code,
             asset.AssetStatus.Code,
-            asset.Manufacturer?.Name,
-            asset.Model?.ModelName,
+            asset.Model.Manufacturer?.Name,
+            asset.Model.ModelName,
             asset.CurrentLocationId,
             asset.SerialNumber,
             asset.Hostname,
@@ -415,7 +416,7 @@ public sealed class AssetsService
         var assets = await _context.Assets.AsNoTracking()
             .Where(a => ids.Contains(a.AssetId) && !a.IsDeleted)
             .OrderBy(a => a.InventoryCode)
-            .Select(a => new { a.InventoryCode, Type = a.AssetType.Name, a.SerialNumber })
+            .Select(a => new { a.InventoryCode, Type = a.Model.AssetType.Name, a.SerialNumber })
             .ToListAsync(cancellationToken);
 
         if (assets.Count == 0)
@@ -499,13 +500,13 @@ public sealed class AssetsService
         if (query.AssetTypeId.HasValue)
         {
             var typeId = query.AssetTypeId.Value;
-            assets = assets.Where(a => a.AssetTypeId == typeId);
+            assets = assets.Where(a => a.Model.AssetTypeId == typeId);
         }
 
         if (query.ManufacturerId.HasValue)
         {
             var manufacturerId = query.ManufacturerId.Value;
-            assets = assets.Where(a => a.ManufacturerId == manufacturerId);
+            assets = assets.Where(a => a.Model.ManufacturerId == manufacturerId);
         }
 
         if (query.LocationId.HasValue)
@@ -526,13 +527,13 @@ public sealed class AssetsService
                 a.SerialNumber,
                 a.Hostname,
                 a.Version,
-                a.AssetType.Name,
+                a.Model.AssetType.Name,
                 a.AssetStatus.Code,
                 a.AssetStatus.Name,
                 a.CurrentLocationId,
                 a.CurrentLocation != null ? a.CurrentLocation.Name : null,
-                a.Manufacturer != null ? a.Manufacturer.Name : null,
-                a.Model != null ? a.Model.ModelName : null))
+                a.Model.Manufacturer != null ? a.Model.Manufacturer.Name : null,
+                a.Model.ModelName))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<GetAssetsResponse>(items, query.PageNumber, query.PageSize, totalCount);
@@ -553,9 +554,9 @@ public sealed class AssetsService
             {
                 a.AssetId,
                 a.Asset.InventoryCode,
-                TypeName = a.Asset.AssetType.Name,
-                ManufacturerName = a.Asset.Manufacturer != null ? a.Asset.Manufacturer.Name : null,
-                ModelName = a.Asset.Model != null ? a.Asset.Model.ModelName : null,
+                TypeName = a.Asset.Model.AssetType.Name,
+                ManufacturerName = a.Asset.Model.Manufacturer != null ? a.Asset.Model.Manufacturer.Name : null,
+                ModelName = a.Asset.Model.ModelName,
                 a.Asset.SerialNumber,
                 StatusCode = a.Asset.AssetStatus.Code,
                 StatusName = a.Asset.AssetStatus.Name,
@@ -889,15 +890,19 @@ public sealed class AssetsService
 
             // Un PUT idéntico no debe generar UPDATE, ni subir Version, ni dejar
             // fila en audit_log. Se compara el estado normalizado antes de mutar.
+            // 3FN: el tipo no cambia aquí; fabricante/modelo se resuelven a un modelo de ese tipo.
+            var typeId = await _context.Models.IgnoreQueryFilters()
+                .Where(m => m.ModelId == asset.ModelId).Select(m => m.AssetTypeId).FirstAsync(cancellationToken);
+            var model = await AssetModelResolver.ResolveAsync(_context, _auditLog,
+                typeId, command.ManufacturerId, command.ModelId, _currentUser.UserId, cancellationToken);
+
             var current = (
-                asset.ManufacturerId,
                 asset.ModelId,
                 Normalize(asset.SerialNumber),
                 Normalize(asset.Hostname),
                 asset.Notes);
             var requested = (
-                command.ManufacturerId,
-                command.ModelId,
+                model.ModelId,
                 serialNumber,
                 hostname,
                 command.Notes);
@@ -910,7 +915,6 @@ public sealed class AssetsService
             // Snapshot "antes" ANTES de mutar la entidad.
             var before = new
             {
-                asset.ManufacturerId,
                 asset.ModelId,
                 asset.SerialNumber,
                 asset.Hostname,
@@ -921,8 +925,7 @@ public sealed class AssetsService
             _context.Entry(asset).Property(a => a.Version).OriginalValue = command.ExpectedVersion;
 
             // La ubicación NO se edita aquí: solo cambia con asset_movements.
-            asset.ManufacturerId = command.ManufacturerId;
-            asset.ModelId = command.ModelId;
+            asset.ModelId = model.ModelId;
             asset.SerialNumber = serialNumber;
             asset.Hostname = hostname;
             asset.Notes = command.Notes;
@@ -935,7 +938,6 @@ public sealed class AssetsService
             // que dejó el trigger touch_version.
             var after = new
             {
-                asset.ManufacturerId,
                 asset.ModelId,
                 asset.SerialNumber,
                 asset.Hostname,

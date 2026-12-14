@@ -422,7 +422,7 @@ public sealed class IncidentsService
         if (query.AssetTypeId.HasValue)
         {
             var typeId = query.AssetTypeId.Value;
-            incidents = incidents.Where(i => i.Asset.AssetTypeId == typeId);
+            incidents = incidents.Where(i => i.Asset.Model.AssetTypeId == typeId);
         }
 
         var totalCount = await incidents.CountAsync(cancellationToken);

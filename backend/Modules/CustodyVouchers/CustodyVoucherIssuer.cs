@@ -32,9 +32,9 @@ public static class CustodyVoucherIssuer
             {
                 x.AssetId,
                 x.Asset.InventoryCode,
-                TypeName = x.Asset.AssetType.Name,
-                ManufacturerName = x.Asset.Manufacturer != null ? x.Asset.Manufacturer.Name : null,
-                ModelName = x.Asset.Model != null ? x.Asset.Model.ModelName : null,
+                TypeName = x.Asset.Model.AssetType.Name,
+                ManufacturerName = x.Asset.Model.Manufacturer != null ? x.Asset.Model.Manufacturer.Name : null,
+                ModelName = x.Asset.Model.ModelName,
                 x.Asset.SerialNumber,
                 StatusName = x.Asset.AssetStatus.Name,
                 LocationName = x.Location != null ? x.Location.Name

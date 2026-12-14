@@ -151,7 +151,7 @@ public class TicketsTests
             new IncidentPriority { IncidentPriorityId = 4, Code = IncidentPriorityCodes.Critica, Name = "Crítica", CreatedAt = now, UpdatedAt = now, Version = 1 },
             new AssetStatus { AssetStatusId = 1, Code = AssetStatusCodes.Disponible, Name = "Disponible", CreatedAt = now, UpdatedAt = now, Version = 1 },
             new AssetType { AssetTypeId = 1, Code = "PC", Name = "PC", CreatedAt = now, UpdatedAt = now, Version = 1 },
-            new Asset { AssetId = 10, InventoryCode = "TEC-0010", AssetTypeId = 1, AssetStatusId = 1, CreatedAt = now, UpdatedAt = now, Version = 1 },
+            new Asset { AssetId = 10, InventoryCode = "TEC-0010", ModelId = TestModels.Generic(context), AssetStatusId = 1, CreatedAt = now, UpdatedAt = now, Version = 1 },
             new IncidentType { IncidentTypeId = 1, Code = "HARD", Name = "Hardware", CreatedAt = now, UpdatedAt = now, Version = 1 },
             new IncidentStatus { IncidentStatusId = 1, Code = IncidentStatusCodes.Abierto, Name = "Abierto", CreatedAt = now, UpdatedAt = now, Version = 1 },
             new Incident { IncidentId = 20, AssetId = 10, IncidentTypeId = 1, IncidentPriorityId = 1, IncidentStatusId = 1, ReportedBy = UserBId, Title = "No enciende", ReportedAt = now, CreatedAt = now, UpdatedAt = now, Version = 1 });

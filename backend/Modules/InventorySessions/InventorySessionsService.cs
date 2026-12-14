@@ -303,7 +303,7 @@ public sealed class InventorySessionsService
             .Select(r => new
             {
                 r.InventoryRecordId, r.AssetId, r.Asset.InventoryCode,
-                AssetTypeName = r.Asset.AssetType.Name,
+                AssetTypeName = r.Asset.Model.AssetType.Name,
                 AssetStatusCode = r.Asset.AssetStatus.Code,
                 AssetVersion = r.Asset.Version,
                 r.Asset.CurrentLocationId,

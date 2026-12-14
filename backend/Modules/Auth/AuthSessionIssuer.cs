@@ -55,7 +55,6 @@ public sealed class AuthSessionIssuer : IAuthSessionIssuer
             CreatedAt = DateTime.UtcNow,
             CreatedIp = _currentUser.IpAddress,
             UserAgent = string.IsNullOrEmpty(userAgent) ? null : userAgent[..Math.Min(userAgent.Length, 512)],
-            CentralUserId = central?.UserId,
             CentralSessionId = central?.SessionId,
             CentralSessionExpiresAt = central?.ExpiresAt.UtcDateTime
         };

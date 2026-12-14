@@ -299,13 +299,14 @@ CREATE TABLE IF NOT EXISTS manufacturers (
 CREATE TABLE IF NOT EXISTS models (
   model_id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   manufacturer_id bigint REFERENCES manufacturers(manufacturer_id),
-  asset_type_id   bigint REFERENCES asset_types(asset_type_id),
+  asset_type_id   bigint NOT NULL REFERENCES asset_types(asset_type_id),
   model_name      varchar(150) NOT NULL,
   created_at      timestamptz NOT NULL DEFAULT now(), created_by bigint REFERENCES app_users(user_id),
   updated_at      timestamptz NOT NULL DEFAULT now(), updated_by bigint REFERENCES app_users(user_id),
   is_deleted      boolean NOT NULL DEFAULT false, deleted_at timestamptz, deleted_by bigint REFERENCES app_users(user_id),
   version         integer NOT NULL DEFAULT 1,
-  UNIQUE (manufacturer_id, model_name)
+  -- 3FN: el modelo define tipo y fabricante del equipo; "Genérico" = modelo desconocido (scripts/normalize-3nf.sql).
+  CONSTRAINT uq_models_identity UNIQUE NULLS NOT DISTINCT (manufacturer_id, asset_type_id, model_name)
 );
 
 -- Jerarquía: Edificio -> Planta -> Área/Lab/Oficina -> Rack/Sububicación
@@ -342,10 +343,9 @@ CREATE TABLE IF NOT EXISTS building_settings (
 CREATE TABLE IF NOT EXISTS assets (
   asset_id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   inventory_code      varchar(40) NOT NULL UNIQUE,
-  asset_type_id       bigint NOT NULL REFERENCES asset_types(asset_type_id),
   asset_status_id     bigint NOT NULL REFERENCES asset_statuses(asset_status_id),
-  manufacturer_id     bigint REFERENCES manufacturers(manufacturer_id),
-  model_id            bigint REFERENCES models(model_id),
+  -- Tipo y fabricante salen del modelo (3FN).
+  model_id            bigint NOT NULL REFERENCES models(model_id),
   current_location_id bigint REFERENCES locations(location_id),
   serial_number       varchar(150),
   hostname            varchar(150),
@@ -508,16 +508,12 @@ CREATE TABLE IF NOT EXISTS acquisitions (
   acquired_at     date,
   subtotal        numeric(14,2) CHECK(subtotal IS NULL OR subtotal >= 0),
   tax_amount      numeric(14,2) CHECK(tax_amount IS NULL OR tax_amount >= 0),
-  total_amount    numeric(14,2) CHECK(total_amount IS NULL OR total_amount >= 0),
   currency_code   char(3) NOT NULL DEFAULT 'MXN',
-  warranty_start  date,
-  warranty_end    date,
   notes           text,
   created_at      timestamptz NOT NULL DEFAULT now(), created_by bigint REFERENCES app_users(user_id),
   updated_at      timestamptz NOT NULL DEFAULT now(), updated_by bigint REFERENCES app_users(user_id),
   is_deleted      boolean NOT NULL DEFAULT false, deleted_at timestamptz, deleted_by bigint REFERENCES app_users(user_id),
-  version         integer NOT NULL DEFAULT 1,
-  CHECK (warranty_end IS NULL OR warranty_start IS NULL OR warranty_end >= warranty_start)
+  version         integer NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS acquisition_assets (
@@ -693,7 +689,6 @@ CREATE TABLE IF NOT EXISTS asset_disposals (
   disposal_reason_id     bigint NOT NULL REFERENCES disposal_reasons(disposal_reason_id),
   folio                   varchar(100) NOT NULL UNIQUE,
   dictamen                 text,
-  act_document_path         text,
   disposed_at                date NOT NULL DEFAULT current_date,
   created_at                 timestamptz NOT NULL DEFAULT now(),
   created_by                 bigint REFERENCES app_users(user_id),
@@ -784,7 +779,7 @@ ON asset_software(asset_id, software_id)
 WHERE is_current AND NOT is_deleted;
 
 CREATE INDEX IF NOT EXISTS ix_assets_active_location ON assets(current_location_id) WHERE is_deleted = false;
-CREATE INDEX IF NOT EXISTS ix_assets_active_type     ON assets(asset_type_id)       WHERE is_deleted = false;
+CREATE INDEX IF NOT EXISTS ix_assets_active_model    ON assets(model_id)            WHERE is_deleted = false;
 CREATE INDEX IF NOT EXISTS ix_locations_active_parent ON locations(parent_location_id) WHERE is_deleted = false;
 CREATE INDEX IF NOT EXISTS ix_incidents_active_asset  ON incidents(asset_id)         WHERE is_deleted = false;
 CREATE INDEX IF NOT EXISTS ix_maintenance_asset        ON maintenance_records(asset_id);
@@ -858,12 +853,35 @@ SELECT
   l.code AS location_code, l.name AS location_name,
   a.hostname, a.created_at, a.updated_at, a.version
 FROM assets a
-JOIN asset_types at ON at.asset_type_id = a.asset_type_id
+JOIN models mdl ON mdl.model_id = a.model_id
+JOIN asset_types at ON at.asset_type_id = mdl.asset_type_id
 JOIN asset_statuses ast ON ast.asset_status_id = a.asset_status_id
-LEFT JOIN manufacturers mfr ON mfr.manufacturer_id = a.manufacturer_id
-LEFT JOIN models mdl ON mdl.model_id = a.model_id
+LEFT JOIN manufacturers mfr ON mfr.manufacturer_id = mdl.manufacturer_id
 LEFT JOIN locations l ON l.location_id = a.current_location_id
 WHERE a.is_deleted = false;
+
+-- Modelo "Genérico" de (tipo, fabricante): el de un equipo cuyo modelo no se conoce (3FN, normalize-3nf.sql).
+-- Lo busca o lo crea; para SQL (datos de prueba, scripts). El backend hace lo mismo con auditoría (AssetModelResolver).
+CREATE OR REPLACE FUNCTION generic_model_id(p_asset_type_id bigint, p_manufacturer_id bigint DEFAULT NULL)
+RETURNS bigint LANGUAGE plpgsql SET search_path = inventario, public AS $$
+DECLARE v_id bigint;
+BEGIN
+  SELECT model_id INTO v_id FROM models
+  WHERE asset_type_id = p_asset_type_id AND manufacturer_id IS NOT DISTINCT FROM p_manufacturer_id
+    AND model_name = 'Genérico';
+  IF v_id IS NULL THEN
+    INSERT INTO models (manufacturer_id, asset_type_id, model_name)
+    VALUES (p_manufacturer_id, p_asset_type_id, 'Genérico')
+    ON CONFLICT DO NOTHING
+    RETURNING model_id INTO v_id;
+  END IF;
+  IF v_id IS NULL THEN  -- otra sesión lo creó a la vez
+    SELECT model_id INTO v_id FROM models
+    WHERE asset_type_id = p_asset_type_id AND manufacturer_id IS NOT DISTINCT FROM p_manufacturer_id
+      AND model_name = 'Genérico';
+  END IF;
+  RETURN v_id;
+END $$;
 
 CREATE OR REPLACE VIEW v_location_equipment_summary AS
 SELECT
@@ -957,14 +975,12 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
   created_ip        inet,
   user_agent        varchar(512),
   -- Sesión central de LoginControl (scripts/add-central-session.sql); NULL si no viene de allí.
-  central_user_id             uuid,
   central_session_id          uuid,
   central_session_expires_at  timestamptz
 );
 CREATE INDEX IF NOT EXISTS ix_refresh_tokens_family ON refresh_tokens(family_id);
 CREATE INDEX IF NOT EXISTS ix_refresh_tokens_user ON refresh_tokens(user_id);
 -- Una BD anterior ya tiene la tabla sin estas columnas (CREATE TABLE IF NOT EXISTS no las agrega).
-ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS central_user_id uuid;
 ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS central_session_id uuid;
 ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS central_session_expires_at timestamptz;
 CREATE INDEX IF NOT EXISTS ix_refresh_tokens_central_session

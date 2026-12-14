@@ -515,11 +515,29 @@ public sealed partial class AuthService
             throw new UnauthorizedAccessException("Tus permisos cambiaron. Inicia sesión de nuevo.");
         }
 
-        var issued = await _sessions.IssueAsync(user, current.FamilyId,
-            current.CentralSessionId is { } sid
-                ? new CentralSession(current.CentralUserId!.Value, sid, new DateTimeOffset(DateTime.SpecifyKind(current.CentralSessionExpiresAt!.Value, DateTimeKind.Utc)))
-                : null,
-            cancellationToken);
+        CentralSession? central = null;
+        if (current.CentralSessionId is { } sid)
+        {
+            // 3FN: el id del usuario en LoginControl vive en su login ligado (UNIQUE user_id + provider).
+            var subject = await _context.UserExternalLogins
+                .Where(l => l.UserId == user.UserId && l.Provider == Provider)
+                .Select(l => l.Subject).FirstOrDefaultAsync(cancellationToken);
+            if (!Guid.TryParse(subject, out var centralUserId))
+            {
+                _logger.LogInformation("Usuario {UserId} sin login de LoginControl ligado; se cierra su sesión", user.UserId);
+                await _context.RefreshTokens
+                    .Where(t => t.FamilyId == current.FamilyId && t.RevokedAt == null)
+                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                _cookies.Clear();
+                throw new UnauthorizedAccessException("Inicia sesión de nuevo.");
+            }
+
+            central = new CentralSession(centralUserId, sid,
+                new DateTimeOffset(DateTime.SpecifyKind(current.CentralSessionExpiresAt!.Value, DateTimeKind.Utc)));
+        }
+
+        var issued = await _sessions.IssueAsync(user, current.FamilyId, central, cancellationToken);
 
         current.RevokedAt = now;
         current.ReplacedById = issued.RefreshToken.RefreshTokenId;
