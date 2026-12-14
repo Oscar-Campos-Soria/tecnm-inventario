@@ -110,7 +110,7 @@ INSERT INTO _slc_matrix (role_code, permission_code) VALUES
   ('TECNICO', 'tickets.create'), ('TECNICO', 'tickets.manage'),
   ('TECNICO', 'incidents.view'), ('TECNICO', 'incidents.create'), ('TECNICO', 'incidents.resolve'),
   ('TECNICO', 'maintenance.view'), ('TECNICO', 'maintenance.manage'),
-  ('TECNICO', 'assets.view'), ('TECNICO', 'components.manage'), ('TECNICO', 'software.manage'),
+  ('TECNICO', 'assets.view'), ('TECNICO', 'assignments.manage'), ('TECNICO', 'components.manage'), ('TECNICO', 'software.manage'),
   ('TECNICO', 'history.view'), ('TECNICO', 'locations.view'), ('TECNICO', 'users.view'),
   ('TECNICO', 'assistant.use'), ('TECNICO', 'assistant.tickets.propose');
 

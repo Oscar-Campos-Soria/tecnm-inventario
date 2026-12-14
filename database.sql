@@ -984,6 +984,11 @@ CREATE TABLE IF NOT EXISTS user_external_logins (
 );
 
 -- ============================================================
+-- Vales de resguardo (custody_vouchers): viven en scripts/add-custody-vouchers.sql porque
+-- referencian documents (seed-documents.sql). specs/vale-resguardo.design.md
+-- ============================================================
+
+-- ============================================================
 -- 19. TICKETS / MESA DE AYUDA (scripts/add-tickets.sql)
 -- Permisos y adjuntos (documents.owner_type='TICKET') viven en el script.
 -- ============================================================

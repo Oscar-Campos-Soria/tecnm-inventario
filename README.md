@@ -94,7 +94,8 @@ Si lo editaste a mano, aplícalo con `tecnm start` (no `restart`, que no relee e
 | **Carga masiva** | Altas desde Excel o CSV en dos pasos (revisar y confirmar), todo o nada |
 | **Levantamiento físico** | Conteos por ubicación con escaneo y conciliación de diferencias |
 | **Software y licencias** | Programas, licencias por máquina e instalaciones con historial de versiones |
-| **Componentes** | RAM, disco y demás piezas de cada equipo, con historial de reemplazos |
+| **Componentes** | RAM, disco y demás piezas de cada equipo, con historial de reemplazos; se cambian solo en mantenimiento |
+| **Vale de resguardo** | Cada asignación genera un vale en PDF que el resguardante firma dibujando (en persona o desde su cuenta) o en papel y se sube escaneado; cambios de piezas en mantenimiento piden firmar de nuevo |
 | **Adquisiciones** | Proveedores, compras y garantías |
 | **Documentos** | Evidencias (PDF, JPG, PNG; máx. 5 MB) en incidentes, tickets, mantenimientos, bajas y compras |
 | **Etiquetas QR** | Hoja carta en PDF con las etiquetas de los activos seleccionados |

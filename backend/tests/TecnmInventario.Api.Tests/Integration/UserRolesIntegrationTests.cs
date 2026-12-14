@@ -13,7 +13,7 @@ public sealed class UserRolesIntegrationTests : MaintenanceTestBase
 
     private static readonly string[] TecnicoPermissions =
     [
-        "assets.view", "assistant.tickets.propose", "assistant.use", "components.manage", "history.view",
+        "assets.view", "assignments.manage", "assistant.tickets.propose", "assistant.use", "components.manage", "history.view",
         "incidents.create", "incidents.resolve", "incidents.view", "locations.view", "maintenance.manage",
         "maintenance.view", "software.manage", "tickets.create", "tickets.manage", "users.view",
     ];

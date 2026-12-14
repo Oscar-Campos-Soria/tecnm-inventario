@@ -12,6 +12,7 @@ using TecnmInventario.Api.Common.Pdf;
 using TecnmInventario.Api.Common.Persistence;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
+using TecnmInventario.Api.Modules.CustodyVouchers;
 using TecnmInventario.Api.Data;
 using TecnmInventario.Api.Modules.Assets;
 using TecnmInventario.Api.Modules.Locations;
@@ -136,6 +137,11 @@ public sealed class AssetsService
             },
             cancellationToken);
 
+        // Toda asignación nace con su vale de resguardo pendiente de firma.
+        await CustodyVoucherIssuer.IssueAsync(
+            _context, _auditLog, assignment.AssetAssignmentId, CustodyVoucherReasonCodes.Asignacion,
+            _currentUser.UserId, cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
 
         // El trigger touch_version subió version en la BD: releer con
@@ -211,6 +217,10 @@ public sealed class AssetsService
         assignment.UpdatedBy = _currentUser.UserId;
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        // Devolver cierra el vale firmado o cancela el pendiente: el próximo resguardante firma otro.
+        await CustodyVoucherIssuer.CloseCurrentAsync(
+            _context, _auditLog, assignment.AssetAssignmentId, _currentUser.UserId, cancellationToken);
 
         // Solo un activo ASIGNADO sin incidentes abiertos vuelve a DISPONIBLE.
         // En cualquier otro estado (CON_FALLA, EN_MANTENIMIENTO, DADO_DE_BAJA)

@@ -38,6 +38,8 @@
     <Content Include="..\..\..\database.sql" Link="Sql\database.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\seed-database.sql" Link="Sql\seed-database.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\seed-permissions.sql" Link="Sql\seed-permissions.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\scripts\add-assignments-permission.sql" Link="Sql\add-assignments-permission.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\scripts\add-custody-vouchers.sql" Link="Sql\add-custody-vouchers.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\seed-documents.sql" Link="Sql\seed-documents.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\add-procurement-permission.sql" Link="Sql\add-procurement-permission.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\add-incidents-permissions.sql" Link="Sql\add-incidents-permissions.sql" CopyToOutputDirectory="PreserveNewest" />

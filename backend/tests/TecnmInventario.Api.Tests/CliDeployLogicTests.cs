@@ -241,6 +241,7 @@ public class CliDeployLogicTests
         var order = SqlScripts.ProductionOrder(File.ReadAllText(RepoFile("scripts", "README.md"))).ToList();
 
         Assert.Equal(["scripts/add-tecnico-role.sql", "scripts/solo-logincontrol.sql"], order.TakeLast(2));
+        Assert.True(order.IndexOf("scripts/add-assignments-permission.sql") is >= 0 and var i && i < order.IndexOf("scripts/add-tecnico-role.sql"));
         Assert.True(order.IndexOf("scripts/add-timeline-views-and-row-locks.sql") < order.IndexOf("scripts/solo-logincontrol.sql"));
         Assert.DoesNotContain(order, s => s.Contains("check-", StringComparison.Ordinal) || s.Contains("_pendiente", StringComparison.Ordinal));
     }

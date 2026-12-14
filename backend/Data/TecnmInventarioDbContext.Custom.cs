@@ -15,6 +15,8 @@ public partial class TecnmInventarioDbContext
     // Correo saliente (scripts/add-mail-outbox.sql).
     public virtual DbSet<MailOutbox> MailOutbox { get; set; }
 
+    public virtual DbSet<CustodyVoucher> CustodyVouchers { get; set; }
+
     public virtual DbSet<UserExternalLogin> UserExternalLogins { get; set; }
 
     // Mesa de ayuda (scripts/add-tickets.sql). Mismo criterio que arriba:
@@ -300,6 +302,41 @@ public partial class TecnmInventarioDbContext
             entity.Property(e => e.SentAt).HasColumnName("sent_at");
             entity.Property(e => e.LastError).HasMaxLength(500).HasColumnName("last_error");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").HasColumnName("created_at");
+        });
+
+        modelBuilder.Entity<CustodyVoucher>(entity =>
+        {
+            entity.HasKey(e => e.CustodyVoucherId);
+            entity.ToTable("custody_vouchers", "inventario");
+
+            entity.Property(e => e.CustodyVoucherId).UseIdentityAlwaysColumn().HasColumnName("custody_voucher_id");
+            entity.Property(e => e.AssetAssignmentId).HasColumnName("asset_assignment_id");
+            entity.Property(e => e.Reason).HasMaxLength(30).HasColumnName("reason");
+            entity.Property(e => e.Status).HasMaxLength(20).HasColumnName("status");
+            entity.Property(e => e.ContentSnapshot).HasColumnType("jsonb").HasColumnName("content_snapshot");
+            entity.Property(e => e.PreviousVoucherId).HasColumnName("previous_voucher_id");
+            entity.Property(e => e.GeneratedAt).HasColumnName("generated_at");
+            entity.Property(e => e.SignMethod).HasMaxLength(10).HasColumnName("sign_method");
+            entity.Property(e => e.SignChannel).HasMaxLength(20).HasColumnName("sign_channel");
+            entity.Property(e => e.WitnessedBy).HasColumnName("witnessed_by");
+            entity.Property(e => e.SignedAt).HasColumnName("signed_at");
+            entity.Property(e => e.DocumentId).HasColumnName("document_id");
+            entity.Property(e => e.FileSha256).HasMaxLength(64).IsFixedLength().HasColumnName("file_sha256");
+            entity.Property(e => e.ClosedAt).HasColumnName("closed_at");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").HasColumnName("created_at");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()").HasColumnName("updated_at");
+            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(e => e.Version).HasDefaultValue(1).HasColumnName("version");
+
+            entity.HasOne(e => e.AssetAssignment).WithMany()
+                .HasForeignKey(e => e.AssetAssignmentId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("fk_custody_vouchers_assignment");
+            entity.HasOne(e => e.WitnessedByNavigation).WithMany()
+                .HasForeignKey(e => e.WitnessedBy)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("fk_custody_vouchers_witnessed_by");
         });
 
         modelBuilder.Entity<RefreshToken>(entity =>

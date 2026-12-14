@@ -84,7 +84,7 @@ public sealed class SoloLoginControlScriptTests : PostgresTestBase
         Assert.Equal("TECNICO", await RoleOfAsync(db, "leg_tecnico"));
         Assert.False(await db.ScalarAsync<bool>("SELECT is_deleted FROM inventario.roles WHERE code = 'TECNICO'"));
         Assert.Equal(
-            "assets.view,assistant.tickets.propose,assistant.use,components.manage,history.view,incidents.create,incidents.resolve,"
+            "assets.view,assignments.manage,assistant.tickets.propose,assistant.use,components.manage,history.view,incidents.create,incidents.resolve,"
             + "incidents.view,locations.view,maintenance.manage,maintenance.view,software.manage,tickets.create,tickets.manage,users.view",
             await MatrixAsync(db, "TECNICO"));
         Assert.Equal("assistant.tickets.propose,assistant.use,locations.view,tickets.create", await MatrixAsync(db, "USUARIO_GENERAL"));

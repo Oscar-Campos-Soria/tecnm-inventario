@@ -7,6 +7,7 @@ import UiField from '../../../shared/components/UiField.vue'
 import UiButton from '../../../shared/components/UiButton.vue'
 import AssetDirectoryLookup from '../components/AssetDirectoryLookup.vue'
 import AssetComponentsSection from '../components/AssetComponentsSection.vue'
+import AssignmentVoucherPanel from '../components/AssignmentVoucherPanel.vue'
 import AssetDisposalSection from '../components/AssetDisposalSection.vue'
 import AssetDocumentsSection from '../components/AssetDocumentsSection.vue'
 import AssetMaintenanceSection from '../components/AssetMaintenanceSection.vue'
@@ -172,6 +173,7 @@ function selectDirectoryUser(p: { userId: number; fullName: string }) {
 
 // Dado de baja es terminal: sin movimientos, asignaciones ni tickets nuevos.
 const isDisposed = computed(() => detail.value?.statusCode === 'DADO_DE_BAJA')
+const canAssign = computed(() => hasPermission('assignments.manage'))
 
 const statusView = computed(() => assetStatusView(detail.value?.statusCode ?? ''))
 
@@ -411,18 +413,19 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
             <span v-if="assignment.isActive" class="chip chip-success">Activa</span>
             <span v-else class="chip chip-neutral">Devuelta</span>
             <UiButton
-              v-if="assignment.isActive"
+              v-if="assignment.isActive && canAssign"
               :disabled="busy"
               class="ml-auto"
               @click="handleReturn(assignment.assetAssignmentId)"
             >
               Devolver
             </UiButton>
+            <AssignmentVoucherPanel :asset-id="numericId" :assignment="assignment" :can-manage="canAssign && !isDisposed" />
           </li>
         </ul>
 
-        <h3 v-if="!isDisposed" class="mb-2 text-sm font-semibold text-foreground">Asignar activo</h3>
-        <form v-if="!isDisposed" class="grid gap-3 sm:grid-cols-2" novalidate @submit.prevent="handleAssignmentSubmit">
+        <h3 v-if="!isDisposed && canAssign" class="mb-2 text-sm font-semibold text-foreground">Asignar activo</h3>
+        <form v-if="!isDisposed && canAssign" class="grid gap-3 sm:grid-cols-2" novalidate @submit.prevent="handleAssignmentSubmit">
           <div>
             <label for="assigned-to" class="mb-1 block text-sm font-medium text-foreground">Usuario</label>
             <input
@@ -473,7 +476,7 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
 
       <AssetMaintenanceSection :asset="detail" @changed="loadDetail" />
 
-      <AssetComponentsSection :asset-id="detail.assetId" :disposed="isDisposed" :component-types="catalogs?.componentTypes ?? []" />
+      <AssetComponentsSection :asset-id="detail.assetId" :disposed="isDisposed" :in-maintenance="detail.statusCode === 'EN_MANTENIMIENTO'" :component-types="catalogs?.componentTypes ?? []" />
 
       <AssetOsSection :asset-id="detail.assetId" :disposed="isDisposed" />
       <AssetSoftwareSection :asset-id="detail.assetId" :disposed="isDisposed" />

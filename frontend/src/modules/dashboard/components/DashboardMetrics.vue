@@ -80,6 +80,13 @@ const attention = computed<Attention[]>(() => {
       to: hasPermission('software.manage') ? '/software?vencen=1' : null,
       level: level(s.licensesExpired > 0, s.licensesExpiringSoon),
     },
+    {
+      label: 'Vales pendientes',
+      detail: 'Equipos entregados sin vale de resguardo firmado',
+      count: s.custodyVouchersPending,
+      to: null,
+      level: level(false, s.custodyVouchersPending),
+    },
   ]
 })
 

@@ -10,6 +10,7 @@ using TecnmInventario.Api.Common.Persistence;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
+using TecnmInventario.Api.Modules.CustodyVouchers;
 using TecnmInventario.Api.Modules.Assets;
 using TecnmInventario.Api.Modules.Documents;
 using TecnmInventario.Api.Modules.Maintenance;
@@ -370,6 +371,22 @@ public sealed class MaintenanceService
         var release = await MaintenanceAssetRelease.ReleaseAsync(
             _context, _assetStatusChanger, asset, lockedAsset.AssetStatusCode, record,
             $"Mantenimiento #{record.MaintenanceRecordId} completado", cancellationToken);
+
+        // Vuelve a su resguardante con piezas cambiadas: se cierra su vale y firma uno nuevo.
+        if (release.AssetStatusCode == AssetStatusCodes.Asignado)
+        {
+            var assignmentId = await _context.AssetAssignments.AsNoTracking()
+                .Where(a => a.AssetId == assetId && a.ReturnedAt == null)
+                .Select(a => (long?)a.AssetAssignmentId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (assignmentId is { } id
+                && await CustodyVoucherIssuer.HasComponentChangesSinceCurrentAsync(_context, id, cancellationToken))
+            {
+                await CustodyVoucherIssuer.CloseCurrentAsync(_context, _auditLog, id, userId, cancellationToken);
+                await CustodyVoucherIssuer.IssueAsync(
+                    _context, _auditLog, id, CustodyVoucherReasonCodes.CambioComponentes, userId, cancellationToken);
+            }
+        }
 
         await _auditLog.LogAsync(
             tableName: "maintenance_records",
