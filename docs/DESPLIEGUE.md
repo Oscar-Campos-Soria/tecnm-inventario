@@ -71,6 +71,10 @@ ASPNETCORE_URLS=http://127.0.0.1:<puerto>
 el **mismo origen** (la SPA sirve `/api` por proxy): no hay CORS configurado y las
 cookies son de primera parte.
 
+**Notificaciones en vivo.** `/api/hubs/` necesita WebSocket en el proxy (`Upgrade`, `Connection` y espera larga); en la
+instalación con Docker ya está en `frontend/nginx/default.conf.template`, en el puerto de la API. Sin WebSocket la
+campana consulta cada 30 s. Solo funciona con una instancia de la API: con varias haría falta un backplane de SignalR.
+
 ## 5. Subida de documentos
 
 - Máximo por archivo: **5 MB** (`Storage__MaxFileSizeBytes`, por defecto `5242880`).
@@ -92,6 +96,7 @@ actualizar). Notas de los que piden cuidado:
 
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f add-app-users-lower-indexes.sql   # unicidad sin mayúsculas
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f add-notifications.sql             # avisos por usuario y permiso notifications.use
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f add-tecnico-role.sql              # rol TECNICO, users.import, users.roles.assign
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f solo-logincontrol.sql             # SIEMPRE el último: matriz fija de permisos
 ```

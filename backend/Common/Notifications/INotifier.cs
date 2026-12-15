@@ -17,6 +17,16 @@ public interface INotifier
         string type, NotificationContext ctx, string title, string? body, string? link,
         CancellationToken ct, bool ownTransaction = false);
 
+    /// <summary>"Vale pendiente de firma" al resguardante: mismo aviso al asignar, al cambiar piezas o al generarlo.</summary>
+    Task<IReadOnlyList<long>> AddVoucherPendingAsync(
+        long voucherId, long? actorId, CancellationToken ct, bool ownTransaction = false)
+        => AddAsync(
+            NotificationTypes.VoucherPending,
+            new NotificationContext(actorId, VoucherId: voucherId),
+            "Vale de resguardo pendiente de firma",
+            "Firma tu vale para confirmar el equipo que tienes asignado.",
+            "/my-assets", ct, ownTransaction);
+
     /// <summary>Empuja un toque { unread } a los usuarios indicados (para transacciones propias).</summary>
     Task NudgeAsync(IEnumerable<long> userIds, CancellationToken ct);
 

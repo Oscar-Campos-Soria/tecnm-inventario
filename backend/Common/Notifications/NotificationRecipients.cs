@@ -12,7 +12,7 @@ public sealed record NotificationContext(
     long? MaintenanceId = null,
     long? AssetId = null,
     long? VoucherId = null,
-    long? InventorySessionId = null,
+    long? CheckedById = null,
     bool InternalComment = false);
 
 /// <summary>
@@ -60,7 +60,7 @@ public sealed class NotificationRecipients
             NotificationTypes.VoucherPending => await VoucherPendingAsync(ctx, ct),
             NotificationTypes.VoucherSigned => await VoucherSignedAsync(ctx, ct),
 
-            NotificationTypes.InventoryDifferences => await InventoryDifferencesAsync(ctx, ct),
+            NotificationTypes.InventoryDifferences => ctx.CheckedById is { } checker ? [checker] : await ActiveRoleAsync(AdminRole, ctx.ActorId, ct),
 
             NotificationTypes.UserImported => await ActiveRoleAsync(AdminRole, ctx.ActorId, ct),
             NotificationTypes.UserRoleChanged => await ActiveRoleAsync(AdminRole, ctx.ActorId, ct),
@@ -153,21 +153,6 @@ public sealed class NotificationRecipients
 
         var holder = await HolderOfAssetAsync(assetId.Value, ct);
         return holder.HasValue ? [holder.Value] : [];
-    }
-
-    private async Task<List<long>> InventoryDifferencesAsync(NotificationContext ctx, CancellationToken ct)
-    {
-        var ids = await ActiveRoleAsync(AdminRole, ctx.ActorId, ct);
-        if (ctx.InventorySessionId.HasValue)
-        {
-            var checkers = await _db.InventoryRecords.AsNoTracking()
-                .Where(r => r.InventorySessionId == ctx.InventorySessionId.Value && r.CheckedBy != null)
-                .Select(r => r.CheckedBy!.Value)
-                .Distinct()
-                .ToListAsync(ct);
-            ids.AddRange(checkers);
-        }
-        return ids;
     }
 
     private async Task<List<long>> IncidentAssignedAsync(NotificationContext ctx, CancellationToken ct)

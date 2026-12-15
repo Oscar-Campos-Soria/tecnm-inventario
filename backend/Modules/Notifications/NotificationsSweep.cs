@@ -164,7 +164,7 @@ public sealed class NotificationsSweep
         var warranties = await _db.AssetWarranties.AsNoTracking()
             .Where(w => w.EndsOn != null && w.EndsOn >= today && w.EndsOn <= limit)
             .OrderBy(w => w.EndsOn)
-            .Select(w => new { w.WarrantyId, w.EndsOn, w.Asset.InventoryCode })
+            .Select(w => new { w.WarrantyId, w.AssetId, w.EndsOn, w.Asset.InventoryCode })
             .ToListAsync(ct);
 
         var users = await _recipients.ForAsync(
@@ -176,7 +176,7 @@ public sealed class NotificationsSweep
                 users, NotificationTypes.WarrantyExpiring,
                 "Garantía por vencer",
                 $"{w.InventoryCode}: vence el {w.EndsOn:yyyy-MM-dd}.",
-                $"/assets/{w.WarrantyId}",
+                $"/assets/{w.AssetId}",
                 "warranty", w.WarrantyId, $"warranty:{w.WarrantyId}:expiring", ct);
             if (added > 0)
             {

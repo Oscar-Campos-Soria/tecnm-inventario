@@ -208,7 +208,7 @@ app.UseMiddleware<CsrfMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
-app.MapHub<NotificationsHub>("/hubs/notifications", o => o.CloseOnAuthenticationExpiration = true);
+app.MapHub<NotificationsHub>(NotificationsHub.Path, o => o.CloseOnAuthenticationExpiration = true);
 // Solo Development + Auth:LoginControl:DevStub (el validador de arranque lo impide en cualquier otro entorno).
 if (app.Environment.IsDevelopment() && authOptions.LoginControl.DevStub)
 {

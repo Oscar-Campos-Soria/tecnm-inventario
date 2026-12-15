@@ -21,7 +21,7 @@ public class NotificationRecipientsTests
     private const long BorradoId = 7;
     private const long Admin2Id = 8;
 
-    private static TecnmInventarioDbContext SeedClean(out NotificationRecipients recipients, out long tecnico2Id)
+    internal static TecnmInventarioDbContext SeedClean(out NotificationRecipients recipients, out long tecnico2Id)
     {
         var db = TestDb.Create();
         var now = DateTime.UtcNow;
@@ -192,16 +192,17 @@ public class NotificationRecipientsTests
     }
 
     [Fact]
-    public async Task Inventory_differences_avisa_a_ADMIN_y_a_los_contadores()
+    public async Task Inventory_differences_resumen_a_ADMIN_y_lo_suyo_al_contador()
     {
         using var db = SeedClean(out var recipients, out _);
-        db.InventoryRecords.Add(new InventoryRecord { InventoryRecordId = 1, InventorySessionId = 3, AssetId = 10, Found = false, CheckedBy = GeneralId, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow, Version = 1 });
-        db.SaveChanges();
-        var ids = await recipients.ForAsync(NotificationTypes.InventoryDifferences, new NotificationContext(TecnicoId, InventorySessionId: 3), default);
-        Assert.Contains(AdminId, ids);
-        Assert.Contains(Admin2Id, ids);
-        Assert.Contains(GeneralId, ids);
-        Assert.DoesNotContain(TecnicoId, ids);
+        var summary = await recipients.ForAsync(NotificationTypes.InventoryDifferences, new NotificationContext(TecnicoId), default);
+        Assert.Equal(new[] { AdminId, Admin2Id }, summary.OrderBy(x => x));
+
+        var own = await recipients.ForAsync(NotificationTypes.InventoryDifferences, new NotificationContext(TecnicoId, CheckedById: GeneralId), default);
+        Assert.Equal(new long[] { GeneralId }, own);
+
+        // Quien cierra el conteo no recibe aviso de su propia acción.
+        Assert.Empty(await recipients.ForAsync(NotificationTypes.InventoryDifferences, new NotificationContext(TecnicoId, CheckedById: TecnicoId), default));
     }
 
     [Fact]

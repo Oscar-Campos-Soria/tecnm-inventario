@@ -11,6 +11,15 @@ namespace TecnmInventario.Api.Common.Notifications;
 public sealed class Notifier : INotifier
 {
     private const string SystemUsername = "system";
+    private const string NoAccessLink = "/my-assets";
+
+    // Pantallas de detalle que el portador de un equipo puede no tener permitidas.
+    private static readonly (string Prefix, string Permission)[] LinkPermissions =
+    [
+        ("/assets/", "assets.view"),
+        ("/incidents/", "incidents.view"),
+        ("/maintenance/", "maintenance.view"),
+    ];
 
     private readonly TecnmInventarioDbContext _context;
     private readonly NotificationRecipients _recipients;
@@ -60,7 +69,9 @@ public sealed class Notifier : INotifier
         var actorId = ctx.ActorId ?? _currentUser.UserId;
         // La inserción va en la transacción del llamador: si falla, falla la operación
         // como cualquier otra escritura (sin catch, para que se revierta todo).
-        InsertRows(userIds, type, title, body, link, null, null, null, actorId);
+        var withAccess = await UsersWhoCanOpenAsync(userIds, link, ct);
+        InsertRows(withAccess, type, title, body, link, null, null, null, actorId);
+        InsertRows(userIds.Except(withAccess), type, title, body, NoAccessLink, null, null, null, actorId);
         await _context.SaveChangesAsync(ct);
 
         if (!ownTransaction && _transactions.HasActiveTransaction)
@@ -144,6 +155,30 @@ public sealed class Notifier : INotifier
         return toAdd.Count;
     }
 
+    /// <summary>Recorta al largo de la columna sin partir un emoji (un surrogate suelto no se puede guardar).</summary>
+    public static string Fit(string text, int max)
+    {
+        if (text.Length <= max)
+            return text;
+        var cut = char.IsHighSurrogate(text[max - 2]) ? max - 2 : max - 1;
+        return text[..cut] + "…";
+    }
+
+    private async Task<IReadOnlyList<long>> UsersWhoCanOpenAsync(
+        IReadOnlyList<long> userIds, string? link, CancellationToken ct)
+    {
+        var permission = LinkPermissions
+            .FirstOrDefault(p => link?.StartsWith(p.Prefix, StringComparison.Ordinal) == true).Permission;
+        if (permission is null)
+            return userIds;
+
+        return await _context.AppUsers.AsNoTracking()
+            .Where(u => userIds.Contains(u.UserId)
+                        && u.Role.Permissions.Any(p => !p.IsDeleted && p.Code == permission))
+            .Select(u => u.UserId)
+            .ToListAsync(ct);
+    }
+
     private void InsertRows(
         IEnumerable<long> userIds, string type, string title, string? body, string? link,
         string? entityType, long? entityId, string? dedupeKey, long? createdBy)
@@ -155,8 +190,8 @@ public sealed class Notifier : INotifier
             {
                 UserId = userId,
                 Type = type,
-                Title = title,
-                Body = body,
+                Title = Fit(title, 160),
+                Body = body is null ? null : Fit(body, 500),
                 Link = link,
                 EntityType = entityType,
                 EntityId = entityId,

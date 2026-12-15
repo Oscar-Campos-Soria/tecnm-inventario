@@ -398,8 +398,11 @@ public sealed class MaintenanceService
                 && await CustodyVoucherIssuer.HasComponentChangesSinceCurrentAsync(_context, id, cancellationToken))
             {
                 await CustodyVoucherIssuer.CloseCurrentAsync(_context, _auditLog, id, userId, cancellationToken);
-                await CustodyVoucherIssuer.IssueAsync(
+                var voucher = await CustodyVoucherIssuer.IssueAsync(
                     _context, _auditLog, id, CustodyVoucherReasonCodes.CambioComponentes, userId, cancellationToken);
+                // El toque sale con el de "mantenimiento completado": ambos avisos son del portador.
+                if (_notifier is not null)
+                    await _notifier.AddVoucherPendingAsync(voucher.CustodyVoucherId, userId, cancellationToken, ownTransaction: true);
             }
         }
 

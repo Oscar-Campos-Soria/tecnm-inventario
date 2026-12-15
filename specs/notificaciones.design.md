@@ -64,13 +64,13 @@ Retención: se ocultan leídas de más de 90 días (soft delete por el revisor p
 - `GET /api/notifications?type=&unread=&page=` — historial propio, agrupable por tipo.
 - `GET /api/notifications/unread-count`
 - `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all` (con CSRF como el resto).
-- Hub `/hubs/notifications`.
+- Hub `/api/hubs/notifications`.
 
 ### Infraestructura (lo que rompió el intento anterior)
 
-- CSRF: el `negotiate` del hub va exento por ruta (`/hubs/notifications/negotiate`) — el hub no escribe datos.
+- CSRF: el `negotiate` del hub va exento por ruta (`/api/hubs/notifications/negotiate`) — el hub no escribe datos.
 - CORS: permitir los headers que manda el cliente de SignalR.
-- nginx: `Upgrade`/`Connection` para WebSocket en `/hubs/`; Vite: proxy de `/hubs` con `ws: true`.
+- nginx: `Upgrade`/`Connection` para WebSocket en `/api/hubs/`; Vite: proxy de `/api` con `ws: true`.
 - Sesión: `CloseOnAuthenticationExpiration` y revalidación al reconectar (regla 21).
 
 ### Frontend
@@ -111,7 +111,7 @@ al cerrar sesión.
    nunca es destinatario ni actor.
 9. **`tickets.manage`**: los destinatarios se calculan con los permisos reales del rol en `role_permissions`
    (nunca roles fijos en código).
-10. **Una sola instancia** de la API: sin backplane de SignalR. nginx recibe un bloque `location /hubs/` nuevo
+10. **Una sola instancia** de la API: sin backplane de SignalR. nginx recibe un bloque `location /api/hubs/` nuevo
     con WebSocket.
 11. **Bajas pendientes de acta** (usuario: opción a) = baja sin documento de tipo acta subido 7 días después de
     registrarse; aviso a ADMIN, deduplicado por baja.

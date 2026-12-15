@@ -11,6 +11,9 @@ namespace TecnmInventario.Api.Common.Notifications;
 [Authorize]
 public sealed class NotificationsHub : Hub
 {
+    // Bajo /api: la cookie de sesión se emite con Path=/api y el navegador no la manda a otras rutas.
+    public const string Path = "/api/hubs/notifications";
+
     public static string UserGroup(long userId) => $"user:{userId}";
 
     public override async Task OnConnectedAsync()

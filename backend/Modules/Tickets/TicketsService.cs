@@ -53,7 +53,7 @@ public sealed class TicketsService
     private const int MaxEvents = 100;
 
     private static string Preview(string text, int max = 120)
-        => text.Length <= max ? text : text[..(max - 1)] + "…";
+        => Notifier.Fit(text, max);
 
     
     public async Task<AddTicketCommentResponse> AddTicketCommentAsync(

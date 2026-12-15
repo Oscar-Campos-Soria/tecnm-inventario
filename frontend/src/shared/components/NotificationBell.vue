@@ -1,62 +1,27 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { notificationsApi } from '../api/notifications'
 import type { NotificationItem } from '../api/notifications'
+import { groupNotifications } from '../realtime/notificationsLogic'
 import {
-  groupNotifications,
-  setSoundEnabled,
-  shouldPlaySound,
-  soundEnabled,
-} from '../realtime/notificationsLogic'
-import { startNotificationsRealtime, type NotificationsRealtime } from '../realtime/notificationsHub'
+  acquireNotifications,
+  releaseNotifications,
+  useNotificationsState,
+} from '../realtime/notificationsStore'
 
 withDefaults(defineProps<{ onSidebar?: boolean }>(), { onSidebar: false })
 
-const unread = ref(0)
+const { unread, soundOn, setUnread, refreshCount, toggleSound } = useNotificationsState()
+
 const open = ref(false)
 const loading = ref(false)
 const saving = ref(false)
 const items = ref<NotificationItem[]>([])
-const soundOn = ref(false)
 const root = ref<HTMLElement | null>(null)
-
-let realtime: NotificationsRealtime | null = null
+// Identificador único por campana: hay dos montadas (móvil y escritorio).
+const panelId = useId()
 
 const visibleGroups = computed(() => groupNotifications(items.value))
-
-function setUnread(count: number) {
-  const previous = unread.value
-  unread.value = Math.max(0, count)
-  if (shouldPlaySound(previous, unread.value, soundOn.value)) playBeep()
-}
-
-function playBeep() {
-  try {
-    const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtor) return
-    const ctx = new AudioCtor()
-    const oscillator = ctx.createOscillator()
-    const gain = ctx.createGain()
-    oscillator.type = 'sine'
-    oscillator.frequency.value = 880
-    gain.gain.value = 0.04
-    oscillator.connect(gain).connect(ctx.destination)
-    oscillator.start()
-    oscillator.stop(ctx.currentTime + 0.12)
-    oscillator.onended = () => void ctx.close().catch(() => {})
-  } catch {
-    // Audio no disponible o bloqueado: el aviso visual sigue funcionando.
-  }
-}
-
-async function refreshCount() {
-  try {
-    const response = await notificationsApi.unreadCount()
-    setUnread(response.unread)
-  } catch {
-    // Sin red o sin permiso: el contador conserva su último valor.
-  }
-}
 
 async function refreshPanel() {
   loading.value = true
@@ -104,11 +69,6 @@ async function markAllRead() {
   }
 }
 
-function toggleSound() {
-  soundOn.value = !soundOn.value
-  setSoundEnabled(localStorage, soundOn.value)
-}
-
 function onDocumentClick(event: MouseEvent) {
   if (!open.value || !root.value) return
   if (!root.value.contains(event.target as Node)) open.value = false
@@ -119,16 +79,14 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
-  soundOn.value = soundEnabled(localStorage)
+  acquireNotifications()
   void refreshCount()
-  realtime = startNotificationsRealtime(setUnread)
   document.addEventListener('click', onDocumentClick)
   document.addEventListener('keydown', onKeydown)
 })
 
 onBeforeUnmount(() => {
-  void realtime?.stop()
-  realtime = null
+  releaseNotifications()
   document.removeEventListener('click', onDocumentClick)
   document.removeEventListener('keydown', onKeydown)
 })
@@ -139,7 +97,7 @@ onBeforeUnmount(() => {
     <button
       type="button"
       :aria-expanded="open"
-      aria-controls="notifications-panel"
+      :aria-controls="panelId"
       :aria-label="unread > 0 ? `Notificaciones, ${unread} sin leer` : 'Notificaciones'"
       :class="[
         'relative flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg transition-colors duration-150 focus-visible:outline-2',
@@ -164,8 +122,13 @@ onBeforeUnmount(() => {
 
     <div
       v-if="open"
-      id="notifications-panel"
-      class="absolute right-0 z-30 mt-1 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-border bg-card p-3 text-foreground shadow-lg"
+      :id="panelId"
+      :class="[
+        'z-40 rounded-xl border border-border bg-card p-3 text-foreground shadow-lg',
+        onSidebar
+          ? 'fixed left-4 right-4 top-14'
+          : 'absolute right-0 z-30 mt-1 w-[min(22rem,calc(100vw-2rem))]',
+      ]"
       role="region"
       aria-label="Notificaciones"
     >

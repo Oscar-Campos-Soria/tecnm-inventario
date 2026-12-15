@@ -195,17 +195,33 @@ public sealed class InventorySessionsService
                 newData: new { session.Status, session.EndedAt, PendingMarkedNotFound = pending.Count },
                 cancellationToken);
 
-            var differences = await _context.InventoryRecords
-                .CountAsync(r => r.InventorySessionId == session.InventorySessionId && r.Found == false, cancellationToken);
-            if (differences > 0 && _notifier is not null)
+            if (_notifier is not null)
             {
-                await _notifier.AddAsync(
-                    NotificationTypes.InventoryDifferences,
-                    new NotificationContext(userId, InventorySessionId: session.InventorySessionId),
-                    "Diferencias en el levantamiento",
-                    $"{session.Name}: {differences} equipo(s) con diferencia.",
-                    $"/inventory/{session.InventorySessionId}",
-                    cancellationToken);
+                // Resumen para los ADMIN y, a cada persona que contó, solo las suyas.
+                var byChecker = await _context.InventoryRecords
+                    .Where(r => r.InventorySessionId == session.InventorySessionId && r.Found == false)
+                    .GroupBy(r => r.CheckedBy)
+                    .Select(g => new { CheckedBy = g.Key, Count = g.Count() })
+                    .ToListAsync(cancellationToken);
+                var link = $"/inventory/{session.InventorySessionId}";
+
+                if (byChecker.Count > 0)
+                    await _notifier.AddAsync(
+                        NotificationTypes.InventoryDifferences,
+                        new NotificationContext(userId),
+                        "Diferencias en el levantamiento",
+                        $"{session.Name}: {byChecker.Sum(c => c.Count)} equipo(s) con diferencia.",
+                        link,
+                        cancellationToken);
+
+                foreach (var checker in byChecker.Where(c => c.CheckedBy is not null))
+                    await _notifier.AddAsync(
+                        NotificationTypes.InventoryDifferences,
+                        new NotificationContext(userId, CheckedById: checker.CheckedBy),
+                        "Diferencias en tu conteo",
+                        $"{session.Name}: {checker.Count} equipo(s) que revisaste con diferencia.",
+                        link,
+                        cancellationToken);
             }
 
             return new CloseInventorySessionResponse(session.InventorySessionId, session.Status, pending.Count, session.Version);

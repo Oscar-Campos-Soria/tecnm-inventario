@@ -20,8 +20,9 @@ panel los agrupa por tipo; esta pantalla es el historial completo con filtro y p
   `POST /{id}/read`, `POST /read-all`).
 - `shared/realtime/notificationsLogic.ts`: lógica pura (agrupar por tipo, títulos en español,
   preferencia de sonido en `localStorage` con clave `tecnm.notificaciones.sonido`, apagado por omisión).
-- `shared/realtime/notificationsHub.ts`: conexión SignalR al hub `/hubs/notifications` (solo recibe
+- `shared/realtime/notificationsHub.ts`: conexión SignalR al hub `/api/hubs/notifications` (solo recibe
   `{ unread }`); si no conecta, consulta `unread-count` cada 30 s; se detiene al cerrar sesión.
+- `shared/realtime/notificationsStore.ts`: estado compartido de la campana (contador, sonido y una sola conexión aunque haya campana en móvil y escritorio).
 - `shared/components/NotificationBell.vue`: campana del encabezado (escritorio y móvil).
 
 ## Pantalla

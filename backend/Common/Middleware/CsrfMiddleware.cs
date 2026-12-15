@@ -18,7 +18,7 @@ public class CsrfMiddleware
     [
         "/api/auth/login",
         // El negotiate del hub no escribe datos; el hub solo empuja { unread }.
-        "/hubs/notifications/negotiate"
+        "/api/hubs/notifications/negotiate"
     ];
 
     private readonly RequestDelegate _next;

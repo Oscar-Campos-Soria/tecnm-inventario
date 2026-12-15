@@ -146,13 +146,7 @@ public class CustodyVouchersService
                 _currentUser.UserId, cancellationToken);
 
             if (_notifier is not null)
-            await _notifier.AddAsync(
-                NotificationTypes.VoucherPending,
-                new NotificationContext(_currentUser.UserId, VoucherId: voucher.CustodyVoucherId),
-                "Vale de resguardo pendiente de firma",
-                "Firma tu vale para confirmar el equipo que tienes asignado.",
-                "/my-assets",
-                cancellationToken);
+                await _notifier.AddVoucherPendingAsync(voucher.CustodyVoucherId, _currentUser.UserId, cancellationToken);
 
             return voucher.CustodyVoucherId;
         }, cancellationToken);
@@ -335,13 +329,13 @@ public class CustodyVouchersService
         await _auditLog.LogAsync("custody_vouchers", voucher.CustodyVoucherId, "UPDATE", before, CustodyVoucherIssuer.Snapshot(voucher), ct);
 
         if (_notifier is not null)
-        await _notifier.AddAsync(
-            NotificationTypes.VoucherSigned,
-            new NotificationContext(_currentUser.UserId, VoucherId: voucher.CustodyVoucherId),
-            "Vale de resguardo firmado",
-            "El vale de resguardo quedó firmado.",
-            "/my-assets",
-            ct);
+            await _notifier.AddAsync(
+                NotificationTypes.VoucherSigned,
+                new NotificationContext(_currentUser.UserId, VoucherId: voucher.CustodyVoucherId),
+                "Vale de resguardo firmado",
+                "El vale de resguardo quedó firmado.",
+                $"/assets/{voucher.AssetAssignment.AssetId}",
+                ct);
     }
 
     private async Task<AssetAssignment> EnsureAssignmentOfAssetAsync(long assetId, long assignmentId, CancellationToken ct)

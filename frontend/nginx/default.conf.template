@@ -71,7 +71,7 @@ server {
     add_header X-Content-Type-Options nosniff always;
 
     # SignalR (notificaciones): el WebSocket necesita Upgrade/Connection y una espera larga.
-    location /hubs/ {
+    location /api/hubs/ {
         proxy_pass http://api:8080;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;

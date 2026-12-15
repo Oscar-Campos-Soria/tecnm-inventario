@@ -142,7 +142,7 @@ public sealed class AssetsService
             cancellationToken);
 
         // Toda asignación nace con su vale de resguardo pendiente de firma.
-        await CustodyVoucherIssuer.IssueAsync(
+        var voucher = await CustodyVoucherIssuer.IssueAsync(
             _context, _auditLog, assignment.AssetAssignmentId, CustodyVoucherReasonCodes.Asignacion,
             _currentUser.UserId, cancellationToken);
 
@@ -154,8 +154,11 @@ public sealed class AssetsService
             $"/assets/{asset.AssetId}",
             cancellationToken,
             ownTransaction: true);
+        if (_notifier is not null)
+            await _notifier.AddVoucherPendingAsync(voucher.CustodyVoucherId, _currentUser.UserId, cancellationToken, ownTransaction: true);
 
         await transaction.CommitAsync(cancellationToken);
+        // El vale es de la misma persona: un solo toque lleva el total de los dos avisos.
         if (_notifier is not null && recipients.Count > 0)
             await _notifier.NudgeAsync(recipients, CancellationToken.None);
 
