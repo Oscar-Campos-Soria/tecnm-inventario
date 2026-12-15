@@ -19,12 +19,12 @@ internal static class Commands
         ("logs [--tail N]", "Últimas líneas de api y web (80 por omisión)"),
         ("install [--host IP] [--admin-emails A,B] [--domains D]", "Instalar por primera vez (host: la IP detectada si no se indica; los accesos se pueden capturar después)"),
         ("update --yes", "Respaldar, reconstruir y reiniciar con el código actual"),
-        ("backup", "Respaldar ahora (base de datos y documentos)"),
+        ("backup [--tipo completo|diferencial]", "Respaldar ahora (base de datos y documentos); sin --tipo, lo que toque según BACKUP_TYPE"),
         ("backup list", "Respaldos disponibles"),
         ("restore --backup FECHA --yes", "Reemplazar todos los datos por un respaldo (saca uno de seguridad antes)"),
         ("admin [--admin-emails A,B] [--domains D,E]", "Ver o cambiar quién entra como ADMIN (correos) y los dominios permitidos; todos entran por LoginControl"),
         ("cert [status] | cert trust | cert renew --yes | cert help", "Certificado HTTPS; trust = confiar en la CA en este equipo (Windows)"),
-        ("schedule-backup", "Programar el respaldo diario a las 02:00"),
+        ("schedule-backup", "Programar el respaldo con BACKUP_START, BACKUP_EVERY_HOURS, BACKUP_TYPE y BACKUP_FULL_DAY de .env.prod"),
         ("ports | ports set --web N --api N [--db N|off] --yes", "Ver o elegir los puertos de pantallas, API y base de datos"),
         ("sandbox", "Modo desarrollo en este equipo (Ctrl+C para detener)"),
         ("sandbox seed [--count N] | sandbox data | sandbox clear --yes", "Cargar (100,000 de cada tipo por omisión), contar por tabla o borrar datos de prueba SBX en la BD de desarrollo"),
@@ -110,7 +110,16 @@ internal static class Commands
                 if (stamps.Count == 0) Ui.Warn("No hay respaldos en database/backups/.");
                 foreach (var stamp in stamps) Ui.Info(stamp);
                 return new CommandResult(true, stamps);
-            case "backup": NoMoreWords(args, 1); return new CommandResult(d.Backup());
+            case "backup":
+                NoMoreWords(args, 1);
+                BackupKind? kind = args.Get("tipo") switch
+                {
+                    null => null,
+                    "completo" => BackupKind.Completo,
+                    "diferencial" => BackupKind.Diferencial,
+                    _ => throw CliException.Usage("--tipo: completo o diferencial."),
+                };
+                return new CommandResult(d.Backup(kind: kind));
             case "restore":
                 NoMoreWords(args, 1);
                 var chosen = args.Require("backup", "fecha del respaldo; consúltalas con tecnm backup list");

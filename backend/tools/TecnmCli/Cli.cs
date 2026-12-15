@@ -29,7 +29,7 @@ internal sealed class CliException(int exitCode, string code, string message, st
 /// </summary>
 internal sealed class CliArgs
 {
-    private static readonly HashSet<string> ValueOptions = ["host", "tail", "backup", "admin-emails", "domains", "web", "api", "db", "model", "count"];
+    private static readonly HashSet<string> ValueOptions = ["host", "tail", "backup", "tipo", "admin-emails", "domains", "web", "api", "db", "model", "count"];
     private static readonly HashSet<string> Flags = ["json", "yes", "code-stdin", "help"];
 
     private static readonly Dictionary<string, string> Aliases = new()

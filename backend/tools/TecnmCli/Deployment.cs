@@ -64,11 +64,23 @@ internal sealed partial class Deployment(string root)
     public IReadOnlyList<string> BackupStamps() =>
         Directory.Exists(BackupDir) ? BackupFiles.Stamps(Directory.GetFiles(BackupDir).Select(Path.GetFileName)!) : [];
 
-    public IReadOnlyList<BackupInfo> Backups() => BackupStamps().Select(stamp =>
+    private IReadOnlyList<string> BackupFileNames() =>
+        Directory.Exists(BackupDir) ? Directory.GetFiles(BackupDir).Select(f => Path.GetFileName(f)).ToList() : [];
+
+    public IReadOnlyList<BackupInfo> Backups()
     {
-        var (db, docs) = (new FileInfo(Path.Combine(BackupDir, BackupFiles.DbFile(stamp))), new FileInfo(Path.Combine(BackupDir, BackupFiles.DocsFile(stamp))));
-        return new BackupInfo(stamp, db.Length + (docs.Exists ? docs.Length : 0), docs.Exists);
-    }).ToList();
+        var names = BackupFileNames();
+        return BackupStamps().Select(stamp =>
+        {
+            var diffBase = BackupFiles.DiffBase(names, stamp);
+            var db = new FileInfo(Path.Combine(BackupDir, BackupFiles.DbFile(stamp)));
+            var docs = new FileInfo(Path.Combine(BackupDir, diffBase is null ? BackupFiles.DocsFile(stamp) : BackupFiles.DiffFile(stamp, diffBase)));
+            return new BackupInfo(stamp, db.Length + (docs.Exists ? docs.Length : 0), docs.Exists,
+                diffBase is null ? BackupKind.Completo : BackupKind.Diferencial, diffBase);
+        }).ToList();
+    }
+
+    public BackupSettings BackupConfig => BackupSettings.Read(Env);
 
     /// <summary>Todo el estado como datos: lo usan el panel del menú, "tecnm status" y "tecnm status --json".</summary>
     public StatusInfo GetStatus(bool withContainers = true)
@@ -91,7 +103,8 @@ internal sealed partial class Deployment(string root)
             AiEnabled: aiEnabled,
             AiHealthy: aiHealthy,
             BackupScheduled: installed && BackupScheduled(),
-            Services: BuildServices(installed, containers, aiHealthy));
+            Services: BuildServices(installed, containers, aiHealthy),
+            Backup: BackupConfig);
     }
 
     private List<ServiceInfo> BuildServices(bool installed, IReadOnlyList<ContainerInfo> containers, bool aiHealthy)
@@ -151,10 +164,11 @@ internal sealed partial class Deployment(string root)
         else Ui.Error($"Sin respuesta en {HealthUrl}");
         Ui.Info($"Pantallas: {WebUrl}");
         Ui.Info($"Certificado: {(status.CertificateDaysLeft is { } d ? $"{d} días" : "no hay")}   Último respaldo: {status.LastBackup ?? "ninguno"}");
-        if (status.Installed && !status.BackupScheduled) Ui.Warn("Respaldo diario NO programado: opción P o tecnm schedule-backup.");
-        else if (status.Installed && BackupSchedule.IsStale(status.LastBackup, DateTime.Now))
-            Ui.Warn("Respaldo diario programado, pero no ha corrido en más de 26 h: ¿Docker apagado a las 02:00? Vuelve a programarlo (opción P) o respalda a mano.");
-        else if (status.Installed) Ui.Info("Respaldo diario: programado (02:00)");
+        var backup = BackupConfig;
+        if (status.Installed && !status.BackupScheduled) Ui.Warn("Respaldo automático NO programado: opción P o tecnm schedule-backup.");
+        else if (status.Installed && BackupSchedule.IsStale(status.LastBackup, DateTime.Now, backup))
+            Ui.Warn($"Respaldo programado, pero no ha corrido en más de {backup.MaxAge.TotalHours:0} h: ¿Docker apagado a las {backup.Times}? Vuelve a programarlo (opción P) o respalda a mano.");
+        else if (status.Installed) Ui.Info($"Respaldo automático: {backup.Describe()}");
         Ui.Info($"Asistente IA: {(status.AiEnabled ? (status.AiHealthy ? "listo" : "sin responder") : "apagado")}");
     }
 
@@ -333,7 +347,7 @@ internal sealed partial class Deployment(string root)
         Ui.Info("Instala el certificado raíz en cada equipo para quitar la advertencia (opción C o tecnm cert help).");
         // Un sistema sin respaldo automático se olvida: se programa solo. Con "dotnet run" no se puede (necesita el exe).
         try { ScheduleBackup(); }
-        catch (CliException ex) { Ui.Warn($"{ex.Message} Programa el respaldo diario con la opción P o tecnm schedule-backup."); }
+        catch (CliException ex) { Ui.Warn($"{ex.Message} Programa el respaldo con la opción P o tecnm schedule-backup."); }
         return true;
     }
 
@@ -393,7 +407,8 @@ internal sealed partial class Deployment(string root)
 
     // ------------------------------------------------------------- respaldos
 
-    public bool Backup(string? protect = null)
+    /// <param name="kind">null = lo que toque según BACKUP_TYPE y BACKUP_FULL_DAY.</param>
+    public bool Backup(string? protect = null, BackupKind? kind = null)
     {
         Ui.Title("Respaldo");
         Ready();
@@ -402,7 +417,14 @@ internal sealed partial class Deployment(string root)
             File.SetUnixFileMode(BackupDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
         var env = Env;
-        var stamp = BackupFiles.Stamp(DateTime.Now);
+        var now = DateTime.Now;
+        var stamp = BackupFiles.Stamp(now);
+        var lastFull = BackupFiles.LastFull(BackupFileNames());
+        var type = kind ?? BackupSettings.Read(env).Decide(lastFull, now);
+        if (type == BackupKind.Diferencial && lastFull is null) type = BackupKind.Completo;
+        Ui.Info(type == BackupKind.Completo
+            ? "Tipo: completo (base de datos y todos los documentos)."
+            : $"Tipo: diferencial (base de datos y los documentos nuevos desde el completo del {BackupDashboard.Date(lastFull!)}).");
         var dbFile = Path.Combine(BackupDir, BackupFiles.DbFile(stamp));
         var code = ProgressDisplay.Busy("Respaldando la base de datos…", () =>
             Shell.PipeOut("docker", Compose("exec", "-T", "db", "pg_dump", "-Fc", "-U", env["POSTGRES_USER"], "-d", env["POSTGRES_DB"]), dbFile));
@@ -414,9 +436,14 @@ internal sealed partial class Deployment(string root)
         }
         Ui.Ok($"Base de datos: {Path.GetFileName(dbFile)} ({new FileInfo(dbFile).Length / 1024} KB)");
 
-        var docsFile = Path.Combine(BackupDir, BackupFiles.DocsFile(stamp));
+        // Diferencial: lo modificado desde que empezó el completo base. Los documentos nunca se borran (regla 20), así que
+        // restaurar = completo base + diferencial encima. La base de datos siempre va completa: es chica; lo pesado son los archivos.
+        var docsFile = Path.Combine(BackupDir, type == BackupKind.Completo ? BackupFiles.DocsFile(stamp) : BackupFiles.DiffFile(stamp, lastFull!));
+        string[] docsCommand = type == BackupKind.Completo
+            ? ["tar", "czf", "-", "-C", "/data", "documents"]
+            : ["sh", "-c", $"cd /data && find documents -type f -newermt @{new DateTimeOffset(BackupFiles.ParseStamp(lastFull)!.Value).ToUnixTimeSeconds()} -print0 | tar czf - --null -T -"];
         if (ProgressDisplay.Busy("Respaldando los documentos…", () =>
-            Shell.PipeOut("docker", Compose("exec", "-T", "api", "tar", "czf", "-", "-C", "/data", "documents"), docsFile)) == 0)
+            Shell.PipeOut("docker", Compose(["exec", "-T", "api", .. docsCommand]), docsFile)) == 0)
             Ui.Ok($"Documentos: {Path.GetFileName(docsFile)} ({new FileInfo(docsFile).Length / 1024} KB)");
         else
         {
@@ -424,9 +451,9 @@ internal sealed partial class Deployment(string root)
             Ui.Warn("No se pudieron respaldar los documentos (¿la API está detenida?). La base de datos sí quedó.");
         }
 
-        foreach (var old in BackupFiles.ToDelete(Directory.GetFiles(BackupDir).Select(Path.GetFileName)!, protect))
+        foreach (var old in BackupFiles.ToDelete(BackupFileNames(), protect))
             File.Delete(Path.Combine(BackupDir, old));
-        Ui.Info($"Se conservan los últimos {BackupFiles.Keep} respaldos en database/backups/. Cópialos también fuera del servidor.");
+        Ui.Info($"Se conservan los últimos {BackupFiles.Keep} respaldos (y el completo de cada diferencial) en database/backups/. Cópialos también fuera del servidor.");
         return true;
     }
 
@@ -447,6 +474,11 @@ internal sealed partial class Deployment(string root)
         Ready();
         if (!BackupStamps().Contains(stamp))
             throw new CliException(ExitCodes.Usage, "BACKUP_NOT_FOUND", $"No existe el respaldo «{stamp}» en database/backups/.", "tecnm backup list");
+        // Un diferencial necesita su completo: se revisa antes de tocar nada.
+        var diffBase = BackupFiles.DiffBase(BackupFileNames(), stamp);
+        if (diffBase is not null && !File.Exists(Path.Combine(BackupDir, BackupFiles.DocsFile(diffBase))))
+            throw new CliException(ExitCodes.Usage, "BACKUP_NOT_FOUND",
+                $"El respaldo «{stamp}» es diferencial y falta su completo «{diffBase}» en database/backups/.", "tecnm backup list");
         if (!Backup(protect: stamp)) { Ui.Error("No se pudo sacar el respaldo de seguridad: no se restaura."); return false; }
         OperationScope.Token.ThrowIfCancellationRequested();
 
@@ -460,15 +492,22 @@ internal sealed partial class Deployment(string root)
         Shell.Stream("docker", Compose("start", "api"));
         if (code != 0) { Ui.Error("La restauración falló; la transacción se revirtió y los datos siguen como estaban."); return false; }
 
-        var docs = Path.Combine(BackupDir, BackupFiles.DocsFile(stamp));
-        if (File.Exists(docs))
+        // Completo: su .tar.gz. Diferencial: el completo base y encima lo nuevo.
+        var layers = diffBase is null
+            ? [BackupFiles.DocsFile(stamp)]
+            : new[] { BackupFiles.DocsFile(diffBase), BackupFiles.DiffFile(stamp, diffBase) };
+        var docs = layers.Select(f => Path.Combine(BackupDir, f)).ToList();
+        if (docs.All(File.Exists))
         {
             if (!WaitHealthy()) { Ui.Error("Los datos se restauraron, pero los documentos no: la API no respondió."); return false; }
-            using var tar = File.OpenRead(docs);
-            var docsCode = Shell.PipeIn("docker", Compose("exec", "-T", "api", "sh", "-c",
-                "find /data/documents -mindepth 1 -delete && tar xzf - -C /data"), tar);
-            if (docsCode != 0) { Ui.Error("Falló la restauración de documentos."); return false; }
-            Ui.Ok("Documentos restaurados.");
+            for (var i = 0; i < docs.Count; i++)
+            {
+                using var tar = File.OpenRead(docs[i]);
+                var docsCode = Shell.PipeIn("docker", Compose("exec", "-T", "api", "sh", "-c",
+                    (i == 0 ? "find /data/documents -mindepth 1 -delete && " : "") + "tar xzf - -C /data"), tar);
+                if (docsCode != 0) { Ui.Error("Falló la restauración de documentos."); return false; }
+            }
+            Ui.Ok(diffBase is null ? "Documentos restaurados." : $"Documentos restaurados (completo {diffBase} + diferencial).");
         }
         if (!upgraded) Ui.Error("Los datos se restauraron, pero faltó actualizar su esquema: corrige el error de arriba y ejecuta tecnm update.");
         return upgraded;
@@ -476,7 +515,7 @@ internal sealed partial class Deployment(string root)
 
     private const string BackupTaskName = "TecNM Inventario respaldo";
 
-    /// <summary>¿Hay un respaldo diario programado (Programador de tareas en Windows, crontab en Linux)?</summary>
+    /// <summary>¿Hay un respaldo programado (Programador de tareas en Windows, crontab en Linux)?</summary>
     public bool BackupScheduled()
     {
         if (OperatingSystem.IsWindows()) return Shell.Capture("schtasks", ["/Query", "/TN", BackupTaskName]).Code == 0;
@@ -485,7 +524,9 @@ internal sealed partial class Deployment(string root)
 
     public bool ScheduleBackup()
     {
-        Ui.Title("Programar respaldo diario (02:00)");
+        var settings = BackupConfig;
+        if (BackupSettings.Problems(Env) is { Count: > 0 } wrong) throw CliException.Usage(string.Join(" ", wrong), "Corrígelo en database/.env.prod (menú, opción V).");
+        Ui.Title($"Programar respaldo ({settings.Describe()})");
         var exe = Environment.ProcessPath;
         if (exe is null || Path.GetFileNameWithoutExtension(exe) != "tecnm")
             throw new CliException(ExitCodes.NotReady, "CLI_NOT_PUBLISHED",
@@ -496,22 +537,23 @@ internal sealed partial class Deployment(string root)
             int code;
             try
             {
-                File.WriteAllText(xml, BackupSchedule.WindowsTaskXml(exe, Root, DateTime.Today), Encoding.Unicode);
+                File.WriteAllText(xml, BackupSchedule.WindowsTaskXml(exe, Root, DateTime.Today, settings), Encoding.Unicode);
                 code = Shell.Stream("schtasks", ["/Create", "/F", "/TN", BackupTaskName, "/XML", xml]);
             }
             finally { File.Delete(xml); }
             if (code != 0) { Ui.Error("schtasks no pudo crear la tarea."); return false; }
-            Ui.Ok($"Tarea '{BackupTaskName}' creada: diaria a las 02:00, también en batería y, si el equipo estaba apagado, al volver.");
+            Ui.Ok($"Tarea '{BackupTaskName}' creada: {settings.Times}, también en batería y, si el equipo estaba apagado, al volver.");
             return true;
         }
 
-        var line = $"0 2 * * * TECNM_ROOT=\"{Root}\" \"{exe}\" respaldar >> \"{Path.Combine(BackupDir, "respaldo.log")}\" 2>&1";
+        // Se reemplaza la línea anterior (si la hay): cambiar la hora en .env.prod y volver a programar la actualiza.
+        var line = settings.CronLine(exe, Root, Path.Combine(BackupDir, "respaldo.log"));
         var (_, current) = Shell.Capture("crontab", ["-l"]);
-        if (current.Contains(" respaldar", StringComparison.Ordinal)) { Ui.Ok("Ya estaba programado en crontab."); return true; }
-        var lines = current.StartsWith("no crontab", StringComparison.OrdinalIgnoreCase) ? "" : current.TrimEnd() + "\n";
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(lines + line + "\n"));
+        var kept = current.StartsWith("no crontab", StringComparison.OrdinalIgnoreCase) ? [] :
+            current.Split('\n').Where(l => l.Trim().Length > 0 && !l.Contains(" respaldar", StringComparison.Ordinal)).ToList();
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(string.Join('\n', [.. kept, line]) + "\n"));
         if (Shell.PipeIn("crontab", ["-"], input) != 0) { Ui.Error("No se pudo escribir el crontab."); return false; }
-        Ui.Ok("Respaldo diario agregado al crontab de este usuario.");
+        Ui.Ok($"Respaldo en el crontab de este usuario: {settings.Times}.");
         return true;
     }
 
@@ -614,7 +656,7 @@ internal sealed partial class Deployment(string root)
     }
 }
 
-internal sealed record BackupInfo(string Stamp, long Bytes, bool HasDocuments);
+internal sealed record BackupInfo(string Stamp, long Bytes, bool HasDocuments, BackupKind Kind = BackupKind.Completo, string? Base = null);
 
 internal sealed record ContainerInfo(string Service, string State, string Health, string Status);
 
@@ -622,4 +664,8 @@ internal sealed record CertificateInfo(string Subject, string NotAfter, int Days
 
 internal sealed record StatusInfo(bool Installed, bool DockerAvailable, bool Healthy, string WebUrl, string HealthUrl,
     IReadOnlyList<ContainerInfo> Containers, int? CertificateDaysLeft, string? LastBackup, bool AiEnabled, bool AiHealthy, bool BackupScheduled,
-    IReadOnlyList<ServiceInfo> Services);
+    IReadOnlyList<ServiceInfo> Services, [property: System.Text.Json.Serialization.JsonIgnore] BackupSettings? Backup = null)
+{
+    /// <summary>Programación del respaldo, para "status --json".</summary>
+    public string? BackupPlan => Backup?.Describe();
+}

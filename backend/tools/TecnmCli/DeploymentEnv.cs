@@ -6,7 +6,8 @@ namespace TecnmCli;
 internal sealed record EnvSetting(string Key, string Name, string Section, string Description, bool Secret = false);
 
 /// <summary>
-/// Editor de .env.prod (menú, opción V). Solo variables que basta con volver a crear los contenedores para aplicar.
+/// Editor de .env.prod (menú, opción V). Solo variables que basta con volver a crear los contenedores para aplicar
+/// (o, las de respaldo, con volver a programar la tarea).
 /// Quedan fuera las que romperían una instalación ya hecha: POSTGRES_* (la base conserva las suyas), JWT_SECRET,
 /// OMNIROUTE_* (cifran las claves guardadas) y PUBLIC_HOST (va en el certificado y en las pantallas compiladas).
 /// Los puertos tienen su propia opción porque reconstruyen las pantallas.
@@ -29,6 +30,10 @@ internal static class EnvEditor
         new("C", "MAIL_HELPDESK", "Correo", "Buzón que recibe cada ticket nuevo. Vacío = no avisar."),
         new("D", "IA_API_KEY", "Asistente IA", "Clave de OmniRoute para la API; la crea ai install.", Secret: true),
         new("E", "IA_MODEL", "Asistente IA", "Combo de modelos de OmniRoute. Vacío = tecnm-asistente."),
+        new("F", "BACKUP_START", "Respaldos", "Hora del primer respaldo del día, HH:mm. Vacío = 02:00 (sin gente en el sistema)."),
+        new("H", "BACKUP_EVERY_HOURS", "Respaldos", "Cada cuántas horas desde esa hora: 1, 2, 3, 4, 6, 8, 12 o 24. Vacío = 24."),
+        new("I", "BACKUP_TYPE", "Respaldos", "completo (siempre todo) o diferencial (lo nuevo desde el último completo). Vacío = diferencial."),
+        new("J", "BACKUP_FULL_DAY", "Respaldos", "Con diferencial, día del respaldo completo: lunes … domingo. Vacío = domingo."),
     ];
 
     /// <summary>Lo que impediría arrancar la API o entrar al sistema, solo de las secciones que cambiaron. Nunca incluye claves.</summary>
@@ -48,6 +53,8 @@ internal static class EnvEditor
         }
         // Con LoginControl conectado y el acceso incompleto, nadie podría entrar.
         if (sections.Contains("Acceso") || (sections.Contains("LoginControl") && connecting)) problems.AddRange(ProdEnv.AccessProblems(env));
+
+        if (sections.Contains("Respaldos")) problems.AddRange(BackupSettings.Problems(env));
 
         if (sections.Contains("Correo"))
         {
@@ -91,6 +98,15 @@ internal sealed partial class Deployment
 
         Certificates.WriteSecret(EnvFile, after);
         Ui.Ok($"database/.env.prod actualizado: {string.Join(", ", changes.Keys)}.");
+
+        // El respaldo no vive en los contenedores: basta con volver a programar la tarea.
+        var backupChanged = changes.Keys.Any(BackupSettings.Keys.Contains);
+        if (backupChanged)
+        {
+            try { ScheduleBackup(); }
+            catch (CliException ex) { Ui.Warn($"{ex.Message} Prográmalo con la opción P."); }
+            if (changes.Keys.All(BackupSettings.Keys.Contains)) return true;
+        }
         if (Start()) return true;
 
         // Con Ctrl+C solo se dejó de esperar: la API puede estar arrancando bien.

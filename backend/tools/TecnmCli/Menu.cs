@@ -22,7 +22,7 @@ internal static class Menu
         new("4", "Estado y logs", "Servicio", "status   ·   tecnm logs", "Logs en vivo de la API y la web, y el estado de cada contenedor."),
         new("6", "Respaldar ahora", "Respaldos", "backup", "Guarda la base de datos y los documentos en database/backups/."),
         new("7", "Restaurar respaldo", "Respaldos", "restore --backup <fecha> --yes", "Reemplaza TODOS los datos por los de un respaldo. Antes saca uno de seguridad.", Danger: true),
-        new("P", "Programar respaldo diario", "Respaldos", "schedule-backup", "Un respaldo automático cada día a las 02:00."),
+        new("P", "Programar respaldo", "Respaldos", "schedule-backup", "Respaldo automático con la hora, cada cuántas horas y el tipo de .env.prod (BACKUP_*)."),
         new("9", "Instalar por primera vez", "Instalación", "install --host <ip>", "Crea la configuración, el certificado y los contenedores."),
         new("5", "Actualizar versión", "Instalación", "update --yes", "Respalda, reconstruye con el código de esta carpeta y reinicia.", Danger: true),
         new("8", "Administradores y dominios de correo", "Instalación", "admin [--admin-emails A,B] [--domains D]", "Quién entra como administrador y qué correos se aceptan."),
@@ -192,7 +192,7 @@ internal static class Menu
     {
         var backups = d.Backups();
         if (backups.Count == 0) return Show(() => Ui.Warn("No hay respaldos en database/backups/."));
-        if (BackupDashboard.Choose(backups, d.BackupScheduled()) is not { } chosen) return Outcome.Back;
+        if (BackupDashboard.Choose(backups, d.BackupScheduled(), d.BackupConfig) is not { } chosen) return Outcome.Back;
 
         Ui.Warn($"Se reemplazarán TODOS los datos actuales por los del respaldo {BackupDashboard.Date(chosen)}.");
         return Ui.Ask("Escribe RESTAURAR para confirmar") == "RESTAURAR" ? Result(d.Restore(chosen)) : Show(() => Ui.Warn("Cancelado."));
@@ -257,7 +257,10 @@ internal static class Menu
             if (key == "G")
             {
                 if (changes.Count == 0) { Ui.Warn("No hay cambios que guardar."); Ui.Pause(); continue; }
-                if (!Ui.Confirm($"Se guarda {string.Join(", ", changes.Keys)} y se vuelve a crear la API (si el sistema está apagado, se enciende). ¿Continuar?", danger: true)) continue;
+                var onlyBackup = changes.Keys.All(BackupSettings.Keys.Contains);
+                if (!Ui.Confirm(onlyBackup
+                        ? $"Se guarda {string.Join(", ", changes.Keys)} y se vuelve a programar el respaldo (sin reiniciar nada). ¿Continuar?"
+                        : $"Se guarda {string.Join(", ", changes.Keys)} y se vuelve a crear la API (si el sistema está apagado, se enciende). ¿Continuar?", danger: !onlyBackup)) continue;
                 try
                 {
                     return Result(d.SaveEnv(changes));

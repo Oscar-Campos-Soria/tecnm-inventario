@@ -38,6 +38,106 @@ public class CliDeployLogicTests
         Assert.False(BackupSchedule.IsStale("20261214-020000", now));
     }
 
+    private static BackupSettings Backup(params (string Key, string Value)[] vars) =>
+        BackupSettings.Read(vars.ToDictionary(v => v.Key, v => v.Value));
+
+    [Fact]
+    public void Respaldo_sin_variables_es_a_las_2_cada_24_h_diferencial_con_completo_el_domingo()
+    {
+        var s = Backup();
+        Assert.Equal(BackupSettings.Default, s);
+        Assert.Equal([2], s.Hours);
+        Assert.Equal("02:00 cada 24 h · diferencial, completo el domingo", s.Describe());
+        Assert.Empty(BackupSettings.Problems(new Dictionary<string, string>()));
+    }
+
+    [Theory]
+    [InlineData("01:00", "12", "0 1,13 * * *")]
+    [InlineData("03:30", "24", "30 3 * * *")]
+    [InlineData("22:15", "6", "15 4,10,16,22 * * *")]
+    public void Respaldo_configurable_genera_la_linea_de_crontab(string start, string every, string schedule)
+    {
+        var line = Backup(("BACKUP_START", start), ("BACKUP_EVERY_HOURS", every)).CronLine("/usr/bin/tecnm", "/srv/repo", "/srv/repo/database/backups/respaldo.log");
+        Assert.StartsWith(schedule + " TECNM_ROOT=\"/srv/repo\" \"/usr/bin/tecnm\" respaldar", line);
+    }
+
+    [Fact]
+    public void Respaldo_con_valores_invalidos_se_reporta_sin_mostrar_secretos()
+    {
+        var env = new Dictionary<string, string>
+        {
+            ["BACKUP_START"] = "25:00", ["BACKUP_EVERY_HOURS"] = "5", ["BACKUP_TYPE"] = "incremental", ["BACKUP_FULL_DAY"] = "funday",
+        };
+        Assert.Equal(4, BackupSettings.Problems(env).Count);
+        Assert.Equal(BackupSettings.Default, BackupSettings.Read(env));
+        Assert.Contains(ProdEnv.Problems(env), p => p.StartsWith("BACKUP_EVERY_HOURS", StringComparison.Ordinal));
+        Assert.Equal(DayOfWeek.Wednesday, Backup(("BACKUP_FULL_DAY", "Miércoles")).FullDay);
+        Assert.Equal(BackupKind.Completo, Backup(("BACKUP_TYPE", "COMPLETO")).Type);
+    }
+
+    [Fact]
+    public void Diferencial_entre_semana_y_completo_el_dia_configurado()
+    {
+        var s = Backup();
+        var sunday = new DateTime(2026, 12, 13, 2, 0, 0);
+        Assert.Equal(BackupKind.Completo, s.Decide(null, sunday.AddDays(1)));                                 // sin completo
+        Assert.Equal(BackupKind.Diferencial, s.Decide("20261213-020000", sunday.AddDays(1)));                 // lunes
+        Assert.Equal(BackupKind.Completo, s.Decide("20261213-020000", sunday.AddDays(7)));                    // domingo siguiente
+        Assert.Equal(BackupKind.Diferencial, s.Decide("20261213-020000", sunday.AddHours(12)));               // 2.º del mismo domingo
+        Assert.Equal(BackupKind.Completo, Backup(("BACKUP_FULL_DAY", "sabado")).Decide("20261205-020000", sunday.AddDays(2))); // >7 días
+        Assert.Equal(BackupKind.Completo, Backup(("BACKUP_TYPE", "completo")).Decide("20261213-020000", sunday.AddDays(1)));
+    }
+
+    [Fact]
+    public void Tarea_de_windows_repite_cada_n_horas_desde_la_hora_configurada()
+    {
+        var s = Backup(("BACKUP_START", "01:00"), ("BACKUP_EVERY_HOURS", "12"));
+        var xml = System.Xml.Linq.XDocument.Parse(BackupSchedule.WindowsTaskXml(@"C:\tecnm.exe", @"C:\repo", new DateTime(2026, 12, 14), s));
+        string Value(string name) => xml.Descendants().First(e => e.Name.LocalName == name).Value;
+        Assert.Equal("2026-12-14T01:00:00", Value("StartBoundary"));
+        Assert.Equal("PT12H", Value("Interval"));
+        Assert.Equal("P1D", Value("Duration"));
+        Assert.DoesNotContain(System.Xml.Linq.XDocument.Parse(BackupSchedule.WindowsTaskXml("t.exe", "r", DateTime.Today)).Descendants(),
+            e => e.Name.LocalName == "Repetition");
+    }
+
+    [Fact]
+    public void Atraso_del_respaldo_depende_de_cada_cuantas_horas()
+    {
+        var now = new DateTime(2026, 12, 14, 9, 0, 0);
+        var every6 = Backup(("BACKUP_EVERY_HOURS", "6"));
+        Assert.False(BackupSchedule.IsStale("20261214-020000", now, every6));
+        Assert.True(BackupSchedule.IsStale("20261214-000000", now, every6));
+    }
+
+    [Fact]
+    public void Retencion_nunca_borra_el_completo_de_un_diferencial_que_se_conserva()
+    {
+        var full = "20261101-020000";
+        var names = new List<string> { BackupFiles.DbFile(full), BackupFiles.DocsFile(full) };
+        for (var d = 2; d <= BackupFiles.Keep + 3; d++)
+        {
+            var stamp = $"202611{d:00}-020000";
+            names.Add(BackupFiles.DbFile(stamp));
+            names.Add(BackupFiles.DiffFile(stamp, full));
+        }
+        var delete = BackupFiles.ToDelete(names);
+        Assert.DoesNotContain(BackupFiles.DocsFile(full), delete);
+        Assert.DoesNotContain(BackupFiles.DbFile(full), delete);
+        Assert.Contains(BackupFiles.DiffFile("20261102-020000", full), delete);
+        Assert.Equal(full, BackupFiles.DiffBase(names, "20261117-020000"));
+        Assert.Equal(full, BackupFiles.LastFull(names));
+        Assert.Null(BackupFiles.DiffBase(names, full));
+    }
+
+    [Fact]
+    public void Env_generado_trae_la_configuracion_del_respaldo()
+    {
+        var env = ProdEnv.Parse(ProdEnv.Generate("10.0.0.5"));
+        Assert.Equal("02:00", env["BACKUP_START"]);
+        Assert.Equal(BackupSettings.Default, BackupSettings.Read(env));
+    }
+
     [Fact]
     public void Sandbox_env_genera_secretos_que_faltan_y_conserva_los_que_ya_hay()
     {

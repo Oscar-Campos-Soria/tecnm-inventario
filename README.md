@@ -51,7 +51,7 @@ El instalador hace todo sin pedirte datos de acceso; esos se capturan [después 
 1. Revisa Docker y compila el comando `tecnm`.
 2. Genera secretos aleatorios y un certificado HTTPS con una CA propia.
 3. Levanta la base de datos, la API y las pantallas, y aplica el esquema.
-4. **Programa el respaldo diario** de las 02:00.
+4. **Programa el respaldo automático** (por omisión 02:00 cada 24 h, diferencial con completo el domingo; se configura en `.env.prod`).
 
 Al terminar entra a **https://localhost:6010**. *(Este camino es para usar o desplegar el sistema. Si vas a
 programar, ve a [Desarrollo](#desarrollo): ahí no necesitas esta instalación.)* En un servidor, cambia `localhost` por su IP o nombre
@@ -168,7 +168,7 @@ levantado:
 | Elegir los puertos | `tecnm ports` · `tecnm ports set --web 6010 --api 6011 --db 5435 --yes` |
 | Ver o cambiar quién es ADMIN | `tecnm admin` · `tecnm admin --admin-emails a@x.mx,b@x.mx --domains x.mx` (se aplica en el próximo login) |
 | Certificado HTTPS | `tecnm cert` · `tecnm cert trust` · `tecnm cert renew --yes` · `tecnm cert help` |
-| Programar el respaldo diario | `tecnm schedule-backup` (el instalador ya lo hace) |
+| Programar el respaldo (hora, cada cuántas horas y tipo de `.env.prod`) | `tecnm schedule-backup` (el instalador ya lo hace) |
 | Asistente IA | `tecnm ai install` · `status` · `test` · `disable` |
 | Hablar con Tecsito en la terminal | `tecnm tecsito` (Esc para salir; mientras LoginControl no esté conectado) |
 | API keys de la IA | `tecnm ai keys list` · `add <proveedor>` · `remove <proveedor>` (piden un código de ADMIN: Perfil → Generar código para la CLI) |
@@ -182,10 +182,22 @@ Detalle de cada comando: [`specs/deployment.spec.md`](specs/deployment.spec.md).
 
 ### Respaldos
 
-`tecnm backup` guarda la base de datos (`pg_dump`) y los documentos en `database/backups/`, y conserva los últimos
-14. El instalador programa uno diario a las 02:00 (Programador de tareas en Windows, crontab en Linux); en Windows
-corre también en batería y, si el equipo estaba apagado a esa hora, al volver. `tecnm status` avisa si falta o si el
-último respaldo tiene más de 26 h (Docker debe estar encendido para respaldar). `tecnm restore` saca un respaldo de seguridad antes de reemplazar los datos.
+`tecnm backup` guarda la base de datos (`pg_dump`, siempre completa: es chica) y los documentos en `database/backups/`, y
+conserva los últimos 14 (más el completo del que dependa un diferencial). Los documentos van **completos** o
+**diferenciales** (solo lo nuevo desde el último completo, para no escribir todo cada día). Se configura en `database/.env.prod`
+(menú → Editar configuración, o a mano y luego `tecnm schedule-backup`):
+
+| Variable | Por omisión | Qué hace |
+|---|---|---|
+| `BACKUP_START` | `02:00` | Hora del primer respaldo del día (elige una sin gente; con varios sistemas en el servidor, escalónalos: 00:00, 00:30, 01:00…) |
+| `BACKUP_EVERY_HOURS` | `24` | Cada cuántas horas desde esa hora: 1, 2, 3, 4, 6, 8, 12 o 24 (`01:00` + `12` = 01:00 y 13:00) |
+| `BACKUP_TYPE` | `diferencial` | `completo` (siempre todo) o `diferencial` |
+| `BACKUP_FULL_DAY` | `domingo` | Con diferencial, el día del completo (también hay completo si no existe ninguno o el último tiene más de 7 días) |
+
+El instalador lo programa (Programador de tareas en Windows, crontab en Linux); en Windows corre también en batería y,
+si el equipo estaba apagado a esa hora, al volver. `tecnm backup --tipo completo` fuerza uno completo. `tecnm status`
+avisa si falta o si el último respaldo tiene más de `BACKUP_EVERY_HOURS` + 2 h (Docker debe estar encendido para respaldar).
+`tecnm restore` saca un respaldo de seguridad antes de reemplazar los datos; con un diferencial aplica su completo y encima lo nuevo.
 **Copia los respaldos también fuera del servidor.**
 
 ### Puertos
@@ -544,7 +556,7 @@ Variables obligatorias, proxy inverso y HTTPS: [`docs/DESPLIEGUE.md`](docs/DESPL
 | `El puerto N ya está ocupado` | Elige otro: `tecnm ports set --web … --api … --yes` |
 | La API no arranca tras reconstruir | `tecnm logs`. Fuera de Development exige `AllowedHosts`, `Jwt:Secret` largo y `CookieSecure=true`; el compose ya los trae |
 | El navegador avisa que el sitio no es seguro (`ERR_CERT_AUTHORITY_INVALID`) | En este equipo: `tecnm cert trust` (el instalador lo ofrece con `localhost`). En otros: instala `database/certs/ca.crt` (`tecnm cert help`) |
-| No sé si todo está bien | `tecnm status`: muestra cada servicio, el certificado, el último respaldo y si el diario está programado |
+| No sé si todo está bien | `tecnm status`: muestra cada servicio, el certificado, el último respaldo y su programación |
 
 ---
 
