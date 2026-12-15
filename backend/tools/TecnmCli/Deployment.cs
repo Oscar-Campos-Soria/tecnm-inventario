@@ -462,9 +462,15 @@ internal sealed partial class Deployment(string root)
     {
         Ui.Title("Actualizar");
         Ready();
-        AccessGuard(Env);
-        CentralLoginGuard(Env);
+        // Sin LoginControl todavía (ninguno de sus datos) se entra con el administrador local: basta avisar. A medias, no se sigue.
+        if (ProdEnv.CentralStarted(Env))
+        {
+            AccessGuard(Env);
+            CentralLoginGuard(Env);
+        }
+        else WarnPendingAccess();
         if (PendingCommit() is { } commit) Ui.Info($"Código a desplegar: {commit}  (haz git pull antes si hace falta)");
+        if (ActivityNote() is { } note) Ui.Info(note);
         if (!Backup("previo-a-actualizar", force: true)) { Ui.Error("Sin respaldo no se actualiza."); return false; }
         UpgradeLegacySchedule();
         OperationScope.Token.ThrowIfCancellationRequested();
@@ -472,15 +478,22 @@ internal sealed partial class Deployment(string root)
         if (Shell.Stream("docker", Compose("build")) != 0) { Ui.Error("Falló la construcción; producción sigue con la versión anterior."); return false; }
         // Último punto donde cancelar no deja nada a medias.
         OperationScope.Token.ThrowIfCancellationRequested();
-        return Deploy();
+        IReadOnlyList<DocRow> before;
+        try { before = DocumentRows(); }
+        catch (IOException e) { Ui.Error($"No se pudo leer la lista de documentos; producción sigue igual: {e.Message}"); return false; }
+        var deployed = Deploy();
+        return CheckDocuments(before) && deployed;
     }
 
-    /// <summary>Con las imágenes ya construidas: primero la base y su esquema, después la API nueva, que así nunca ve un esquema viejo.</summary>
+    /// <summary>
+    /// Con las imágenes ya construidas: la API termina lo que tiene en curso y se detiene (la base puede reiniciarse y
+    /// cortaría esas escrituras), luego la base y su esquema, y al final la API nueva, que así nunca ve un esquema viejo.
+    /// </summary>
     private bool Deploy()
     {
-        if (Shell.Stream("docker", Compose("up", "-d", "db")) != 0 || !WaitDatabase()) return false;
-        Shell.Capture("docker", Compose("stop", "api"));
-        if (!ApplyScripts())
+        // El mismo plazo que stop_grace_period: el contenedor de una versión anterior todavía tiene el de 10 s.
+        Shell.Capture("docker", Compose("stop", "-t", "40", "api"));
+        if (Shell.Stream("docker", Compose("up", "-d", "db")) != 0 || !WaitDatabase() || !ApplyScripts())
         {
             // El contenedor sigue siendo el de la versión anterior (aún no se recrea); en una primera instalación no existe.
             Shell.Capture("docker", Compose("start", "api"));
@@ -756,7 +769,7 @@ internal sealed partial class Deployment(string root)
         Ui.Info($"ADMIN_EMAILS:          {(admins.Length == 0 ? "(vacío)" : string.Join(", ", admins))}");
         Ui.Info($"ALLOWED_EMAIL_DOMAINS: {(domains.Length == 0 ? "(vacío)" : string.Join(", ", domains))}");
         foreach (var problem in ProdEnv.AccessProblems(env).Concat(ProdEnv.CentralLoginProblems(env))) Ui.Warn(problem);
-        Ui.Info("No hay usuarios ni contraseñas aquí: quien tenga un correo de la lista entra como ADMIN en su próximo login por LoginControl; los demás, como USUARIO_GENERAL.");
+        Ui.Info("Quien tenga un correo de la lista entra como ADMIN en su próximo login por LoginControl; los demás, como USUARIO_GENERAL. Si LoginControl falta o no responde, entra el administrador local (tecnm admin password).");
         return (admins, domains);
     }
 

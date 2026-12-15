@@ -95,11 +95,13 @@ public sealed class ContinuousTests : IDisposable
 
     private ChainStore Store => new(_principal);
 
+    private ContinuousPolicy _policy = BackupPlan.Default.Continuo with { Activo = true };
+
     private ContinuousState Cycle(bool second = false, bool secondGone = false)
     {
         var plan = BackupPlan.Default with
         {
-            Continuo = new ContinuousPolicy(true, 7, 5120),
+            Continuo = _policy,
             Destinos = BackupPlan.Default.Destinos with { Segundo = second || secondGone ? _second.Root : null },
         };
         return new ContinuousRunner(_principal, () => second ? _second : null, _src, plan, () => _now).Run();
@@ -215,6 +217,16 @@ public sealed class ContinuousTests : IDisposable
         // El WAL que se usa es solo el posterior al último diferencial.
         Assert.NotNull(Find(_now)!.Differential);
         Assert.True(Find(_now)!.Wal.Count < 24);
+    }
+
+    [Fact]
+    public void Completo_y_diferencial_siguen_los_dias_elegidos()
+    {
+        // martes 15 a las 10:00; completo en jueves y diferencial solo en sábado
+        _policy = _policy with { Completo = DayOfWeek.Thursday, Diferencial = new HashSet<DayOfWeek> { DayOfWeek.Saturday } };
+        Assert.True(Cycle().Ok);
+        Advance(5, TimeSpan.FromDays(1));
+        Assert.Equal(["completo", "completo", "diferencial"], _src.Bases);
     }
 
     [Fact]
@@ -345,7 +357,7 @@ public sealed class ContinuousTests : IDisposable
     [Fact]
     public void Avisos_del_panel_y_estado()
     {
-        var on = BackupPlan.Default with { Continuo = new ContinuousPolicy(true, 7, 5120) };
+        var on = BackupPlan.Default with { Continuo = BackupPlan.Default.Continuo with { Activo = true } };
         bool Warns(BackupPlan p, ContinuousState? s, string text, params HistoryEntry[] h) =>
             BackupPanel.ContinuousNotes(p, s, h, _now).Any(n => n.Tone == Tone.Warning && n.Text.Contains(text));
         var fresh = new ContinuousState(_now, true, null, _now.AddMinutes(-4), null);
@@ -361,30 +373,64 @@ public sealed class ContinuousTests : IDisposable
     [Fact]
     public void Plan_guarda_lo_continuo_y_un_archivo_anterior_lo_deja_apagado()
     {
-        var on = BackupPlan.Default with { Continuo = new ContinuousPolicy(true, 14, 2048) };
-        Assert.Equal(on.Continuo, BackupPlan.FromJson(on.ToJson()).Continuo);
+        var on = BackupPlan.Default with { Continuo = BackupPlan.Default.Continuo with { Activo = true, Dias = 14, TopeMb = 2048, Minutos = 15, Completo = DayOfWeek.Saturday, Diferencial = new HashSet<DayOfWeek>() } };
+        var read = BackupPlan.FromJson(on.ToJson()).Continuo;
+        Assert.Equal(on.Continuo with { Diferencial = read.Diferencial }, read);
+        Assert.Empty(read.Diferencial);
+        var old = BackupPlan.FromJson("""{"continuo":{"activo":true,"dias":7,"topeMb":5120}}""").Continuo; // plan guardado por la versión anterior
+        Assert.True(old is { Activo: true, Minutos: 5, Completo: DayOfWeek.Sunday, Diferencial.Count: 7 });
         Assert.False(BackupPlan.FromJson("{}").Continuo.Activo);
-        Assert.NotEmpty((on with { Continuo = new ContinuousPolicy(true, 0, 100) }).Validate());
+        Assert.NotEmpty((on with { Continuo = on.Continuo with { Minutos = 7 } }).Validate()); // no divide una hora
+        Assert.NotEmpty((on with { Continuo = on.Continuo with { Dias = 0, TopeMb = 100 } }).Validate());
     }
 
     [Fact]
     public void Tarea_de_cinco_minutos_en_windows_y_crontab()
     {
         const string root = @"C:\repos\tecnm";
-        var xml = System.Xml.Linq.XDocument.Parse(BackupSchedule.WindowsContinuousTaskXml(@"C:\Prog & Co\tecnm.exe", root, new DateTime(2026, 12, 14)));
+        var xml = System.Xml.Linq.XDocument.Parse(BackupSchedule.WindowsContinuousTaskXml(@"C:\Prog & Co\tecnm.exe", root, new DateTime(2026, 12, 14), 5));
         string Value(string n) => xml.Descendants().First(e => e.Name.LocalName == n).Value;
         Assert.Equal("PT5M", Value("Interval"));
         Assert.Equal("--headless \"C:\\Prog & Co\\tecnm.exe\" backup continuo run --scheduled", Value("Arguments"));
         Assert.NotEqual(BackupSchedule.TaskName(root), BackupSchedule.ContinuousTaskName(root));
 
         var hourly = BackupSchedule.Crontab("", "/t", "/r", "/l");
-        var both = BackupSchedule.ContinuousCrontab(hourly, "/t", "/r", "/l");
-        Assert.Equal(2, BackupSchedule.ContinuousCrontab(both, "/t", "/r", "/l").Trim().Split('\n').Length);
+        var both = BackupSchedule.ContinuousCrontab(hourly, "/t", "/r", "/l", 5);
+        Assert.Equal(2, BackupSchedule.ContinuousCrontab(both, "/t", "/r", "/l", 15).Trim().Split('\n').Length);
         Assert.True(BackupSchedule.HasContinuousCron(both, "/r"));
         Assert.False(BackupSchedule.HasContinuousCron(both, "/otro"));
         Assert.Equal(CronState.Hourly, BackupSchedule.CronStateOf(both, "/r"));
         Assert.True(BackupSchedule.HasContinuousCron(BackupSchedule.Crontab(both, "/t", "/r", "/l"), "/r")); // reprogramar la horaria no la quita
-        Assert.Equal(hourly, BackupSchedule.ContinuousCrontab(both, null, "/r", ""));
+        Assert.Equal(hourly, BackupSchedule.ContinuousCrontab(both, null, "/r", "", 5));
+    }
+
+    [Fact]
+    public void Opciones_de_lo_continuo_solo_cambian_lo_indicado()
+    {
+        var b = BackupPlan.Default.Continuo;
+        ContinuousPolicy Set(params string[] a) => Deployment.ApplyContinuousArgs(b, CliArgs.Parse(["backup", "continuo", "set", .. a]));
+        var x = Set("--cada", "15", "--completo", "s", "--diferencial", "L,X,V");
+        Assert.Equal((15, b.Dias, b.TopeMb, DayOfWeek.Saturday, 3), (x.Minutos, x.Dias, x.TopeMb, x.Completo, x.Diferencial.Count));
+        Assert.Empty(Set("--diferencial", "off").Diferencial);
+        Assert.Throws<CliException>(() => Set("--completo", "L,M"));
+        Assert.Throws<CliException>(() => Set("--cada", "diez"));
+        Assert.StartsWith("0 * * * * ", BackupSchedule.ContinuousCrontab("", "/t", "/r", "/l", 60));
+        Assert.StartsWith("*/15 * * * * ", BackupSchedule.ContinuousCrontab("", "/t", "/r", "/l", 15));
+    }
+
+    [Fact]
+    public void Actualizar_detecta_documentos_perdidos_o_sin_archivo()
+    {
+        DocRow a = new("a.pdf", 10), b = new("b.pdf", 20), nuevo = new("n.pdf", 30);
+        DocFile F(DocRow r, long? bytes = null) => new(r.StorageKey, bytes ?? r.SizeBytes, _now);
+        var ok = DocumentCheck.Compare([a, b], [a, b, nuevo], [F(a), F(b), F(nuevo), new("suelto.pdf", 1, _now)]);
+        Assert.Empty(ok.Lost);
+        Assert.Empty(ok.NoFile);
+        var bad = DocumentCheck.Compare([a, b], [a, nuevo], [F(a, 9)]);
+        Assert.Equal(["b.pdf"], bad.Lost);
+        Assert.Equal(["a.pdf", "n.pdf"], bad.NoFile);
+        Assert.Equal("Último archivo subido: acta.pdf, hace 12 s. 1 persona guardó algo en los últimos 5 minutos: puede haber gente trabajando.",
+            DocumentCheck.Describe(new UploadActivity(1, "acta.pdf", _now.AddSeconds(-12)), _now));
     }
 
     [Fact]

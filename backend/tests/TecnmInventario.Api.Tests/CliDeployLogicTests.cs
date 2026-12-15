@@ -173,6 +173,19 @@ public class CliDeployLogicTests
     }
 
     [Fact]
+    public void Contrasena_local_la_entiende_la_API_y_update_solo_exige_el_acceso_si_LoginControl_ya_se_captura()
+    {
+        var hash = AdminPassword.Hash("una-clave-de-prueba");
+        Assert.True(TecnmInventario.Api.Modules.Auth.LocalAdminAccess.VerifyPassword("una-clave-de-prueba", hash));
+        Assert.False(TecnmInventario.Api.Modules.Auth.LocalAdminAccess.VerifyPassword("otra-clave-distinta", hash));
+        Assert.NotNull(Deployment.LocalPasswordProblem("corta"));
+        Assert.Null(Deployment.LocalPasswordProblem("una-clave-de-prueba"));
+
+        Assert.False(ProdEnv.CentralStarted(ProdEnv.Parse(ProdEnv.Generate("h"))));
+        Assert.True(ProdEnv.CentralStarted(new Dictionary<string, string> { ["LOGINCONTROL_API_KEY"] = "k" }));
+    }
+
+    [Fact]
     public void LoginControl_cuenta_como_conectado_solo_con_sus_tres_datos()
     {
         var env = new Dictionary<string, string> { ["LOGINCONTROL_BASE_URL"] = "https://login.test", ["LOGINCONTROL_API_KEY"] = "k" };

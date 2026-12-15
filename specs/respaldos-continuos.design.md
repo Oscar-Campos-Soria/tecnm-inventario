@@ -122,9 +122,9 @@ consumo por día.
 | `Retention` | Respetar los documentos de las cadenas y borrar cadenas vencidas |
 | `Syncer`, `Verifier`, `TestRestorer` | Conocer `continuo/`; la prueba semanal reconstruye una hora al azar de los últimos 7 días |
 | `Manifest` | Tipo nuevo `reconstruido`; el formato no cambia y los puntos anteriores siguen sirviendo |
-| `BackupPlan` | Sección `continuo`: activo, días (7), tope de tránsito. Los 5 minutos son fijos (es la tarea programada). **Apagado por omisión** hasta activarlo |
+| `BackupPlan` | Sección `continuo`: activo, días (7), tope de tránsito. También la frecuencia (1, 2, 5, 10, 15, 30 o 60 min; 5 por omisión), el día del completo y las noches con diferencial: `tecnm backup continuo set` o el panel (C). **Apagado por omisión** hasta activarlo |
 | Panel (menú P) | Opción «Continuo», restaurar por fecha y hora, y línea «Se puede volver a: desde … hasta …» |
-| `tecnm status` | Avisos: más de 15 min sin guardar (con la causa), cadena cortada en el último día y prueba fallida. El tránsito al 50 % no se avisa aparte: solo crece si faltan ciclos, y eso ya avisa |
+| `tecnm status` | Avisos: más de 15 min sin guardar, o dos ciclos si corre más espaciado (con la causa), cadena cortada en el último día y prueba fallida. El tránsito al 50 % no se avisa aparte: solo crece si faltan ciclos, y eso ya avisa |
 | Tarea programada | Una segunda, cada 5 minutos, por `conhost --headless`: comprobado que no abre ventana. Las dos trabajan en la carpeta de su clon aunque `TECNM_ROOT` apunte a otro |
 
 ## Pruebas
@@ -146,6 +146,6 @@ consumo por día.
 ## Decisiones aprobadas
 
 1. Volver a cualquier minuto de los últimos **7 días**.
-2. Ciclo cada **5 minutos**.
+2. Ciclo cada **5 minutos** por omisión; quien administra lo cambia.
 3. Si el respaldo se atasca, **se sacrifica la cadena y no la base**.
 4. Completo el domingo y diferencial las demás noches, a la hora del punto nocturno.

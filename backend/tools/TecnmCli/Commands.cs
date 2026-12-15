@@ -31,11 +31,13 @@ internal static class Commands
         ("backup verify [--full]", "Verificar los dos destinos (--full relee todos los archivos) y reparar cada uno desde el otro"),
         ("backup test-restore", "Restaurar el último punto en un contenedor temporal y comprobarlo (producción no se toca)"),
         ("backup pin PUNTO | backup unpin PUNTO", "Fijar un punto (la limpieza no lo borra) o soltarlo"),
-        ("backup continuo [status] | on [--dias N] [--tope MB] | off | run", "Respaldo continuo: ver, encender, apagar o guardar un ciclo ahora (encendido, corre solo cada 5 minutos)"),
+        ("backup continuo [status] | on | off | run", "Respaldo continuo: ver, encender, apagar o guardar un ciclo ahora"),
+        ("backup continuo set [--cada MIN] [--dias N] [--completo D] [--diferencial L,M,X|off] [--tope MB]", "Cada cuántos minutos guarda, días que conserva, día del completo y noches con diferencial (también valen con on)"),
         ("backup reconstruir --hasta \"AAAA-MM-DD HH:MM\"", "Armar un punto con los datos de esa hora, sin tocar producción"),
         ("restore --hasta \"AAAA-MM-DD HH:MM\" --yes", "Reemplazar todos los datos por los que había a esa hora (saca un punto de seguridad antes)"),
         ("restore --backup PUNTO --yes", "Reemplazar todos los datos por un punto (saca uno de seguridad antes)"),
         ("admin [--admin-emails A,B] [--domains D,E]", "Ver o cambiar quién entra como ADMIN (correos) y los dominios permitidos; todos entran por LoginControl"),
+        ("admin password | admin password remove --yes", "Contraseña del administrador local (se pide dos veces; con la entrada redirigida, una línea): entra sin LoginControl o mientras no responde"),
         ("cert [status] | cert trust | cert renew --yes | cert help", "Certificado HTTPS; trust = confiar en la CA en este equipo (Windows)"),
         ("schedule-backup", "Crear o actualizar la tarea que despierta cada hora el respaldo programado"),
         ("ports | ports set --web N --api N [--db N|off] --yes", "Ver o elegir los puertos de pantallas, API y base de datos"),
@@ -163,21 +165,23 @@ internal static class Commands
                 return new CommandResult(new BackupRunner(d, scheduledPlan).RunScheduled(DateTimeOffset.Now) == ExitCodes.Ok);
             case "backup" when args.Sub == "continuo":
                 NoMoreWords(args, 3);
-                int? Number(string option) => args.Get(option) is not { } v ? null
-                    : int.TryParse(v, out var parsed) ? parsed : throw CliException.Usage($"--{option}: un número.");
                 switch (args.Words.Count > 2 ? args.Words[2] : "status")
                 {
                     case "status":
                         var info = d.Continuous();
                         if (!Ui.Json) foreach (var line in Tui.BackupPanel.ContinuousLines(info, DateTimeOffset.Now)) Ui.Info(line);
                         return new CommandResult(true, info);
-                    case "on": return new CommandResult(d.ContinuousOn(Number("dias"), Number("tope")));
+                    case "on": return new CommandResult(d.ContinuousOn(Deployment.ApplyContinuousArgs(d.LoadSavedPlan().Continuo, args)));
+                    case "set":
+                        if (!ContinuousOptions.Any(args.Has))
+                            throw CliException.Usage($"backup continuo set: indica al menos una opción (--{string.Join(", --", ContinuousOptions)}).");
+                        return new CommandResult(d.ContinuousSet(Deployment.ApplyContinuousArgs(d.LoadSavedPlan().Continuo, args)));
                     case "off": return new CommandResult(d.ContinuousOff());
                     case "run":
                         if (args.Has("scheduled") && OperatingSystem.IsWindows()) LowerOwnPriority();
                         return new CommandResult(d.ContinuousCycle());
                 }
-                throw CliException.Usage("backup continuo: usa status, on, off o run.");
+                throw CliException.Usage("backup continuo: usa status, on, set, off o run.");
             case "backup" when args.Sub == "reconstruir":
                 NoMoreWords(args, 2);
                 var rebuilt = d.Rebuild(Deployment.ParseMoment(args.Require("hasta", "fecha y hora AAAA-MM-DD HH:MM"), DateTimeOffset.Now));
@@ -200,6 +204,16 @@ internal static class Commands
                 var chosen = args.Require("backup", "fecha del respaldo; consúltalas con tecnm backup list");
                 RequireYes(args, $"Restaurar reemplaza TODOS los datos actuales por los del respaldo {chosen}.");
                 return new CommandResult(d.Restore(chosen));
+            case "admin" when args.Sub == "password":
+                NoMoreWords(args, 3);
+                if (args.Words.Count == 3)
+                {
+                    if (args.Words[2] != "remove") throw CliException.Usage("admin password: usa admin password o admin password remove --yes.");
+                    RequireYes(args, "Sin contraseña, el administrador local solo entrará desde el servidor.");
+                    return new CommandResult(d.SetLocalPassword(null));
+                }
+                return new CommandResult(d.SetLocalPassword(Console.IsInputRedirected ? (Console.In.ReadLine() ?? "").TrimEnd('\r')
+                    : AskLocalPassword() ?? throw CliException.Usage("Las contraseñas no coinciden; no se cambió nada.")));
             case "admin":
                 NoMoreWords(args, 1);
                 if (args.Get("admin-emails") is null && args.Get("domains") is null)
@@ -282,6 +296,13 @@ internal static class Commands
         throw CliException.Usage($"Comando desconocido: {args.Command}.");
     }
 
+    /// <summary>La pide dos veces; null si no coinciden.</summary>
+    internal static string? AskLocalPassword()
+    {
+        var password = Ui.Secret($"Contraseña nueva (mínimo {Deployment.MinLocalPassword} caracteres)");
+        return Deployment.LocalPasswordProblem(password) is null && Ui.Secret("Repítela") != password ? null : password;
+    }
+
     private static CommandResult AiKeys(CliArgs args, Deployment d)
     {
         var action = args.Words.Count > 2 ? args.Words[2] : throw CliException.Usage("ai keys: usa list, add <proveedor> o remove <proveedor>.");
@@ -309,6 +330,7 @@ internal static class Commands
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { }
     }
 
+    private static readonly string[] ContinuousOptions = ["cada", "dias", "completo", "diferencial", "tope"];
     private static readonly string[] PlanOptions =
         ["hora", "dias", "extra", "diarios", "semanales", "mensuales", "principal", "segundo", "cpu", "posponer", "prioridad"];
 

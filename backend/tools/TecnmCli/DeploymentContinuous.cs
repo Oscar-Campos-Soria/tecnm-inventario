@@ -8,7 +8,7 @@ namespace TecnmCli;
 internal sealed record ContinuousWindow(DateTimeOffset Desde, DateTimeOffset Hasta);
 
 /// <summary>Estado del respaldo continuo para "tecnm backup continuo" y el panel. Ventanas: periodos a los que se puede volver.</summary>
-internal sealed record ContinuousInfo(bool Activo, bool Programado, int Dias, ContinuousState? Ultimo, IReadOnlyList<ContinuousWindow> Ventanas, long Bytes);
+internal sealed record ContinuousInfo(bool Activo, bool Programado, int Dias, int Minutos, string Completo, string Diferencial, ContinuousState? Ultimo, IReadOnlyList<ContinuousWindow> Ventanas, long Bytes);
 
 /// <summary>Respaldo continuo (specs/respaldos-continuos.design.md): encender, apagar, un ciclo, y volver a una fecha y hora.</summary>
 internal sealed partial class Deployment
@@ -29,7 +29,8 @@ internal sealed partial class Deployment
         var plan = ReadBackupPlan();
         // El principal manda; con él ausente se ve lo que tenga el segundo.
         var store = BackupDestinations(plan, touchSecond: true).Select(x => new ChainStore(x.Dest)).FirstOrDefault();
-        return new ContinuousInfo(plan.Continuo.Activo, ContinuousScheduled(), plan.Continuo.Dias, store?.ReadState(),
+        return new ContinuousInfo(plan.Continuo.Activo, ContinuousScheduled(), plan.Continuo.Dias, plan.Continuo.Minutos,
+            DayLetters([plan.Continuo.Completo]), DayLetters(plan.Continuo.Diferencial), store?.ReadState(),
             store is null ? [] : [.. store.Windows().Select(w => new ContinuousWindow(w.Desde, w.Hasta))], store?.Bytes() ?? 0);
     }
 
@@ -37,14 +38,33 @@ internal sealed partial class Deployment
     internal ContinuousState? ContinuousLast(BackupPlan plan) =>
         BackupDestinations(plan, touchSecond: false).Select(x => new ChainStore(x.Dest).ReadState()).FirstOrDefault();
 
-    public bool ContinuousOn(int? days, int? capMb)
+    private static string DayLetters(IEnumerable<DayOfWeek> days) =>
+        string.Join(',', BackupPlan.DayOrder.Where(days.Contains).Select(d => BackupPlan.Letters[Array.IndexOf(BackupPlan.DayOrder, d)]));
+
+    /// <summary>Plan guardado con esa política, o CliException si algún valor no es válido (no se guardó nada).</summary>
+    private BackupPlan WithContinuous(ContinuousPolicy policy)
+    {
+        var wanted = LoadSavedPlan() with { Continuo = policy };
+        return wanted.Validate() is { Count: > 0 } errors
+            ? throw new CliException(ExitCodes.Usage, "BACKUP_PLAN_INVALID", string.Join(" ", errors), "Corrige el valor y repite; no se guardó nada.")
+            : wanted;
+    }
+
+    /// <summary>Cambia las opciones sin encender ni apagar. Encendido, la tarea se reprograma con la frecuencia nueva.</summary>
+    public bool ContinuousSet(ContinuousPolicy policy)
+    {
+        var wanted = WithContinuous(policy with { Activo = LoadSavedPlan().Continuo.Activo });
+        if (wanted.Continuo.Activo && !ScheduleContinuous(wanted.Continuo.Minutos)) return false;
+        SaveBackupPlan(wanted);
+        Ui.Ok("Opciones del respaldo continuo guardadas." + (wanted.Continuo.Activo ? " Valen desde el siguiente ciclo." : " Valen cuando lo enciendas."));
+        return true;
+    }
+
+    public bool ContinuousOn(ContinuousPolicy policy)
     {
         Ui.Title("Encender el respaldo continuo");
         Ready();
-        var saved = LoadSavedPlan();
-        var wanted = saved with { Continuo = new ContinuousPolicy(true, days ?? saved.Continuo.Dias, capMb ?? saved.Continuo.TopeMb) };
-        if (wanted.Validate() is { Count: > 0 } errors)
-            throw new CliException(ExitCodes.Usage, "BACKUP_PLAN_INVALID", string.Join(" ", errors), "Corrige el valor y repite; no se guardó nada.");
+        var wanted = WithContinuous(policy with { Activo = true });
         var plan = LoadBackupPlan() with { Continuo = wanted.Continuo };
         if (!new DockerContinuousSource(this, plan, ApiRunning).ArchivingEnabled()) throw DockerContinuousSource.NotReady();
         var dest = OpenForPoint(plan, RepoId(plan));
@@ -52,9 +72,9 @@ internal sealed partial class Deployment
             throw new CliException(ExitCodes.NotReady, "BACKUP_DEST_UNAVAILABLE", "El respaldo continuo necesita el destino principal, y no está disponible.",
                 "Conecta el disco o corrige el plan (tecnm backup plan).");
         ProtectBackupDir(dest);
-        if (!ScheduleContinuous()) return false;
+        if (!ScheduleContinuous(plan.Continuo.Minutos)) return false;
         SaveBackupPlan(wanted);
-        Ui.Ok($"Encendido: un ciclo cada 5 minutos; se podrá volver a cualquier minuto de los últimos {plan.Continuo.Dias} días.");
+        Ui.Ok($"Encendido: un ciclo cada {plan.Continuo.Minutos} min; se podrá volver a cualquier minuto de los últimos {plan.Continuo.Dias} días.");
         if (plan.Destinos.Segundo is null) Ui.Warn("Sin segundo destino, lo continuo protege de errores, no de perder el disco: agrega uno (panel de respaldos, opción 4).");
         return ContinuousCycle();
     }
@@ -184,15 +204,15 @@ internal sealed partial class Deployment
         ? Shell.Capture("schtasks", ["/Query", "/TN", ContinuousTaskName]).Code == 0
         : BackupSchedule.HasContinuousCron(Shell.Capture("crontab", ["-l"]).Output, Root);
 
-    private bool ScheduleContinuous()
+    private bool ScheduleContinuous(int minutes)
     {
         var exe = PublishedExe();
         if (OperatingSystem.IsWindows())
         {
-            if (!CreateTask(ContinuousTaskName, BackupSchedule.WindowsContinuousTaskXml(exe, Root, DateTime.Today))) return false;
+            if (!CreateTask(ContinuousTaskName, BackupSchedule.WindowsContinuousTaskXml(exe, Root, DateTime.Today, minutes))) return false;
         }
-        else if (!WriteCrontab(c => BackupSchedule.ContinuousCrontab(c, exe, Root, Path.Combine(BackupDir, "respaldo.log")))) return false;
-        Ui.Ok("Tarea de cada 5 minutos programada.");
+        else if (!WriteCrontab(c => BackupSchedule.ContinuousCrontab(c, exe, Root, Path.Combine(BackupDir, "respaldo.log"), minutes))) return false;
+        Ui.Ok($"Tarea de cada {minutes} min programada.");
         return true;
     }
 
@@ -201,8 +221,8 @@ internal sealed partial class Deployment
         if (!ContinuousScheduled()) return;
         var ok = OperatingSystem.IsWindows()
             ? Shell.Capture("schtasks", ["/Delete", "/F", "/TN", ContinuousTaskName]).Code == 0
-            : WriteCrontab(c => BackupSchedule.ContinuousCrontab(c, null, Root, ""));
-        if (!ok) Ui.Warn("No se pudo quitar la tarea de cada 5 minutos; con el plan apagado no hace nada.");
+            : WriteCrontab(c => BackupSchedule.ContinuousCrontab(c, null, Root, "", 5));
+        if (!ok) Ui.Warn("No se pudo quitar la tarea del respaldo continuo; con el plan apagado no hace nada.");
     }
 
     private static string PublishedExe() =>

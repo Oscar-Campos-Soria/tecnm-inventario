@@ -76,3 +76,20 @@ Corregido durante las pruebas:
 
 Sin probar: Linux (crontab y permisos), USB real, apagón y un domingo real (el cambio de cadena está en las pruebas
 automáticas).
+
+## Actualizar con subidas en curso (2026-12-15)
+
+Instalación aislada con imágenes propias, de la versión `bc5ebf0` a esta. Seis clientes suben PDF de 40 KB a 4.9 MB sin
+parar; al final se compara el SHA-256 de cada archivo confirmado con el que quedó en disco.
+
+| Escenario | Resultado |
+|---|---|
+| `update` bajo carga, tres veces | 1,665 subidas confirmadas, 0 perdidas o dañadas; 0 filas sin archivo; corte de 15 a 17 s |
+| Subida de 20 s al detener la API, plazo anterior de 10 s | Se corta y no se guarda |
+| La misma subida, plazo nuevo de 40 s | Termina y responde 201 |
+| Un script SQL falla a media actualización | Vuelve la API anterior, código de salida 1, documentos completos |
+| Falta un archivo antes de empezar | `update` se niega y no toca nada |
+| Opciones del continuo | `--cada 7` se rechaza; la tarea de Windows quedó en 10 min y en 1 h según lo pedido |
+
+Corregido durante las pruebas: `update` reiniciaba la base con la API todavía atendiendo, y 6 subidas recibieron error 500.
+Ahora detiene primero la API.

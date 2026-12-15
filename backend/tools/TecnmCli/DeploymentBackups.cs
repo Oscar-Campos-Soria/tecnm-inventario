@@ -12,6 +12,28 @@ internal sealed partial class Deployment
 
     internal string PlanPath => PlanFile;
 
+    private static HashSet<DayOfWeek> ParseDays(string option, string text)
+    {
+        var letters = text.Split(',').Select(x => x.Trim().ToUpperInvariant()).ToList();
+        if (letters.Any(l => l.Length != 1 || !BackupPlan.Letters.Contains(l[0])))
+            throw CliException.Usage($"--{option}: «{text}»: usa letras L M X J V S D separadas por comas (L,M,X).");
+        return letters.Select(l => BackupPlan.DayOrder[BackupPlan.Letters.IndexOf(l[0])]).ToHashSet();
+    }
+
+    /// <summary>Opciones de "backup continuo on|set"; solo cambia lo que se indica. Los límites los revisa BackupPlan.Validate.</summary>
+    internal static ContinuousPolicy ApplyContinuousArgs(ContinuousPolicy b, CliArgs a)
+    {
+        int Int(string option, int current) => a.Get(option) is not { } v ? current
+            : int.TryParse(v.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) ? n : throw CliException.Usage($"--{option}: «{v}» no es un número entero.");
+        var full = a.Get("completo") is { } c ? ParseDays("completo", c) : [b.Completo];
+        if (full.Count != 1) throw CliException.Usage("--completo: un solo día (D).");
+        return b with
+        {
+            Minutos = Int("cada", b.Minutos), Dias = Int("dias", b.Dias), TopeMb = Int("tope", b.TopeMb), Completo = full.Single(),
+            Diferencial = a.Get("diferencial") is not { } x ? b.Diferencial : x.Trim() is "" or "off" ? new HashSet<DayOfWeek>() : ParseDays("diferencial", x),
+        };
+    }
+
     /// <summary>
     /// Opciones de "backup plan set" sobre el plan base. Solo cambia lo que se indica. Un valor mal escrito es
     /// CliException de uso (nunca FormatException); los límites (retención ≥ 1, CPU 10-100…) los revisa SaveBackupPlan.
@@ -25,14 +47,7 @@ internal sealed partial class Deployment
         static int Int(CliArgs a, string option, int current) => a.Get(option) is not { } v ? current
             : int.TryParse(v.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) ? n : throw Bad(option, $"«{v}» no es un número entero.");
 
-        var dias = b.Nocturno.Dias;
-        if (a.Get("dias") is { } d)
-        {
-            var letters = d.Split(',').Select(x => x.Trim().ToUpperInvariant()).ToList();
-            if (letters.Any(l => l.Length != 1 || !BackupPlan.Letters.Contains(l[0])))
-                throw Bad("dias", $"«{d}»: usa letras L M X J V S D separadas por comas (L,M,X).");
-            dias = letters.Select(l => BackupPlan.DayOrder[BackupPlan.Letters.IndexOf(l[0])]).ToHashSet();
-        }
+        var dias = a.Get("dias") is { } d ? ParseDays("dias", d) : b.Nocturno.Dias;
         var extra = a.Get("extra") is not { } e ? b.PuntosExtra
             : e.Trim() is "" or "off" ? []
             : e.Split(',').Select(t => Time("extra", t)).Distinct().Order().ToList();

@@ -32,6 +32,8 @@ internal sealed class DockerBackupSource(Deployment d, ResourcePolicy r, bool ap
             "-U", env["POSTGRES_USER"], "-d", env["POSTGRES_DB"], "-c", sql);
     }
 
+    internal string Query(string sql) => Text(Psql(sql));
+
     internal const string MarkerSql = "SELECT (SELECT coalesce(max(audit_log_id), 0) FROM inventario.audit_log), (SELECT count(*) FROM inventario.documents)";
     internal const string DocumentsSql = "SELECT storage_key, size_bytes FROM inventario.documents";
 

@@ -26,7 +26,7 @@ internal static class Menu
         new("P", "Panel de respaldos", "Respaldos", "backup plan [show|set …]", "Horarios, retención, destinos y recursos; historial, verificación, prueba de restauración y avisos."),
         new("9", "Instalar por primera vez", "Instalación", "install --host <ip>", "Crea la configuración, el certificado y los contenedores."),
         new("5", "Actualizar versión", "Instalación", "update --yes", "Respalda, reconstruye con el código de esta carpeta y reinicia.", Danger: true),
-        new("8", "Administradores y dominios de correo", "Instalación", "admin [--admin-emails A,B] [--domains D]", "Quién entra como administrador y qué correos se aceptan."),
+        new("8", "Administradores y dominios de correo", "Instalación", "admin [--admin-emails A,B] [--domains D] | admin password", "Quién entra como administrador, qué correos se aceptan y la contraseña de respaldo."),
         new("O", "Configuración de puertos", "Instalación", "ports | ports set --web N --api N --db N --yes", "Puertos de la web, la API y la base de datos."),
         new("C", "Certificado HTTPS", "Instalación", "cert status | cert trust | cert renew --yes | cert help", "Vigencia, renovación y cómo confiar en él."),
         new("I", "Asistente IA", "Instalación", "ai status | ai install | ai test | ai disable", "Tecsito: proveedores, claves y prueba."),
@@ -118,6 +118,7 @@ internal static class Menu
                 return Ui.Confirm("El sistema deja de responder mientras reinicia. ¿Continuar?", danger: true) ? Result(d.Restart()) : Outcome.Back;
             case "4": return Logs(d);
             case "5":
+                if (d.ActivityNote() is { } activity) Ui.Info(activity);
                 return Ui.Confirm($"Se respalda, se reconstruyen las imágenes con {d.PendingCommit() ?? "el código actual"} y se reinicia. ¿Continuar?", danger: true)
                     ? Result(d.Update()) : Outcome.Back;
             case "6":
@@ -205,11 +206,34 @@ internal static class Menu
 
     private static Outcome Admins(Deployment d)
     {
-        d.ShowAccess();
-        if (!Ui.Confirm("¿Cambiarlos?")) return Outcome.Back;
-        var emails = Ui.Ask("Correos de los administradores (separados por comas; vacío = no cambiar)");
-        var domains = Ui.Ask("Dominios de correo permitidos (separados por comas; vacío = no cambiar)");
-        return Result(d.SetAccess(emails.Length == 0 ? null : emails, domains.Length == 0 ? null : domains));
+        MenuItem[] items =
+        [
+            new("1", "Cambiar correos y dominios", "LoginControl", "admin --admin-emails A,B --domains D"),
+            new("2", "Crear o cambiar la contraseña", "Administrador local", "admin password", "Para entrar si LoginControl no está conectado o no responde."),
+            new("3", "Quitar la contraseña", "Administrador local", "admin password remove --yes", Danger: true),
+            new("0", "Regresar", " "),
+        ];
+        // El menú ocupa toda la pantalla: lo que hay configurado va dentro de él.
+        var (admins, domainsNow) = d.ShowAccess();
+        Note[] info =
+        [
+            new(admins.Length == 0 ? "Sin correos de administrador" : $"Administradores: {string.Join(", ", admins)}", admins.Length == 0 ? Tone.Warning : Tone.Text),
+            new(domainsNow.Length == 0 ? "Sin dominios de correo" : $"Dominios: {string.Join(", ", domainsNow)}", domainsNow.Length == 0 ? Tone.Warning : Tone.Text),
+        ];
+        switch (Ui.Choose("Administradores", items, info))
+        {
+            case "1":
+                var emails = Ui.Ask("Correos de los administradores (separados por comas; vacío = no cambiar)");
+                var domains = Ui.Ask("Dominios de correo permitidos (separados por comas; vacío = no cambiar)");
+                return emails.Length + domains.Length == 0 ? Outcome.Back
+                    : Result(d.SetAccess(emails.Length == 0 ? null : emails, domains.Length == 0 ? null : domains));
+            case "2":
+                if (Commands.AskLocalPassword() is { } password) return Result(d.SetLocalPassword(password));
+                Ui.Error("No coinciden; no se cambió nada.");
+                return Outcome.Failed;
+            case "3": return Ui.Confirm("¿Quitarla? Sin LoginControl solo se entrará desde el servidor (opción E).") ? Result(d.SetLocalPassword(null)) : Outcome.Done;
+            default: return Outcome.Back;
+        }
     }
 
     /// <summary>
