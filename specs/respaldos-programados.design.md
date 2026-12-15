@@ -30,7 +30,7 @@ ceder ante los demás procesos y no repetir trabajo.
 ## No objetivos
 
 - Subir a la nube, cifrar los respaldos o avisar por correo cuando uno falla (se pueden agregar después).
-- Recuperación a un instante exacto (PITR con WAL): el grano es el punto de respaldo.
+- Recuperación a un instante exacto (PITR con WAL): el grano es el punto de respaldo. Propuesta aparte: `specs/respaldos-continuos.design.md`.
 - Respaldar la configuración (`.env.prod`, certificados): ya tiene su propio flujo en el CLI.
 
 ## Anti-objetivos (lo que haría fracasar el diseño aunque "funcione")
