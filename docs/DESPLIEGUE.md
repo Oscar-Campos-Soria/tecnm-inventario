@@ -81,7 +81,7 @@ cookies son de primera parte.
 - Si hay un proxy con su propio límite de cuerpo, debe permitir al menos 5 MB + 64 KB;
   si no, el proxy responderá 413 antes que la API.
 - Los archivos **nunca se borran físicamente** (regla 20): un documento "borrado" es un
-  borrado lógico y su archivo se conserva. Incluye la carpeta en los respaldos.
+  borrado lógico y su archivo se conserva. Los respaldos del CLI `tecnm` la incluyen (sección 11).
 - Documentos subidos antes del Lote 5: se siguen descargando. Su tipo nunca se verificó
   por contenido y su nombre pudo guardarse crudo; la descarga sanitiza el nombre.
 
@@ -154,3 +154,29 @@ curl -sI https://<servidor>/api/auth/providers
 Debe incluir `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: no-referrer`, `Cache-Control: no-store` y, por HTTPS,
 `Strict-Transport-Security`.
+
+## 11. Respaldos
+
+El CLI `tecnm` toma **puntos de recuperación** (base completa + documentos, verificados por SHA-256). Detalle en
+`specs/deployment.spec.md` (sección "Respaldos") y el diseño en `specs/respaldos-programados.design.md`.
+
+- **Tarea horaria:** el instalador crea una tarea que despierta cada hora `tecnm backup run --scheduled`; el plan
+  decide qué toca (punto si hubo cambios, copia al segundo destino, verificación, prueba de restauración). Si falta:
+  `tecnm schedule-backup` o el panel (menú **P**). Docker debe estar encendido.
+- **Plan por omisión** (`database/respaldos.json`, no se versiona): punto nocturno a las 02:00 todos los días; se
+  conservan todo lo de 48 h, 7 diarios, 4 semanales y 6 mensuales; verificación completa el domingo 04:00 y prueba de
+  restauración el domingo 04:30; prioridad baja, pospone si la CPU pasa de 70 % (hasta 60 min).
+- **Cambiarlo:** menú **P** (listas de selección; nada se teclea salvo las rutas) o
+  `tecnm backup plan set --hora 03:00 --dias L,M,X,J,V --segundo \\nas\tecnm`; `tecnm backup plan show --json` lo
+  muestra. Se valida antes de guardar: un valor o destino inválido no se guarda.
+- **Segundo destino (recomendado):** un disco externo o una carpeta de red recibe una copia de todos los puntos. Usa
+  la ruta UNC (`\\servidor\recurso\carpeta`), no una unidad mapeada (`Z:`), que la tarea programada puede no ver; si
+  el recurso pide usuario, el panel lo guarda con `cmdkey` (la contraseña nunca queda en el plan). Si cambias el disco
+  principal por uno nuevo: `tecnm backup init`.
+- **Revisar:** `tecnm status` y el panel avisan si no hay punto en más de 26 h, si la copia al segundo destino está
+  atrasada (al agregar un segundo destino, hasta la primera copia), si la prueba de restauración falló o tiene más de
+  14 días, si la última verificación halló puntos dañados o si la limpieza no terminó. `tecnm status` solo mira el
+  destino principal (no espera a una carpeta de red caída). `tecnm backup list` muestra los puntos; `tecnm backup verify --full` relee todo y repara desde el otro
+  destino; `tecnm backup test-restore` prueba el último punto en un contenedor temporal.
+- **Restaurar:** `tecnm restore --backup <punto> --yes` (antes toma un punto de seguridad). Sin el CLI, cada punto
+  trae un `LEEME.txt` con el procedimiento manual.

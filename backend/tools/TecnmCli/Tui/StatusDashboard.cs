@@ -22,10 +22,11 @@ internal static class StatusDashboard
             s.CertificateDaysLeft is not { } days ? new(Health.Off, "Certificado", "no hay")
                 : new(days < 30 ? Health.Warning : Health.Up, "Certificado", days < 0 ? "vencido" : $"vence en {days} días"),
             s.LastBackup is null ? new(s.Installed ? Health.Warning : Health.Off, "Último respaldo", "ninguno")
-                : new(s.BackupScheduled && BackupSchedule.IsStale(s.LastBackup, DateTime.Now) ? Health.Warning : Health.Up,
-                    "Último respaldo", BackupDashboard.Date(s.LastBackup)),
-            s.BackupScheduled ? new(Health.Up, "Respaldo diario", "programado (02:00)")
-                : new(s.Installed ? Health.Warning : Health.Off, "Respaldo diario", "no programado: opción P"),
+                : new(s.BackupWarnings is { Count: > 0 } ? Health.Warning : Health.Up, "Último respaldo", BackupDashboard.Date(s.LastBackup)),
+            s.BackupScheduled ? new(Health.Up, "Respaldo programado", "cada hora, según el plan (opción P)")
+                : new(s.Installed ? Health.Warning : Health.Off, "Respaldo programado", "no: opción P"),
+            // Avisos del panel de respaldos (sin punto, copia atrasada, prueba, dañados, limpieza).
+            .. (s.BackupWarnings ?? []).Select(w => new Row(Health.Warning, "Aviso de respaldo", w)),
         ];
     }
 
