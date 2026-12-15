@@ -68,7 +68,9 @@ internal static class BackupFiles
     }
 }
 
-/// <summary>Respaldo diario de las 02:00: la tarea de Windows y el aviso de que no ha corrido.</summary>
+internal enum CronState { None, Legacy, Hourly }
+
+/// <summary>Respaldo programado: la tarea horaria (Windows y crontab) y el aviso de que no ha corrido.</summary>
 internal static class BackupSchedule
 {
     /// <summary>Más de un día y un margen sin respaldo nuevo: la tarea programada no está corriendo.</summary>
@@ -88,11 +90,12 @@ internal static class BackupSchedule
     public static string WindowsTaskXml(string exe, string root, DateTime today) => $"""
         <?xml version="1.0" encoding="UTF-16"?>
         <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-          <RegistrationInfo><Description>Respaldo diario de TecNM Inventario (tecnm respaldar).</Description></RegistrationInfo>
+          <RegistrationInfo><Description>Respaldo programado de TecNM Inventario (tecnm backup run --scheduled).</Description></RegistrationInfo>
           <Triggers>
             <CalendarTrigger>
-              <StartBoundary>{today:yyyy-MM-dd}T02:00:00</StartBoundary>
+              <StartBoundary>{today:yyyy-MM-dd}T00:00:00</StartBoundary>
               <Enabled>true</Enabled>
+              <Repetition><Interval>PT1H</Interval><Duration>P1D</Duration></Repetition>
               <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
             </CalendarTrigger>
           </Triggers>
@@ -106,18 +109,75 @@ internal static class BackupSchedule
             <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
             <AllowStartOnDemand>true</AllowStartOnDemand>
             <Enabled>true</Enabled>
-            <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>
+            <ExecutionTimeLimit>PT4H</ExecutionTimeLimit>
             <RestartOnFailure><Interval>PT15M</Interval><Count>3</Count></RestartOnFailure>
           </Settings>
           <Actions Context="Author">
             <Exec>
               <Command>{SecurityElement.Escape(exe)}</Command>
-              <Arguments>respaldar</Arguments>
+              <Arguments>backup run --scheduled</Arguments>
               <WorkingDirectory>{SecurityElement.Escape(root)}</WorkingDirectory>
             </Exec>
           </Actions>
         </Task>
         """;
+
+    /// <summary>
+    /// Crontab nuevo: quita de ESTE clon (TECNM_ROOT=raíz) la línea diaria de antes (" respaldar") y la horaria si ya
+    /// estaba, y agrega la horaria con prioridad baja. Las líneas de otros clones no se tocan.
+    /// Rutas entre comillas simples y % escapado: en crontab un % sin escapar corta el comando.
+    /// </summary>
+    public static string Crontab(string current, string exe, string root, string log)
+    {
+        var keep = current.StartsWith("no crontab", StringComparison.OrdinalIgnoreCase) ? [] : current.Split('\n')
+            .Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0 && LineState(l, root) == CronState.None);
+        return string.Concat(keep.Select(l => l + "\n"))
+            + $"0 * * * * TECNM_ROOT={CronQuote(root)} nice -n 19 $(command -v ionice >/dev/null && echo ionice -c3) {CronQuote(exe)} backup run --scheduled >> {CronQuote(log)} 2>&1\n";
+    }
+
+    /// <summary>Nombre del formato anterior, compartido por todos los clones del equipo.</summary>
+    public const string SharedTaskName = "TecNM Inventario respaldo";
+
+    /// <summary>
+    /// Una tarea por clon: "TecNM Inventario respaldo (carpeta abc123)". El hash corto de la ruta completa distingue dos
+    /// clones con el mismo nombre de carpeta; la misma carpeta da siempre el mismo nombre.
+    /// </summary>
+    public static string TaskName(string root)
+    {
+        var full = NormalizeDir(root);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(full.ToLowerInvariant())))[..6];
+        return $"{SharedTaskName} ({full[(full.LastIndexOf('\\') + 1)..]} {hash})";
+    }
+
+    /// <summary>
+    /// ¿La tarea (XML de schtasks /Query /XML) es de este clon? Sí si su WorkingDirectory es la raíz; en el formato más
+    /// viejo, sin WorkingDirectory, si el exe está dentro de la raíz. Ante la duda, no: nunca se borra la de otro clon.
+    /// </summary>
+    public static bool TaskIsFor(string taskXml, string root)
+    {
+        System.Xml.Linq.XDocument doc;
+        try { doc = System.Xml.Linq.XDocument.Parse(taskXml.Trim()); }
+        catch (System.Xml.XmlException) { return false; }
+        string? Value(string name) => doc.Descendants().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim().Trim('"');
+        var mine = NormalizeDir(root);
+        if (Value("WorkingDirectory") is { Length: > 0 } wd) return string.Equals(NormalizeDir(wd), mine, StringComparison.OrdinalIgnoreCase);
+        return Value("Command") is { Length: > 0 } cmd
+            && NormalizeDir(cmd).StartsWith(mine + '\\', StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Solo Windows (Programador de tareas): se compara como texto, sin depender del sistema donde corren las pruebas.
+    private static string NormalizeDir(string path) => path.Trim().Replace('/', '\\').TrimEnd('\\');
+
+    /// <summary>Qué tiene el crontab para este clon: nada, la línea horaria o la diaria del formato anterior.</summary>
+    public static CronState CronStateOf(string crontab, string root) =>
+        crontab.Split('\n').Select(l => LineState(l, root)).DefaultIfEmpty(CronState.None).Max();
+
+    private static CronState LineState(string line, string root) =>
+        line.Contains($"TECNM_ROOT={CronQuote(root)} ", StringComparison.Ordinal) && line.Contains(" backup run --scheduled", StringComparison.Ordinal) ? CronState.Hourly
+        : line.Contains($"TECNM_ROOT=\"{root}\" ", StringComparison.Ordinal) && line.Contains(" respaldar", StringComparison.Ordinal) ? CronState.Legacy
+        : CronState.None;
+
+    private static string CronQuote(string s) => "'" + s.Replace("'", @"'\''").Replace("%", @"\%") + "'";
 }
 
 /// <summary>database/.env.prod: generación con secretos aleatorios y validación.</summary>

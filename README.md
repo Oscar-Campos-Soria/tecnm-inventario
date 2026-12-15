@@ -51,7 +51,7 @@ El instalador hace todo sin pedirte datos de acceso; esos se capturan [después 
 1. Revisa Docker y compila el comando `tecnm`.
 2. Genera secretos aleatorios y un certificado HTTPS con una CA propia.
 3. Levanta la base de datos, la API y las pantallas, y aplica el esquema.
-4. **Programa el respaldo diario** de las 02:00.
+4. **Programa los respaldos** (una tarea que despierta cada hora y sigue el plan; por omisión, un punto a las 02:00).
 
 Al terminar entra a **https://localhost:6010**. *(Este camino es para usar o desplegar el sistema. Si vas a
 programar, ve a [Desarrollo](#desarrollo): ahí no necesitas esta instalación.)* En un servidor, cambia `localhost` por su IP o nombre
@@ -164,11 +164,11 @@ levantado:
 | Iniciar · detener · reiniciar | `tecnm start` · `tecnm stop` · `tecnm restart` |
 | Ver logs | `tecnm logs --tail 200` |
 | **Actualizar** después de `git pull` | `tecnm update --yes` (respalda antes) |
-| Respaldar · listar · restaurar | `tecnm backup` · `tecnm backup list` · `tecnm restore --backup <fecha> --yes` |
+| Respaldar · listar · restaurar | `tecnm backup` · `tecnm backup list` · `tecnm restore --backup <punto> --yes` |
 | Elegir los puertos | `tecnm ports` · `tecnm ports set --web 6010 --api 6011 --db 5435 --yes` |
 | Ver o cambiar quién es ADMIN | `tecnm admin` · `tecnm admin --admin-emails a@x.mx,b@x.mx --domains x.mx` (se aplica en el próximo login) |
 | Certificado HTTPS | `tecnm cert` · `tecnm cert trust` · `tecnm cert renew --yes` · `tecnm cert help` |
-| Programar el respaldo diario | `tecnm schedule-backup` (el instalador ya lo hace) |
+| Programar los respaldos · cambiar el plan | `tecnm schedule-backup` (el instalador ya lo hace) · menú **P** o `tecnm backup plan set …` |
 | Asistente IA | `tecnm ai install` · `status` · `test` · `disable` |
 | Hablar con Tecsito en la terminal | `tecnm tecsito` (Esc para salir; mientras LoginControl no esté conectado) |
 | API keys de la IA | `tecnm ai keys list` · `add <proveedor>` · `remove <proveedor>` (piden un código de ADMIN: Perfil → Generar código para la CLI) |
@@ -182,11 +182,13 @@ Detalle de cada comando: [`specs/deployment.spec.md`](specs/deployment.spec.md).
 
 ### Respaldos
 
-`tecnm backup` guarda la base de datos (`pg_dump`) y los documentos en `database/backups/`, y conserva los últimos
-14. El instalador programa uno diario a las 02:00 (Programador de tareas en Windows, crontab en Linux); en Windows
-corre también en batería y, si el equipo estaba apagado a esa hora, al volver. `tecnm status` avisa si falta o si el
-último respaldo tiene más de 26 h (Docker debe estar encendido para respaldar). `tecnm restore` saca un respaldo de seguridad antes de reemplazar los datos.
-**Copia los respaldos también fuera del servidor.**
+`tecnm backup` toma un punto de recuperación (base de datos y documentos, verificados por hash) en el destino
+principal (`database/backups/` por omisión) y lo copia al segundo destino. El instalador programa una tarea que
+despierta cada hora y sigue el plan: por omisión un punto a las 02:00 si hubo cambios, retención de 48 h + 7 diarios +
+4 semanales + 6 mensuales, verificación y prueba de restauración los domingos. Horarios, retención, destinos y recursos
+se eligen en el panel (menú **P**) o con `tecnm backup plan set`; `tecnm status` avisa si algo se atrasa o falla
+(Docker debe estar encendido para respaldar). `tecnm restore` saca un punto de seguridad antes de reemplazar los datos.
+**Configura un segundo destino fuera del servidor** (disco externo o carpeta de red). Guía: `docs/DESPLIEGUE.md`, sección 11.
 
 ### Puertos
 
@@ -260,7 +262,7 @@ pantalla para editarlos): los deja exactos `scripts/solo-logincontrol.sql`, el �
 ## Desarrollo
 
 Programar y desplegar son **dos caminos distintos**. Para programar no necesitas el instalador completo (ese construye
-las imágenes de producción, el certificado HTTPS, los puertos y el respaldo diario): usas el sandbox, que corre la API
+las imágenes de producción, el certificado HTTPS, los puertos y la tarea de respaldos): usas el sandbox, que corre la API
 y las pantallas directo en tu máquina con recarga en caliente. Docker solo levanta la base de datos.
 
 | | **Programar** (sandbox) | **Desplegar / usar** (producción) |
@@ -544,7 +546,7 @@ Variables obligatorias, proxy inverso y HTTPS: [`docs/DESPLIEGUE.md`](docs/DESPL
 | `El puerto N ya está ocupado` | Elige otro: `tecnm ports set --web … --api … --yes` |
 | La API no arranca tras reconstruir | `tecnm logs`. Fuera de Development exige `AllowedHosts`, `Jwt:Secret` largo y `CookieSecure=true`; el compose ya los trae |
 | El navegador avisa que el sitio no es seguro (`ERR_CERT_AUTHORITY_INVALID`) | En este equipo: `tecnm cert trust` (el instalador lo ofrece con `localhost`). En otros: instala `database/certs/ca.crt` (`tecnm cert help`) |
-| No sé si todo está bien | `tecnm status`: muestra cada servicio, el certificado, el último respaldo y si el diario está programado |
+| No sé si todo está bien | `tecnm status`: muestra cada servicio, el certificado, el último respaldo, si la tarea de respaldo está programada y los avisos de respaldos |
 
 ---
 
