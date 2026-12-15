@@ -61,8 +61,10 @@ programar, ve a [Desarrollo](#desarrollo): ahí no necesitas esta instalación.)
 
 ### Después de instalar: el acceso
 
-Mientras no conectes LoginControl solo se entra desde el servidor: `tecnm` → **E) Acceso al sistema**.
-Ese acceso se bloquea al conectar LoginControl, y la sección Administración pasa a pedir su contraseña.
+Mientras no conectes LoginControl se entra desde el servidor (`tecnm` → **E) Acceso al sistema**) o, desde cualquier equipo, con
+la contraseña del administrador local: créala con `tecnm admin password` (o **8) Administradores**). Esa contraseña también
+sirve si LoginControl se cae, y solo mientras no responda.
+El acceso desde el servidor se bloquea al conectar LoginControl, y la sección Administración pasa a pedir su contraseña.
 
 Para que entren los demás, registra el sitio (`https://<host>:6010`) en LoginControl y captura lo que te entregue, más
 los correos de quienes administran, en `tecnm` → **V) Editar configuración** (lo valida y lo aplica). A mano, en

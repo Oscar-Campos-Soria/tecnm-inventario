@@ -282,6 +282,10 @@ internal static class ProdEnv
         return problems;
     }
 
+    /// <summary>Ya se capturó algún dato de LoginControl: desde ahí el acceso tiene que quedar completo.</summary>
+    public static bool CentralStarted(IReadOnlyDictionary<string, string> env) =>
+        new[] { "LOGINCONTROL_BASE_URL", "LOGINCONTROL_MODULE_ID", "LOGINCONTROL_API_KEY" }.Any(k => !string.IsNullOrWhiteSpace(env.GetValueOrDefault(k)));
+
     /// <summary>Conexión con LoginControl, el único acceso (mismas reglas que SecurityStartupValidator de la API). Vacío = válido.</summary>
     public static IReadOnlyList<string> CentralLoginProblems(IReadOnlyDictionary<string, string> env)
     {

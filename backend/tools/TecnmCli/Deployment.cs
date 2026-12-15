@@ -462,8 +462,13 @@ internal sealed partial class Deployment(string root)
     {
         Ui.Title("Actualizar");
         Ready();
-        AccessGuard(Env);
-        CentralLoginGuard(Env);
+        // Sin LoginControl todavía (ninguno de sus datos) se entra con el administrador local: basta avisar. A medias, no se sigue.
+        if (ProdEnv.CentralStarted(Env))
+        {
+            AccessGuard(Env);
+            CentralLoginGuard(Env);
+        }
+        else WarnPendingAccess();
         if (PendingCommit() is { } commit) Ui.Info($"Código a desplegar: {commit}  (haz git pull antes si hace falta)");
         if (ActivityNote() is { } note) Ui.Info(note);
         if (!Backup("previo-a-actualizar", force: true)) { Ui.Error("Sin respaldo no se actualiza."); return false; }
@@ -764,7 +769,7 @@ internal sealed partial class Deployment(string root)
         Ui.Info($"ADMIN_EMAILS:          {(admins.Length == 0 ? "(vacío)" : string.Join(", ", admins))}");
         Ui.Info($"ALLOWED_EMAIL_DOMAINS: {(domains.Length == 0 ? "(vacío)" : string.Join(", ", domains))}");
         foreach (var problem in ProdEnv.AccessProblems(env).Concat(ProdEnv.CentralLoginProblems(env))) Ui.Warn(problem);
-        Ui.Info("No hay usuarios ni contraseñas aquí: quien tenga un correo de la lista entra como ADMIN en su próximo login por LoginControl; los demás, como USUARIO_GENERAL.");
+        Ui.Info("Quien tenga un correo de la lista entra como ADMIN en su próximo login por LoginControl; los demás, como USUARIO_GENERAL. Si LoginControl falta o no responde, entra el administrador local (tecnm admin password).");
         return (admins, domains);
     }
 

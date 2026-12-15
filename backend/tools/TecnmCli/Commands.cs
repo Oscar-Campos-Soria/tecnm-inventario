@@ -37,6 +37,7 @@ internal static class Commands
         ("restore --hasta \"AAAA-MM-DD HH:MM\" --yes", "Reemplazar todos los datos por los que había a esa hora (saca un punto de seguridad antes)"),
         ("restore --backup PUNTO --yes", "Reemplazar todos los datos por un punto (saca uno de seguridad antes)"),
         ("admin [--admin-emails A,B] [--domains D,E]", "Ver o cambiar quién entra como ADMIN (correos) y los dominios permitidos; todos entran por LoginControl"),
+        ("admin password | admin password remove --yes", "Contraseña del administrador local (se pide dos veces; con la entrada redirigida, una línea): entra sin LoginControl o mientras no responde"),
         ("cert [status] | cert trust | cert renew --yes | cert help", "Certificado HTTPS; trust = confiar en la CA en este equipo (Windows)"),
         ("schedule-backup", "Crear o actualizar la tarea que despierta cada hora el respaldo programado"),
         ("ports | ports set --web N --api N [--db N|off] --yes", "Ver o elegir los puertos de pantallas, API y base de datos"),
@@ -203,6 +204,16 @@ internal static class Commands
                 var chosen = args.Require("backup", "fecha del respaldo; consúltalas con tecnm backup list");
                 RequireYes(args, $"Restaurar reemplaza TODOS los datos actuales por los del respaldo {chosen}.");
                 return new CommandResult(d.Restore(chosen));
+            case "admin" when args.Sub == "password":
+                NoMoreWords(args, 3);
+                if (args.Words.Count == 3)
+                {
+                    if (args.Words[2] != "remove") throw CliException.Usage("admin password: usa admin password o admin password remove --yes.");
+                    RequireYes(args, "Sin contraseña, el administrador local solo entrará desde el servidor.");
+                    return new CommandResult(d.SetLocalPassword(null));
+                }
+                return new CommandResult(d.SetLocalPassword(Console.IsInputRedirected ? (Console.In.ReadLine() ?? "").TrimEnd('\r')
+                    : AskLocalPassword() ?? throw CliException.Usage("Las contraseñas no coinciden; no se cambió nada.")));
             case "admin":
                 NoMoreWords(args, 1);
                 if (args.Get("admin-emails") is null && args.Get("domains") is null)
@@ -283,6 +294,13 @@ internal static class Commands
                 throw CliException.Usage("mail: usa mail setup, mail test <correo> o mail disable.");
         }
         throw CliException.Usage($"Comando desconocido: {args.Command}.");
+    }
+
+    /// <summary>La pide dos veces; null si no coinciden.</summary>
+    internal static string? AskLocalPassword()
+    {
+        var password = Ui.Secret($"Contraseña nueva (mínimo {Deployment.MinLocalPassword} caracteres)");
+        return Deployment.LocalPasswordProblem(password) is null && Ui.Secret("Repítela") != password ? null : password;
     }
 
     private static CommandResult AiKeys(CliArgs args, Deployment d)
