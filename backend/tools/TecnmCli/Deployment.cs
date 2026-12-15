@@ -544,6 +544,13 @@ internal sealed partial class Deployment(string root)
         catch (Exception e) when (e is not OperationCanceledException) { return true; }
     }
 
+    // Solo la carpeta de siempre: un USB exFAT o un recurso de red no aceptan permisos Unix.
+    private void ProtectBackupDir(BackupDestination dest)
+    {
+        if (!OperatingSystem.IsWindows() && dest.Root == Path.GetFullPath(BackupDir))
+            File.SetUnixFileMode(dest.Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
     /// <summary>
     /// El punto en sí, sin candado de proceso (quien llama lo tiene). Docker o .env.prod mal: CliException;
     /// destino ocupado: BackupBusyException. El historial lo escribe PointWriter en el destino usado.
@@ -553,9 +560,7 @@ internal sealed partial class Deployment(string root)
         Ready();
         var dest = OpenForPoint(plan, RepoId(plan));
         var apiUp = apiRunning ?? ApiRunning();
-        // Solo la carpeta de siempre: un USB exFAT o un recurso de red no aceptan permisos Unix.
-        if (!OperatingSystem.IsWindows() && dest.Root == Path.GetFullPath(BackupDir))
-            File.SetUnixFileMode(dest.Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        ProtectBackupDir(dest);
         var r = ProgressDisplay.Busy("Tomando el punto de recuperación…", () => new PointWriter(dest, new DockerBackupSource(this, plan.Recursos, apiUp),
             new DocumentIndex(Path.Combine(dest.Root, "indice.json")), new BackupHistory(Path.Combine(dest.Root, "historial.jsonl")),
             () => DateTimeOffset.Now).TakePoint(tipo, force: force));
@@ -723,21 +728,10 @@ internal sealed partial class Deployment(string root)
     public bool ScheduleBackup()
     {
         Ui.Title("Programar respaldo (la tarea despierta cada hora)");
-        var exe = Environment.ProcessPath;
-        if (exe is null || Path.GetFileNameWithoutExtension(exe) != "tecnm")
-            throw new CliException(ExitCodes.NotReady, "CLI_NOT_PUBLISHED",
-                "Con 'dotnet run' no se puede programar: usa el tecnm publicado.", "database/instalar.ps1 o database/instalar.sh");
+        var exe = PublishedExe();
         if (OperatingSystem.IsWindows())
         {
-            var xml = Path.Combine(Path.GetTempPath(), "tecnm-respaldo.xml");
-            int code;
-            try
-            {
-                File.WriteAllText(xml, BackupSchedule.WindowsTaskXml(exe, Root, DateTime.Today), Encoding.Unicode);
-                code = Shell.Stream("schtasks", ["/Create", "/F", "/TN", BackupTaskName, "/XML", xml]);
-            }
-            finally { File.Delete(xml); }
-            if (code != 0) { Ui.Error("schtasks no pudo crear la tarea."); return false; }
+            if (!CreateTask(BackupTaskName, BackupSchedule.WindowsTaskXml(exe, Root, DateTime.Today))) return false;
             // La de nombre compartido (formato anterior) se borra solo si apunta a este clon.
             if (SharedTaskXml() is not null && Shell.Capture("schtasks", ["/Delete", "/F", "/TN", BackupSchedule.SharedTaskName]).Code != 0)
                 Ui.Warn($"No se pudo borrar la tarea anterior '{BackupSchedule.SharedTaskName}': bórrala en el Programador de tareas.");
@@ -745,9 +739,7 @@ internal sealed partial class Deployment(string root)
             return true;
         }
 
-        var (_, current) = Shell.Capture("crontab", ["-l"]);
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(BackupSchedule.Crontab(current, exe, Root, Path.Combine(BackupDir, "respaldo.log"))));
-        if (Shell.PipeIn("crontab", ["-"], input) != 0) { Ui.Error("No se pudo escribir el crontab."); return false; }
+        if (!WriteCrontab(c => BackupSchedule.Crontab(c, exe, Root, Path.Combine(BackupDir, "respaldo.log")))) return false;
         Ui.Ok("Respaldo programado agregado al crontab de este usuario (cada hora).");
         return true;
     }

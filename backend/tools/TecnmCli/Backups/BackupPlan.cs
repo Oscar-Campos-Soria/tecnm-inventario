@@ -10,6 +10,9 @@ internal record RetentionPolicy(int HorasTodo, int Diarios, int Semanales, int M
 internal record Destinations(string Principal, string? Segundo, int AvisarCopiaAtrasadaDias);
 internal record ResourcePolicy(string Prioridad, int CpuUmbralPct, int PosponerMaxMin);
 
+/// <summary>Respaldo continuo: Dias = a cuánto atrás se puede volver a cualquier minuto; TopeMb = máximo en espera junto a la base.</summary>
+internal record ContinuousPolicy(bool Activo, int Dias, int TopeMb);
+
 internal enum BackupJob { Point, Sync, Verify, TestRestore, Collect }
 
 internal record BackupState(DateTimeOffset? LastPointAttempt, DateTimeOffset? LastVerify, DateTimeOffset? LastTestRestore, bool SyncPending);
@@ -17,7 +20,8 @@ internal record BackupState(DateTimeOffset? LastPointAttempt, DateTimeOffset? La
 /// <summary>Plan editable (database/respaldos.json) y cálculo de lo que toca ahora.</summary>
 internal record BackupPlan(
     bool Activo, Schedule Nocturno, IReadOnlyList<TimeOnly> PuntosExtra, RetentionPolicy Retencion,
-    Destinations Destinos, WeeklySlot VerificacionCompleta, WeeklySlot PruebaRestauracion, ResourcePolicy Recursos)
+    Destinations Destinos, WeeklySlot VerificacionCompleta, WeeklySlot PruebaRestauracion, ResourcePolicy Recursos,
+    ContinuousPolicy Continuo)
 {
     internal const string Letters = "LMXJVSD";
     internal static readonly DayOfWeek[] DayOrder =
@@ -31,7 +35,8 @@ internal record BackupPlan(
         new Destinations("database/backups", null, 2),
         new WeeklySlot(DayOfWeek.Sunday, new TimeOnly(4, 0)),
         new WeeklySlot(DayOfWeek.Sunday, new TimeOnly(4, 30)),
-        new ResourcePolicy("baja", 70, 60));
+        new ResourcePolicy("baja", 70, 60),
+        new ContinuousPolicy(false, 7, 5120));
 
     // ---- JSON ----
 
@@ -66,6 +71,7 @@ internal record BackupPlan(
             {
                 ["prioridad"] = Recursos.Prioridad, ["cpuUmbralPct"] = Recursos.CpuUmbralPct, ["posponerMaxMin"] = Recursos.PosponerMaxMin,
             },
+            ["continuo"] = new JsonObject { ["activo"] = Continuo.Activo, ["dias"] = Continuo.Dias, ["topeMb"] = Continuo.TopeMb },
         };
         return node.ToJsonString(Pretty);
     }
@@ -99,7 +105,11 @@ internal record BackupPlan(
             Section(root, "recursos", d.Recursos, o => new ResourcePolicy(
                 Opt(o, "prioridad", d.Recursos.Prioridad, n => n.GetValue<string>(), "recursos.prioridad"),
                 Opt(o, "cpuUmbralPct", d.Recursos.CpuUmbralPct, n => n.GetValue<int>(), "recursos.cpuUmbralPct"),
-                Opt(o, "posponerMaxMin", d.Recursos.PosponerMaxMin, n => n.GetValue<int>(), "recursos.posponerMaxMin"))));
+                Opt(o, "posponerMaxMin", d.Recursos.PosponerMaxMin, n => n.GetValue<int>(), "recursos.posponerMaxMin"))),
+            Section(root, "continuo", d.Continuo, o => new ContinuousPolicy(
+                Opt(o, "activo", d.Continuo.Activo, n => n.GetValue<bool>(), "continuo.activo"),
+                Opt(o, "dias", d.Continuo.Dias, n => n.GetValue<int>(), "continuo.dias"),
+                Opt(o, "topeMb", d.Continuo.TopeMb, n => n.GetValue<int>(), "continuo.topeMb"))));
         if (plan.Validate() is { Count: > 0 } errors) throw Bad("(validación)", string.Join(" ", errors));
         return plan;
     }
@@ -150,6 +160,8 @@ internal record BackupPlan(
         if (Destinos.Segundo is { } s && string.Equals(NormalizePath(s), NormalizePath(Destinos.Principal), StringComparison.OrdinalIgnoreCase))
             e.Add("El segundo destino no puede ser igual al principal.");
         if (Destinos.AvisarCopiaAtrasadaDias < 1) e.Add("El aviso de copia atrasada debe ser de al menos 1 día.");
+        if (Continuo.Dias is < 1 or > 60) e.Add("El respaldo continuo debe conservar entre 1 y 60 días.");
+        if (Continuo.TopeMb < 512) e.Add("El tope en espera del respaldo continuo debe ser de al menos 512 MB.");
         return e;
     }
 
@@ -178,7 +190,7 @@ internal record BackupPlan(
         LastSlot(w.Hora, new HashSet<DayOfWeek> { w.Dia }, now, tz) is { } at && (last is null || at > last);
 
     /// <summary>Último instante programado ≤ now (null si no hay en los últimos 8 días).</summary>
-    private static DateTimeOffset? LastSlot(TimeOnly time, IReadOnlySet<DayOfWeek> days, DateTimeOffset now, TimeZoneInfo tz)
+    internal static DateTimeOffset? LastSlot(TimeOnly time, IReadOnlySet<DayOfWeek> days, DateTimeOffset now, TimeZoneInfo tz)
     {
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, tz).DateTime);
         for (var back = 0; back <= 8; back++)

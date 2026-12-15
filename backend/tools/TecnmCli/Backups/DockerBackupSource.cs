@@ -32,11 +32,17 @@ internal sealed class DockerBackupSource(Deployment d, ResourcePolicy r, bool ap
             "-U", env["POSTGRES_USER"], "-d", env["POSTGRES_DB"], "-c", sql);
     }
 
+    internal const string MarkerSql = "SELECT (SELECT coalesce(max(audit_log_id), 0) FROM inventario.audit_log), (SELECT count(*) FROM inventario.documents)";
+    internal const string DocumentsSql = "SELECT storage_key, size_bytes FROM inventario.documents";
+
+    internal static IReadOnlyList<DocRow> ParseRows(string text) =>
+        [.. Lines(text).Select(l => l.Split('\t')).Select(c => new DocRow(c[0], long.Parse(c[1], CultureInfo.InvariantCulture)))];
+
     private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     public ChangeMarker ReadChangeMarker()
     {
-        var cols = Text(Psql("SELECT (SELECT coalesce(max(audit_log_id), 0) FROM inventario.audit_log), (SELECT count(*) FROM inventario.documents)"))
+        var cols = Text(Psql(MarkerSql))
             .Trim().Split('\t');
         return new ChangeMarker(long.Parse(cols[0], CultureInfo.InvariantCulture), long.Parse(cols[1], CultureInfo.InvariantCulture));
     }
@@ -47,9 +53,7 @@ internal sealed class DockerBackupSource(Deployment d, ResourcePolicy r, bool ap
         Run(Exec("db", "pg_dump", "-Fc", "-Z", "zstd:3", "-U", env["POSTGRES_USER"], "-d", env["POSTGRES_DB"]), output);
     }
 
-    public IReadOnlyList<DocRow> ListDocumentRows() =>
-        [.. Lines(Text(Psql("SELECT storage_key, size_bytes FROM inventario.documents"))).Select(l => l.Split('\t'))
-            .Select(c => new DocRow(c[0], long.Parse(c[1], CultureInfo.InvariantCulture)))];
+    public IReadOnlyList<DocRow> ListDocumentRows() => ParseRows(Text(Psql(DocumentsSql)));
 
     // Un nombre raro (tab o salto de línea) no debe tumbar el listado: lo que no parsea se ignora; las filas de la base
     // deciden el manifiesto y una fila sin archivo falla el punto con su nombre.
@@ -78,7 +82,7 @@ internal sealed class DockerBackupSource(Deployment d, ResourcePolicy r, bool ap
         return new ProcessOutput(p, p.StandardError.ReadToEndAsync());
     }
 
-    private static Process Start(string[] args, bool stdin)
+    internal static Process Start(string[] args, bool stdin)
     {
         var psi = new ProcessStartInfo("docker")
         {
@@ -88,24 +92,27 @@ internal sealed class DockerBackupSource(Deployment d, ResourcePolicy r, bool ap
         return Process.Start(psi) ?? throw new IOException("No se pudo iniciar docker.");
     }
 
-    private static void Run(string[] args, Stream output)
+    internal static void Run(string[] args, Stream output, Stream? input = null)
     {
-        using var p = Start(args, stdin: false);
+        using var p = Start(args, stdin: input is not null);
         var err = p.StandardError.ReadToEndAsync();
+        // Si el comando termina antes de leer todo, la tubería se cierra: manda su código de salida.
+        if (input is not null)
+            _ = Task.Run(() => { try { using var i = p.StandardInput.BaseStream; input.CopyTo(i); } catch (Exception e) when (e is IOException or ObjectDisposedException) { } });
         p.StandardOutput.BaseStream.CopyTo(output);
         p.WaitForExit();
         if (p.ExitCode != 0) throw new IOException($"Falló un comando en el contenedor: {err.Result.Trim()}");
     }
 
-    private static string Text(string[] args)
+    internal static string Text(string[] args, Stream? input = null)
     {
         using var ms = new MemoryStream();
-        Run(args, ms);
+        Run(args, ms, input);
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
     /// <summary>stdout de un proceso; al cerrarlo espera el fin y falla si el proceso falló (tar avisa archivos que cambiaron).</summary>
-    private sealed class ProcessOutput(Process p, Task<string> stderr) : Stream
+    internal sealed class ProcessOutput(Process p, Task<string> stderr) : Stream
     {
         private readonly Stream _out = p.StandardOutput.BaseStream;
         private bool _disposed;
@@ -130,7 +137,7 @@ internal sealed class DockerBackupSource(Deployment d, ResourcePolicy r, bool ap
                 {
                     _out.CopyTo(Null); // el relleno final del tar; sin esto el proceso podría quedar bloqueado escribiendo
                     p.WaitForExit();
-                    if (p.ExitCode != 0) throw new SourceReadException($"tar falló en el contenedor api: {stderr.Result.Trim()}");
+                    if (p.ExitCode != 0) throw new SourceReadException($"tar falló en el contenedor: {stderr.Result.Trim()}");
                 }
             }
             base.Dispose(disposing);

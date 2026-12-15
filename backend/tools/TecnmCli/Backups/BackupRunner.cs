@@ -26,6 +26,8 @@ internal sealed partial class BackupRunner(Deployment d, BackupPlan p)
     internal Action<TimeSpan> Sleep { get; set; } = Thread.Sleep;
     internal Func<BackupDestination, string, TestRestoreResult> TestRestore { get; set; } = TestRestorer.Run;
 
+    internal Func<(bool Ok, string Detail)?> TestContinuous { get; set; } = () => p.Continuo.Activo ? d.TestContinuous(p) : null;
+
     /// <summary>Candado de proceso (database/.respaldo.candado): una sola corrida o comando de respaldo a la vez.</summary>
     /// <exception cref="BackupBusyException">Otro proceso lo tiene tras la espera.</exception>
     public static IDisposable ProcessLock(string root, TimeSpan wait)
@@ -246,7 +248,14 @@ internal sealed partial class BackupRunner(Deployment d, BackupPlan p)
         dests.Select(x => (Dest: (BackupDestination?)x, Id: x.PointIds().LastOrDefault(i => PointIdFormat().IsMatch(i) && x.ReadManifest(i)?.Punto == i)))
             .Where(t => t.Id is not null).OrderByDescending(t => t.Id, StringComparer.Ordinal).FirstOrDefault();
 
-    private bool RunTest(BackupDestination dest, string id, DateTimeOffset now) => Job(dest, "test-restore", now, () =>
+    private bool RunTest(BackupDestination dest, string id, DateTimeOffset now)
+    {
+        var ok = RunPointTest(dest, id, now);
+        if (TestContinuous() is { } c) ok &= Job(dest, "continuo", now, () => (c.Ok ? "hecho" : "error", null, c.Detail, null));
+        return ok;
+    }
+
+    private bool RunPointTest(BackupDestination dest, string id, DateTimeOffset now) => Job(dest, "test-restore", now, () =>
     {
         var r = TestRestore(dest, id);
         // Sin contenedor la prueba no corrió: se reintenta la hora siguiente, no la semana siguiente.

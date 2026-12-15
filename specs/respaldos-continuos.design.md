@@ -1,6 +1,7 @@
 # Respaldos continuos: volver a un minuto exacto (diseño)
 
-Estado: **aprobado, sin programar** (2026-12-15). Amplía `specs/respaldos-programados.design.md`, que dejó
+Estado: **programado y probado en una instalación aislada; apagado en producción** (2026-12-15).
+Diagrama: `docs/presentacion/06-respaldos.html`. Pruebas de fallos: `odd/tasks/respaldos-fallos.md`. Amplía `specs/respaldos-programados.design.md`, que dejó
 la recuperación a un instante exacto fuera de alcance porque la base pesaba ~300 KB.
 
 ## Objetivo
@@ -40,7 +41,7 @@ Contenedores desechables `postgres:18-alpine`, copia de la base de desarrollo (2
 ## Cómo funciona
 
 1. PostgreSQL archiva cada segmento del WAL, comprimido, en una carpeta de **tránsito** dentro de su propio volumen.
-2. Cada 5 minutos `tecnm backup continuo --scheduled` hace un **ciclo**:
+2. Cada 5 minutos `tecnm backup continuo run --scheduled` hace un **ciclo**:
    1. `pg_switch_wal()`, para cerrar el segmento en curso. Sin esto la pérdida sería de hasta 10 minutos: 5 de
       PostgreSQL más 5 de la copia.
    2. Copia los segmentos nuevos a cada destino, con hash.
@@ -51,8 +52,10 @@ Contenedores desechables `postgres:18-alpine`, copia de la base de desarrollo (2
 
 ### Configuración de PostgreSQL
 
-`archive_mode=on`, `archive_timeout=300`, `summarize_wal=on` y `archive_command` con un script versionado y montado en
-solo lectura. Activarlo exige **reiniciar una vez la base** (unos segundos, con `tecnm update`).
+`archive_mode=on`, `summarize_wal=on` y `archive_command` con `database/archivar-wal.sh`, montado en solo lectura. El
+script siempre sale con 0: si fallara, PostgreSQL guardaría WAL sin límite. No se usa `archive_timeout`: el ciclo ya
+cierra el segmento. Mientras no exista la carpeta de tránsito (`tecnm backup continuo on` la crea) no se guarda nada.
+Activarlo exige **reiniciar una vez la base** (unos segundos, con `tecnm update`).
 
 ### Estructura en cada destino
 
@@ -60,10 +63,11 @@ solo lectura. Activarlo exige **reiniciar una vez la base** (unos segundos, con 
 continuo/
   <cadena>/                    20261220-020000
     cadena.json                sellado: identificador del clúster, completo y diferenciales con sus hashes
-    completo/                  base.tar.zst + backup_manifest
-    diferencial-<fecha>/       base.tar.zst + backup_manifest
+    completo.tar.zst           pg_basebackup, con su backup_manifest dentro
+    diferencial-<fecha>.tar.zst
     wal/                       segmentos comprimidos
     ciclos.jsonl               por ciclo: hora, segmentos y documentos (storageKey, sha256)
+  estado.json                  última corrida; de aquí salen los avisos
 almacen/                       el mismo de los puntos; los documentos no se duplican
 ```
 
@@ -80,7 +84,10 @@ medias por un corte se descarta y el ciclo se repite.
 4. Restaura ese punto por el camino que ya existe y ya está probado, con su respaldo de seguridad previo.
 
 Producción no se toca hasta el paso 4, y nunca se reemplazan los archivos internos de PostgreSQL. Por eso la cadena
-**no se rompe** al restaurar; se toma un completo nuevo después solo para que los diferenciales no crezcan.
+**no se rompe** al restaurar.
+
+Un punto `reconstruido` se conserva 30 días y no cuenta como "el último del día": trae datos viejos con fecha de hoy.
+Si un diferencial está dañado se usa el anterior o solo el completo, con más WAL.
 
 `tecnm backup reconstruir --hasta …` llega hasta el paso 3: sirve para revisar sin restaurar.
 
@@ -115,10 +122,10 @@ consumo por día.
 | `Retention` | Respetar los documentos de las cadenas y borrar cadenas vencidas |
 | `Syncer`, `Verifier`, `TestRestorer` | Conocer `continuo/`; la prueba semanal reconstruye una hora al azar de los últimos 7 días |
 | `Manifest` | Tipo nuevo `reconstruido`; el formato no cambia y los puntos anteriores siguen sirviendo |
-| `BackupPlan` | Sección `continuo`: activo, minutos (5), días (7), tope de tránsito. **Apagado por omisión** hasta activarlo |
+| `BackupPlan` | Sección `continuo`: activo, días (7), tope de tránsito. Los 5 minutos son fijos (es la tarea programada). **Apagado por omisión** hasta activarlo |
 | Panel (menú P) | Opción «Continuo», restaurar por fecha y hora, y línea «Se puede volver a: desde … hasta …» |
-| `tecnm status` | Avisos: más de 15 min sin ciclo, cadena cortada, archivado con fallos, tránsito sobre 50 % |
-| Tarea programada | Una segunda, cada 5 minutos. **Por comprobar:** que no abra una ventana en la sesión del usuario |
+| `tecnm status` | Avisos: más de 15 min sin guardar (con la causa), cadena cortada en el último día y prueba fallida. El tránsito al 50 % no se avisa aparte: solo crece si faltan ciclos, y eso ya avisa |
+| Tarea programada | Una segunda, cada 5 minutos, por `conhost --headless`: comprobado que no abre ventana. Las dos trabajan en la carpeta de su clon aunque `TECNM_ROOT` apunte a otro |
 
 ## Pruebas
 

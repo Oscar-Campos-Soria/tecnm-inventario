@@ -30,7 +30,7 @@ internal sealed class CliException(int exitCode, string code, string message, st
 internal sealed class CliArgs
 {
     private static readonly HashSet<string> ValueOptions = ["host", "tail", "backup", "admin-emails", "domains", "web", "api", "db", "model", "count",
-        "hora", "dias", "extra", "diarios", "semanales", "mensuales", "principal", "segundo", "cpu", "posponer", "prioridad"];
+        "hora", "dias", "extra", "diarios", "semanales", "mensuales", "principal", "segundo", "cpu", "posponer", "prioridad", "hasta", "tope"];
     private static readonly HashSet<string> Flags = ["json", "yes", "code-stdin", "help", "scheduled", "force", "full"];
 
     private static readonly Dictionary<string, string> Aliases = new()

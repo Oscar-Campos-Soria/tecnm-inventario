@@ -87,15 +87,24 @@ internal static class BackupSchedule
     /// Aquí: corre en batería y, si a las 02:00 estaba apagada o suspendida, corre en cuanto vuelve (StartWhenAvailable).
     /// Usa la sesión del usuario (InteractiveToken) porque Docker Desktop vive en esa sesión.
     /// </summary>
-    public static string WindowsTaskXml(string exe, string root, DateTime today) => $"""
+    public static string WindowsTaskXml(string exe, string root, DateTime today) => TaskXml(exe, "backup run --scheduled", "PT1H", root, today);
+
+    /// <summary>
+    /// La de cada 5 minutos corre por conhost --headless para no abrir una ventana en la sesión a cada rato. Eso pierde el
+    /// código de salida: el resultado queda en continuo/estado.json, que es de donde salen los avisos.
+    /// </summary>
+    public static string WindowsContinuousTaskXml(string exe, string root, DateTime today) =>
+        TaskXml("conhost.exe", $"--headless \"{exe}\" backup continuo run --scheduled", "PT5M", root, today);
+
+    private static string TaskXml(string command, string arguments, string every, string root, DateTime today) => $"""
         <?xml version="1.0" encoding="UTF-16"?>
         <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-          <RegistrationInfo><Description>Respaldo programado de TecNM Inventario (tecnm backup run --scheduled).</Description></RegistrationInfo>
+          <RegistrationInfo><Description>Respaldo de TecNM Inventario ({SecurityElement.Escape(arguments)}).</Description></RegistrationInfo>
           <Triggers>
             <CalendarTrigger>
               <StartBoundary>{today:yyyy-MM-dd}T00:00:00</StartBoundary>
               <Enabled>true</Enabled>
-              <Repetition><Interval>PT1H</Interval><Duration>P1D</Duration></Repetition>
+              <Repetition><Interval>{every}</Interval><Duration>P1D</Duration></Repetition>
               <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
             </CalendarTrigger>
           </Triggers>
@@ -114,8 +123,8 @@ internal static class BackupSchedule
           </Settings>
           <Actions Context="Author">
             <Exec>
-              <Command>{SecurityElement.Escape(exe)}</Command>
-              <Arguments>backup run --scheduled</Arguments>
+              <Command>{SecurityElement.Escape(command)}</Command>
+              <Arguments>{SecurityElement.Escape(arguments)}</Arguments>
               <WorkingDirectory>{SecurityElement.Escape(root)}</WorkingDirectory>
             </Exec>
           </Actions>
@@ -134,6 +143,20 @@ internal static class BackupSchedule
         return string.Concat(keep.Select(l => l + "\n"))
             + $"0 * * * * TECNM_ROOT={CronQuote(root)} nice -n 19 $(command -v ionice >/dev/null && echo ionice -c3) {CronQuote(exe)} backup run --scheduled >> {CronQuote(log)} 2>&1\n";
     }
+
+    /// <summary>Crontab con la línea de cada 5 minutos de ESTE clon; exe null: sin ella. El resto no se toca.</summary>
+    public static string ContinuousCrontab(string current, string? exe, string root, string log)
+    {
+        var keep = current.StartsWith("no crontab", StringComparison.OrdinalIgnoreCase) ? [] : current.Split('\n')
+            .Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0 && !HasContinuousCron(l, root));
+        return string.Concat(keep.Select(l => l + "\n")) + (exe is null ? ""
+            : $"*/5 * * * * TECNM_ROOT={CronQuote(root)} nice -n 19 {CronQuote(exe)} backup continuo run --scheduled >> {CronQuote(log)} 2>&1\n");
+    }
+
+    public static bool HasContinuousCron(string crontab, string root) => crontab.Split('\n')
+        .Any(l => l.Contains($"TECNM_ROOT={CronQuote(root)} ", StringComparison.Ordinal) && l.Contains(" backup continuo run --scheduled", StringComparison.Ordinal));
+
+    public static string ContinuousTaskName(string root) => TaskName(root).Replace(SharedTaskName, "TecNM Inventario continuo", StringComparison.Ordinal);
 
     /// <summary>Nombre del formato anterior, compartido por todos los clones del equipo.</summary>
     public const string SharedTaskName = "TecNM Inventario respaldo";
