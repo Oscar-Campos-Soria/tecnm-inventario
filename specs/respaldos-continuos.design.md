@@ -1,7 +1,7 @@
 # Respaldos continuos: volver a un minuto exacto (diseño)
 
 Estado: **programado y probado en una instalación aislada; apagado en producción** (2026-12-15).
-Diagrama: `docs/presentacion/06-respaldos.html`. Pruebas de fallos: `odd/tasks/respaldos-fallos.md`. Amplía `specs/respaldos-programados.design.md`, que dejó
+Diagramas: `docs/presentacion/06-respaldos.html` (flujo) y `docs/presentacion/07-respaldos-tecnico.html` (patrones y componentes). Pruebas de fallos: `odd/tasks/respaldos-fallos.md`. Amplía `specs/respaldos-programados.design.md`, que dejó
 la recuperación a un instante exacto fuera de alcance porque la base pesaba ~300 KB.
 
 ## Objetivo
