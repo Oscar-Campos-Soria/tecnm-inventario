@@ -176,7 +176,7 @@ El CLI `tecnm` toma **puntos de recuperación** (base completa + documentos, ver
 - **Revisar:** `tecnm status` y el panel avisan si no hay punto en más de 26 h, si la copia al segundo destino está
   atrasada (al agregar un segundo destino, hasta la primera copia), si la prueba de restauración falló o tiene más de
   14 días, si la última verificación halló puntos dañados o si la limpieza no terminó. `tecnm status` solo mira el
-  destino principal (no espera a una carpeta de red caída). `tecnm backup list` muestra los puntos; `tecnm backup verify --full` relee todo y repara desde el otro
+  destino principal (no espera a una carpeta de red caída). `tecnm backup list` muestra los puntos; `tecnm backup verify --full` relee los dos destinos y repara cada uno desde el otro
   destino; `tecnm backup test-restore` prueba el último punto en un contenedor temporal.
 - **Restaurar:** `tecnm restore --backup <punto> --yes` (antes toma un punto de seguridad). Sin el CLI, cada punto
   trae un `LEEME.txt` con el procedimiento manual.

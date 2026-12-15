@@ -681,45 +681,14 @@ internal sealed partial class Deployment(string root)
     {
         Ui.Title("Sincronizar respaldo");
         Ready();
-        var plan = LoadBackupPlan();
-        if (plan.Destinos.Segundo is null) { Ui.Warn("Sin segundo destino configurado."); return true; }
-        var repoId = RepoId(plan);
-        if (repoId is null) { Ui.Error("No hay repositorio de respaldos."); return false; }
-        var from = BackupDestination.TryOpen(plan.Destinos.Principal, repoId);
-        var to = BackupDestination.TryOpen(plan.Destinos.Segundo, repoId);
-        if (from is null || to is null) { Ui.Error("Destino no disponible."); return false; }
-        try
-        {
-            using var _ = BackupRunner.ProcessLock(Root, BackupRunner.ManualLockWait);
-            var report = Syncer.Sync(from, to, plan.Retencion);
-            Ui.Ok($"Puntos copiados: {report.PointsCopied}, archivos: {report.FilesCopied}, bytes: {report.Bytes}");
-            if (report.Damaged.Count > 0) Ui.Warn($"Dañados: {report.Damaged.Count}");
-            if (report.SkippedReason is not null) Ui.Warn(report.SkippedReason);
-            return report.SkippedReason is null;
-        }
-        catch (Exception e) { Ui.Error(e.Message); return false; }
+        return new BackupRunner(this, LoadBackupPlan()).RunSync(DateTimeOffset.Now) == ExitCodes.Ok;
     }
 
     public bool Verify(bool full = false)
     {
         Ui.Title("Verificar respaldo");
         Ready();
-        var plan = LoadBackupPlan();
-        var repoId = RepoId(plan);
-        if (repoId is null) { Ui.Error("No hay repositorio de respaldos."); return false; }
-        var dests = OpenDestinations(plan).ToList();
-        if (dests.Count == 0) { Ui.Error("Sin destinos disponibles."); return false; }
-        var dest = dests[0].Dest;
-        var other = dests.Count > 1 ? dests[1].Dest : null;
-        try
-        {
-            using var _ = BackupRunner.ProcessLock(Root, BackupRunner.ManualLockWait);
-            var report = Verifier.Verify(dest, other, full);
-            Ui.Ok($"Archivos revisados: {report.FilesChecked}, reparados: {report.Repaired}");
-            if (report.DamagedPoints.Count > 0) Ui.Warn($"Dañados: {report.DamagedPoints.Count}");
-            return report.DamagedPoints.Count == 0;
-        }
-        catch (Exception e) { Ui.Error(e.Message); return false; }
+        return new BackupRunner(this, LoadBackupPlan()).RunVerify(full, DateTimeOffset.Now) == ExitCodes.Ok;
     }
 
     /// <summary>¿Está la tarea horaria de este clon (Programador de tareas en Windows, crontab en Linux)?</summary>

@@ -309,8 +309,8 @@ Respaldos ───────────────────────�
 | `tecnm backup run [--scheduled]` | lo que toque según el plan (la tarea usa `--scheduled`) |
 | `tecnm backup list` | puntos de ambos destinos con su estado |
 | `tecnm backup plan [show]` / `plan set …` | ver o cambiar el plan (`--json`) |
-| `tecnm backup sync` | sincronizar al segundo destino ahora |
-| `tecnm backup verify [--full]` | verificar integridad (`--full` relee todo) |
+| `tecnm backup sync` | sincronizar al segundo destino ahora; queda en el historial y sale con 1 si no terminó o halló daño |
+| `tecnm backup verify [--full]` | verificar los dos destinos (`--full` relee todo); sale con 1 si algo quedó dañado o un destino no se pudo revisar |
 | `tecnm backup test-restore` | restauración de prueba ahora |
 | `tecnm backup pin|unpin PUNTO` | fijar o soltar un punto |
 | `tecnm restore --backup PUNTO --yes` | restaurar un punto |
