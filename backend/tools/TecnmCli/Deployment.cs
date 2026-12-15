@@ -480,13 +480,15 @@ internal sealed partial class Deployment(string root)
         return CheckDocuments(before) && deployed;
     }
 
-    /// <summary>Con las imágenes ya construidas: primero la base y su esquema, después la API nueva, que así nunca ve un esquema viejo.</summary>
+    /// <summary>
+    /// Con las imágenes ya construidas: la API termina lo que tiene en curso y se detiene (la base puede reiniciarse y
+    /// cortaría esas escrituras), luego la base y su esquema, y al final la API nueva, que así nunca ve un esquema viejo.
+    /// </summary>
     private bool Deploy()
     {
-        if (Shell.Stream("docker", Compose("up", "-d", "db")) != 0 || !WaitDatabase()) return false;
         // El mismo plazo que stop_grace_period: el contenedor de una versión anterior todavía tiene el de 10 s.
         Shell.Capture("docker", Compose("stop", "-t", "40", "api"));
-        if (!ApplyScripts())
+        if (Shell.Stream("docker", Compose("up", "-d", "db")) != 0 || !WaitDatabase() || !ApplyScripts())
         {
             // El contenedor sigue siendo el de la versión anterior (aún no se recrea); en una primera instalación no existe.
             Shell.Capture("docker", Compose("start", "api"));

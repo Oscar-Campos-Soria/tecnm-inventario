@@ -181,13 +181,20 @@ El CLI `tecnm` toma **puntos de recuperación** (base completa + documentos, ver
 - **Restaurar:** `tecnm restore --backup <punto> --yes` (antes toma un punto de seguridad). Sin el CLI, cada punto
   trae un `LEEME.txt` con el procedimiento manual.
 
+### Actualizar con gente trabajando
+
+`tecnm update` enseña el último archivo subido y cuántas personas guardaron algo en los últimos 5 minutos. Después respalda,
+construye y detiene la API, que tiene 40 s para terminar las subidas en curso. Quien trabaja ve un corte de unos 15 a 20
+segundos, más si hay subidas lentas. Al final comprueba que cada documento siga en la base y tenga su archivo completo; si
+falta alguno dice cuál y termina con error. Aun así, conviene hacerlo cuando haya poca gente.
+
 ### Respaldo continuo (volver a un minuto exacto)
 
-Viene apagado. Encendido, guarda los cambios cada 5 minutos y permite volver a cualquier minuto de los últimos 7 días.
+Viene apagado. Encendido, guarda los cambios cada 5 minutos y permite volver a cualquier minuto de los últimos 7 días (ambos se pueden cambiar).
 Diseño: `specs/respaldos-continuos.design.md`; diagrama: `docs/presentacion/06-respaldos.html`.
 
 1. `tecnm update --yes`, una sola vez: la base se reinicia unos segundos con la configuración nueva.
-2. `tecnm backup continuo on` (o menú **P**, opción **C**): toma un completo y crea la tarea de cada 5 minutos.
+2. `tecnm backup continuo on` (o menú **P**, opción **C**): toma un completo y crea la tarea programada.
 3. `tecnm backup continuo` muestra desde y hasta cuándo se puede volver. `tecnm status` avisa si pasan 15 minutos sin
    guardar.
 
@@ -198,4 +205,13 @@ Diseño: `specs/respaldos-continuos.design.md`; diagrama: `docs/presentacion/06-
   hueco y se empieza otra cadena; la base nunca se detiene por esto.
 - **Sin segundo destino** protege de errores de personas, no de perder el disco.
 - La copia es de todo PostgreSQL, incluidos los hashes de sus contraseñas, y no va cifrada: cuida el acceso al destino.
+- **Cambiar las opciones:** `tecnm backup continuo set` (o menú **P**, opción **C**). Solo cambia lo que indiques:
+
+  | Opción | Qué es | Por omisión |
+  |---|---|---|
+  | `--cada MIN` | Cada cuántos minutos se guarda: 1, 2, 5, 10, 15, 30 o 60. Es lo máximo que se puede perder | 5 |
+  | `--dias N` | Cuántos días atrás se puede volver | 7 |
+  | `--completo D` | Día del completo semanal (L, M, X, J, V, S o D) | D |
+  | `--diferencial L,M,X` | Noches con diferencial; `off` = ninguna (volver a una hora tarda más) | todas |
+  | `--tope MB` | Máximo de cambios en espera si el respaldo no puede guardar | 5120 |
 - **Apagarlo:** `tecnm backup continuo off`. Lo ya guardado se conserva.
