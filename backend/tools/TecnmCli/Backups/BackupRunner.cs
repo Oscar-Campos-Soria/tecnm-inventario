@@ -201,6 +201,46 @@ internal sealed partial class BackupRunner(Deployment d, BackupPlan p)
         }
     }
 
+    /// <summary>"tecnm backup sync": copia ahora y queda en el historial. 1 si no terminó (sin destino, sin espacio) o halló daño.</summary>
+    public int RunSync(DateTimeOffset now)
+    {
+        if (p.Destinos.Segundo is not { } segundo) { Ui.Warn("Sin segundo destino configurado."); return ExitCodes.Ok; }
+        try
+        {
+            using var _ = ProcessLock(d.Root, ManualLockWait);
+            var dests = Destinations();
+            return Sync(dests, segundo, BuildState(dests.SelectMany(x => History(x).Read()), hasSecond: true), now, mustFinish: true)
+                ? ExitCodes.Ok : ExitCodes.Failed;
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { Ui.Error(e.Message); return ExitCodes.Failed; }
+    }
+
+    /// <summary>"tecnm backup verify": revisa cada destino y repara desde el otro. 1 si algo quedó dañado o un destino no se revisó.</summary>
+    public int RunVerify(bool full, DateTimeOffset now)
+    {
+        try
+        {
+            using var _ = ProcessLock(d.Root, ManualLockWait);
+            var dests = Destinations();
+            if (dests.Count == 0) { Ui.Error("Sin destinos disponibles."); return ExitCodes.Failed; }
+            var failed = false;
+            foreach (var x in dests)
+            {
+                var r = Verifier.Verify(x, dests.FirstOrDefault(o => o != x), full, now: now);
+                var text = $"{x.Root}: {r.FilesChecked} archivos revisados, {r.Repaired} puntos reparados, {r.DamagedPoints.Count} dañados";
+                if (r.DamagedPoints.Count == 0) Ui.Ok(text);
+                else { failed = true; Ui.Error($"{text}: {string.Join(", ", r.DamagedPoints)}"); }
+            }
+            foreach (var path in new[] { p.Destinos.Principal, p.Destinos.Segundo }.OfType<string>().Where(x => !dests.Any(o => DestinationCheck.SamePath(o.Root, x))))
+            {
+                failed = true;
+                Ui.Error($"{path}: no disponible, no se revisó.");
+            }
+            return failed ? ExitCodes.Failed : ExitCodes.Ok;
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { Ui.Error(e.Message); return ExitCodes.Failed; }
+    }
+
     /// <summary>Punto más reciente con manifiesto sano de cualquier destino; empate: el principal (OrderByDescending es estable).</summary>
     private static (BackupDestination? Dest, string? Id) LatestHealthy(IReadOnlyList<BackupDestination> dests) =>
         dests.Select(x => (Dest: (BackupDestination?)x, Id: x.PointIds().LastOrDefault(i => PointIdFormat().IsMatch(i) && x.ReadManifest(i)?.Punto == i)))
@@ -213,7 +253,8 @@ internal sealed partial class BackupRunner(Deployment d, BackupPlan p)
         return (r.Ok ? "hecho" : r.Detail.StartsWith(TestRestorer.NotStarted, StringComparison.Ordinal) ? "omitido" : "error", id, r.Detail, null);
     });
 
-    private bool Sync(IReadOnlyList<BackupDestination> dests, string segundo, RunState st, DateTimeOffset now)
+    /// <summary>mustFinish: pedida a mano, "pendiente" u "omitida" también son fallo.</summary>
+    private bool Sync(IReadOnlyList<BackupDestination> dests, string segundo, RunState st, DateTimeOffset now, bool mustFinish = false)
     {
         var repo = dests.FirstOrDefault()?.RepoId;
         var from = repo is null ? null : BackupDestination.TryOpen(p.Destinos.Principal, repo);
@@ -223,8 +264,9 @@ internal sealed partial class BackupRunner(Deployment d, BackupPlan p)
             var why = from is null ? "destino principal no disponible" : Syncer.Unavailable;
             Record(dests.FirstOrDefault(), new HistoryEntry(now, "sync", "pendiente", null, why, 0, null));
             Ui.Warn($"Copia al segundo destino pendiente: {why}.");
-            return true; // pendiente no es un fallo: el panel avisa si pasa de AvisarCopiaAtrasadaDias
+            return !mustFinish; // pendiente no es un fallo: el panel avisa si pasa de AvisarCopiaAtrasadaDias
         }
+        var finished = false;
         return Job(from, "sync", now, () =>
         {
             var r = Syncer.Sync(from, to, p.Retencion, now: now, lastFullyVerified: st.VerifiedId, lastTestRestored: st.TestedId);
@@ -232,9 +274,10 @@ internal sealed partial class BackupRunner(Deployment d, BackupPlan p)
                 : r.SkippedReason is not null ? "error"
                 : r.Damaged.Count > 0 ? "dañado"
                 : r.PointsCopied + r.FilesCopied == 0 ? "sin-cambios" : "hecho";
+            finished = outcome is "hecho" or "sin-cambios";
             var detail = r.SkippedReason ?? (r.Damaged.Count > 0 ? string.Join("; ", r.Damaged) : $"{r.PointsCopied} puntos, {r.FilesCopied} archivos");
             return (outcome, null, detail, r.Bytes);
-        });
+        }) && (finished || !mustFinish);
     }
 
     /// <summary>Corre un trabajo y anota resultado, CPU del proceso y bytes. false si falló o halló daño.</summary>

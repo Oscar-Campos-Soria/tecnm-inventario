@@ -276,4 +276,53 @@ public sealed class BackupRunnerTests : IDisposable
         BackupRunner.RecordInvalidPlan(_root, "x", DateTimeOffset.Now);
         Assert.False(Directory.Exists(_principal));
     }
+
+    /// <summary>Un punto copiado en los dos destinos.</summary>
+    private (BackupPlan Plan, string Segundo, BackupDestination From, BackupDestination To) TwoDestinations()
+    {
+        var segundo = Path.Combine(_root, "segundo");
+        var p = Plan(segundo);
+        Runner(p).RunScheduled(DateTimeOffset.Now);
+        var repo = Deployment.RepoId(p)!;
+        var to = BackupDestination.Init(segundo, repo);
+        Assert.Equal(0, Runner(p).RunSync(DateTimeOffset.Now));
+        return (p, segundo, BackupDestination.TryOpen(_principal, repo)!, to);
+    }
+
+    [Fact]
+    public void Sync_manual_queda_en_el_historial_y_quita_lo_pendiente()
+    {
+        var (_, _, _, to) = TwoDestinations();
+        Assert.Single(to.PointIds());
+        Assert.Equal("hecho", History(_principal).Last(e => e.Job == "sync").Outcome);
+        Assert.False(BackupRunner.BuildState(History(_principal), hasSecond: true).State.SyncPending);
+    }
+
+    [Fact]
+    public void Sync_manual_falla_si_no_hay_segundo_o_si_el_principal_esta_dañado()
+    {
+        var (p, segundo, from, _) = TwoDestinations();
+        File.WriteAllText(Path.Combine(from.PointDir(from.PointIds()[0]), "manifiesto.json"), "{");
+        Assert.Equal(1, Runner(p).RunSync(DateTimeOffset.Now));
+        Assert.Equal("dañado", History(_principal).Last(e => e.Job == "sync").Outcome);
+
+        Directory.Move(segundo, segundo + "-fuera");
+        Assert.Equal(1, Runner(p).RunSync(DateTimeOffset.Now));
+        Assert.Equal("pendiente", History(_principal).Last(e => e.Job == "sync").Outcome);
+    }
+
+    [Fact]
+    public void Verify_manual_revisa_y_repara_tambien_el_segundo()
+    {
+        var (p, segundo, _, to) = TwoDestinations();
+        var blob = to.BlobPath(to.ReadManifest(to.PointIds()[0])!.Documentos[0].Sha256);
+        var good = File.ReadAllBytes(blob);
+        File.WriteAllBytes(blob, new byte[good.Length]);
+
+        Assert.Equal(0, Runner(p).RunVerify(full: true, DateTimeOffset.Now));
+        Assert.Equal(good, File.ReadAllBytes(blob));
+
+        Directory.Move(segundo, segundo + "-fuera"); // lo que no se revisó no se da por bueno
+        Assert.Equal(1, Runner(p).RunVerify(full: true, DateTimeOffset.Now));
+    }
 }

@@ -28,7 +28,7 @@ internal static class Commands
             "Cambiar el plan: solo lo indicado; valida valores y destinos (existe o se puede crear, se puede escribir, espacio) antes de guardar"),
         ("backup init", "Crear el marcador en los destinos del plan que no lo tengan (p. ej. un disco principal nuevo)"),
         ("backup sync", "Copiar al segundo destino lo que le falte"),
-        ("backup verify [--full]", "Verificar integridad (--full relee todos los archivos) y reparar desde el otro destino"),
+        ("backup verify [--full]", "Verificar los dos destinos (--full relee todos los archivos) y reparar cada uno desde el otro"),
         ("backup test-restore", "Restaurar el último punto en un contenedor temporal y comprobarlo (producción no se toca)"),
         ("backup pin PUNTO | backup unpin PUNTO", "Fijar un punto (la limpieza no lo borra) o soltarlo"),
         ("restore --backup PUNTO --yes", "Reemplazar todos los datos por un punto (saca uno de seguridad antes)"),
