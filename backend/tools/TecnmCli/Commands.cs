@@ -31,6 +31,9 @@ internal static class Commands
         ("backup verify [--full]", "Verificar los dos destinos (--full relee todos los archivos) y reparar cada uno desde el otro"),
         ("backup test-restore", "Restaurar el último punto en un contenedor temporal y comprobarlo (producción no se toca)"),
         ("backup pin PUNTO | backup unpin PUNTO", "Fijar un punto (la limpieza no lo borra) o soltarlo"),
+        ("backup continuo [status] | on [--dias N] [--tope MB] | off | run", "Respaldo continuo: ver, encender, apagar o guardar un ciclo ahora (encendido, corre solo cada 5 minutos)"),
+        ("backup reconstruir --hasta \"AAAA-MM-DD HH:MM\"", "Armar un punto con los datos de esa hora, sin tocar producción"),
+        ("restore --hasta \"AAAA-MM-DD HH:MM\" --yes", "Reemplazar todos los datos por los que había a esa hora (saca un punto de seguridad antes)"),
         ("restore --backup PUNTO --yes", "Reemplazar todos los datos por un punto (saca uno de seguridad antes)"),
         ("admin [--admin-emails A,B] [--domains D,E]", "Ver o cambiar quién entra como ADMIN (correos) y los dominios permitidos; todos entran por LoginControl"),
         ("cert [status] | cert trust | cert renew --yes | cert help", "Certificado HTTPS; trust = confiar en la CA en este equipo (Windows)"),
@@ -66,7 +69,9 @@ internal static class Commands
                 return Finish(name, ExitCodes.Ok, Help.Select(h => new { usage = $"tecnm {h.Usage}", description = h.Description }), null);
             }
 
-            var root = Deployment.FindRoot() ?? throw new CliException(ExitCodes.NotReady, "ROOT_NOT_FOUND",
+            // La tarea programada trabaja en la carpeta de su clon aunque TECNM_ROOT apunte a otro.
+            var here = Directory.GetCurrentDirectory();
+            var root = (args.Has("scheduled") && File.Exists(Path.Combine(here, "database", "docker-compose.prod.yml")) ? here : Deployment.FindRoot()) ?? throw new CliException(ExitCodes.NotReady, "ROOT_NOT_FOUND",
                 "No encuentro database/docker-compose.prod.yml.", "Ejecuta tecnm dentro del repositorio o define TECNM_ROOT.");
             var deployment = new Deployment(root);
 
@@ -156,6 +161,27 @@ internal static class Commands
                 }
                 if (scheduledPlan.Recursos.Prioridad == "baja" && OperatingSystem.IsWindows()) LowerOwnPriority(); // en Linux ya lo hace nice en el crontab
                 return new CommandResult(new BackupRunner(d, scheduledPlan).RunScheduled(DateTimeOffset.Now) == ExitCodes.Ok);
+            case "backup" when args.Sub == "continuo":
+                NoMoreWords(args, 3);
+                int? Number(string option) => args.Get(option) is not { } v ? null
+                    : int.TryParse(v, out var parsed) ? parsed : throw CliException.Usage($"--{option}: un número.");
+                switch (args.Words.Count > 2 ? args.Words[2] : "status")
+                {
+                    case "status":
+                        var info = d.Continuous();
+                        if (!Ui.Json) foreach (var line in Tui.BackupPanel.ContinuousLines(info, DateTimeOffset.Now)) Ui.Info(line);
+                        return new CommandResult(true, info);
+                    case "on": return new CommandResult(d.ContinuousOn(Number("dias"), Number("tope")));
+                    case "off": return new CommandResult(d.ContinuousOff());
+                    case "run":
+                        if (args.Has("scheduled") && OperatingSystem.IsWindows()) LowerOwnPriority();
+                        return new CommandResult(d.ContinuousCycle());
+                }
+                throw CliException.Usage("backup continuo: usa status, on, off o run.");
+            case "backup" when args.Sub == "reconstruir":
+                NoMoreWords(args, 2);
+                var rebuilt = d.Rebuild(Deployment.ParseMoment(args.Require("hasta", "fecha y hora AAAA-MM-DD HH:MM"), DateTimeOffset.Now));
+                return new CommandResult(rebuilt is not null, new { punto = rebuilt });
             case "backup" when args.Sub == "sync": NoMoreWords(args, 2); return new CommandResult(d.Sync());
             case "backup" when args.Sub == "verify": NoMoreWords(args, 2); return new CommandResult(d.Verify(args.Has("full")));
             case "backup":
@@ -164,6 +190,13 @@ internal static class Commands
                 return new CommandResult(new BackupRunner(d, d.LoadBackupPlan()).RunManual(force: true) == ExitCodes.Ok);
             case "restore":
                 NoMoreWords(args, 1);
+                if (args.Get("hasta") is { } moment)
+                {
+                    if (args.Has("backup")) throw CliException.Usage("restore: usa --backup o --hasta, no los dos.");
+                    var at = Deployment.ParseMoment(moment, DateTimeOffset.Now);
+                    RequireYes(args, $"Restaurar reemplaza TODOS los datos actuales por los que había a las {moment}.");
+                    return new CommandResult(d.RestoreTo(at));
+                }
                 var chosen = args.Require("backup", "fecha del respaldo; consúltalas con tecnm backup list");
                 RequireYes(args, $"Restaurar reemplaza TODOS los datos actuales por los del respaldo {chosen}.");
                 return new CommandResult(d.Restore(chosen));

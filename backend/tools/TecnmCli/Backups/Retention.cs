@@ -11,6 +11,7 @@ internal sealed record GcReport(int PointsRemoved, int BlobsRemoved, long BytesF
 /// <summary>Retención abuelo-padre-hijo con protecciones y limpieza por marcar y barrer. Lo único que borra respaldos.</summary>
 internal static partial class Retention
 {
+    private const string Rebuilt = "reconstruido";
     private static readonly TimeSpan PrevioProtection = TimeSpan.FromDays(30);
     private static readonly TimeSpan Quarantine = TimeSpan.FromDays(30);
     private static readonly TimeSpan DefaultLockWait = TimeSpan.FromMinutes(10);
@@ -28,7 +29,7 @@ internal static partial class Retention
         foreach (var x in points)
         {
             if (x.Pinned || x.Id == lastFullyVerified || x.Id == lastTestRestored || x.Id == beingRestored
-                || (x.Tipo.StartsWith("previo-a-", StringComparison.Ordinal) && now - x.Created <= PrevioProtection)
+                || ((x.Tipo == Rebuilt || x.Tipo.StartsWith("previo-a-", StringComparison.Ordinal)) && now - x.Created <= PrevioProtection)
                 || now - x.Created <= TimeSpan.FromHours(p.HorasTodo))
                 keep.Add(x.Id);
         }
@@ -36,7 +37,8 @@ internal static partial class Retention
         // El más reciente de cada uno de los últimos N días / semanas ISO / meses que tienen puntos.
         void LastOfBuckets<TKey>(Func<DateTime, TKey> bucket, int n)
         {
-            foreach (var g in points.GroupBy(x => bucket(x.Created.ToLocalTime().DateTime))
+            // Un reconstruido trae datos viejos con fecha de hoy: no puede ser "el último del día".
+            foreach (var g in points.Where(x => x.Tipo != Rebuilt).GroupBy(x => bucket(x.Created.ToLocalTime().DateTime))
                          .Select(g => g.MaxBy(x => x.Created)!)
                          .OrderByDescending(x => x.Created).Take(n))
                 keep.Add(g.Id);
@@ -58,6 +60,8 @@ internal static partial class Retention
         string? lastFullyVerified, string? lastTestRestored, TimeSpan? lockWait = null, IReadOnlySet<string>? alsoPinned = null)
     {
         using var _ = d.Lock(lockWait ?? DefaultLockWait);
+        // También el de lo continuo: un ciclo podría estar nombrando un documento que aquí parece suelto. Siempre en este orden.
+        using var continuous = d.Lock(lockWait ?? DefaultLockWait, BackupDestination.ContinuousLock);
         if (BackupDestination.TryOpen(d.Root, d.RepoId) is null)
             throw new CliException(ExitCodes.Usage, "BACKUP_DEST_NO_MARKER",
                 $"La carpeta {d.Root} ya no tiene el marcador de este repositorio de respaldos; no se borró nada.");
@@ -133,8 +137,11 @@ internal static partial class Retention
             return new GcReport(removed, 0, 0,
                 $"No se limpió el almacén: no se pudo confirmar el contenido de puntos/{string.Join(", puntos/", damaged)}.", failed);
 
+        if (new ChainStore(d).ReferencedDocuments() is not { } inChains)
+            return new GcReport(removed, 0, 0, "No se limpió el almacén: no se pudo leer completa una cadena de continuo/.", failed);
+
         // Barrer: solo blobs con formato del CLI, que ningún manifiesto restante nombra y más viejos que la gracia.
-        var named = referenced.SelectMany(m => m.Documentos).Select(x => x.Sha256).ToHashSet(StringComparer.Ordinal);
+        var named = referenced.SelectMany(m => m.Documentos).Select(x => x.Sha256).Concat(inChains).ToHashSet(StringComparer.Ordinal);
         int blobs = 0;
         long bytes = 0;
         var store = new DirectoryInfo(Path.Combine(d.Root, "almacen"));

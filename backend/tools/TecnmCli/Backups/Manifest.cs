@@ -14,7 +14,7 @@ internal sealed record Manifest(
     int Formato, string Punto, string Tipo, DateTimeOffset Creado, string VersionCli, string VersionEsquema,
     ManifestDb Base, IReadOnlyList<ManifestDoc> Documentos, string Sha256Manifiesto)
 {
-    public static readonly string[] TiposValidos = ["programado", "manual", "previo-a-restaurar", "previo-a-actualizar"];
+    public static readonly string[] TiposValidos = ["programado", "manual", "previo-a-restaurar", "previo-a-actualizar", "reconstruido"];
 
     private static readonly JsonSerializerOptions Opts = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 

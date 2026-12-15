@@ -145,6 +145,13 @@ internal static partial class Verifier
             }
         }
 
+        var otherStore = other is not null && BackupDestination.TryOpen(other.Root, other.RepoId) is { } o2 ? new ChainStore(o2) : null;
+        var chains = new ChainStore(d).Verify(otherStore, full, t);
+        filesChecked += chains.Checked;
+        repaired += chains.Repaired;
+        damaged.AddRange(chains.Damaged);
+        notes.AddRange(chains.Damaged);
+
         var detail = $"{filesChecked} archivos revisados, {repaired} puntos reparados, {damaged.Count} dañados"
             + (damaged.Count > 0 ? ": " + string.Join("; ", notes) : "");
         // Mejor esfuerzo: con el disco lleno el historial no se escribe, el resultado se devuelve igual.

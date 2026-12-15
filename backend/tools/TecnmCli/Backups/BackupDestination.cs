@@ -84,10 +84,13 @@ internal sealed class BackupDestination
     public string PointDir(string id) => Path.Combine(Root, "puntos", id);
     private string ManifestPath(string id) => Path.Combine(PointDir(id), "manifiesto.json");
 
-    public DestinationLock Lock(TimeSpan wait)
+    /// <summary>Candado del respaldo continuo: aparte, para que un ciclo de 5 minutos no espere a una verificación larga.</summary>
+    public const string ContinuousLock = ".candado-continuo";
+
+    public DestinationLock Lock(TimeSpan wait, string name = ".candado")
     {
         Directory.CreateDirectory(Root);
-        var path = Path.Combine(Root, ".candado");
+        var path = Path.Combine(Root, name);
         var deadline = DateTime.UtcNow + wait;
         while (true)
         {

@@ -143,7 +143,7 @@ internal sealed partial class Deployment
             long free;
             try { free = dest.FreeBytes(); }
             catch (IOException) { free = -1; }
-            return new SpaceInfo(used, free);
+            return new SpaceInfo(used + new ChainStore(dest).Bytes(), free);
         }
         return new DestinationsStatus(open.Any(x => x.Name == "principal"),
             plan.Destinos.Segundo is null || !full ? null : open.Any(x => x.Name == "segundo"),
@@ -154,7 +154,11 @@ internal sealed partial class Deployment
     internal IReadOnlyList<string> BackupWarnings() => BackupWarnings(ReadBackupPlan());
 
     internal IReadOnlyList<string> BackupWarnings(BackupPlan plan) =>
-        BackupPanel.Summary(plan, BackupHistoryEntries(touchSecond: false, plan), BackupDestinationsStatus(plan, full: false), DateTimeOffset.Now)
+        WarningsOf(plan, BackupHistoryEntries(touchSecond: false, plan));
+
+    private List<string> WarningsOf(BackupPlan plan, IReadOnlyList<HistoryEntry> h) =>
+        BackupPanel.Summary(plan, h, BackupDestinationsStatus(plan, full: false), DateTimeOffset.Now)
+            .Concat(BackupPanel.ContinuousNotes(plan, plan.Continuo.Activo ? ContinuousLast(plan) : null, h, DateTimeOffset.Now))
             .Where(n => n.Tone == Tone.Warning).Select(n => n.Text).ToList();
 
     /// <summary>

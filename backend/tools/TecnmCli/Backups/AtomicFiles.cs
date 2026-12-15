@@ -59,7 +59,13 @@ internal static class AtomicFiles
         var dir = Path.GetDirectoryName(Path.GetFullPath(finalPath))!;
         Directory.CreateDirectory(dir);
         Fault?.Invoke("publish:before-move");
-        File.Move(f.TmpPath, finalPath, overwrite: false);
+        try { File.Move(f.TmpPath, finalPath, overwrite: false); }
+        // Un punto y un ciclo continuo pueden publicar a la vez el mismo documento del almacén: gana el primero.
+        catch (IOException) when (File.Exists(finalPath) && File.Exists(f.TmpPath) && HashFile(finalPath) == f.Sha256)
+        {
+            File.Delete(f.TmpPath);
+            return;
+        }
         FsyncDirectory(dir);
     }
 

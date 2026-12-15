@@ -44,3 +44,35 @@ tablas del dump, solo cambiaron `audit_log`, `permissions`, `role_permissions`, 
 - Un proceso cortado deja sus temporales en `.tmp/` hasta 24 h (aquí, unos 800 MB).
 - `tecnm backup list` solo lee manifiestos: un documento dañado se ve como `ok` hasta correr `verify --full`.
 - La segunda corrida manual espera sin mostrar ningún mensaje.
+
+## Respaldo continuo (2026-12-15)
+
+Instalación aislada con una copia de la base de desarrollo (220 MB, 100,018 activos). Testigo: una tabla donde se inserta
+sin parar; al volver a una hora se comparan las filas con las que había entonces.
+
+| Escenario | Resultado |
+|---|---|
+| Borrar 200 documentos (filas y archivos) y cambiar 100,018 activos; volver al segundo anterior | Regresó todo; 49 s de principio a fin, con punto de seguridad y scripts |
+| `tecnm` matado a los 0.3, 0.7, 1.2, 1.8 y 2.4 s de un ciclo | Siguiente ciclo sin hueco; filas exactas |
+| `tecnm` matado a los 1, 2 y 3 s durante un completo | No queda cadena a medias; la siguiente corrida la crea |
+| Tránsito en su tope | Se corta la cadena, `failed_count` 0, la base sigue; filas exactas antes y después del hueco |
+| Principal ausente y de vuelta | Los cambios esperan; filas exactas |
+| PostgreSQL muerto a media escritura (`docker kill`) | La cadena continúa; filas exactas |
+| Diferencial con 2,500 activos cambiados | 5.7 MB; filas exactas |
+| Segundo destino: unidad quitada a media copia, red caída, disco lleno | El principal no se afecta; queda pendiente y se pone al día |
+| Principal lleno | Error claro; los cambios esperan y se guardan al liberar espacio |
+| WAL y completo dañados | `verify --full` los repara desde el segundo |
+| Reconstruir solo con el segundo destino | Filas exactas |
+| Falta un segmento | Se niega y no cambia nada |
+| 200 operaciones por segundo | Latencia media 1.9 ms en reposo, 1.8 ms durante un ciclo y 3.8 ms durante un completo; 0 fallos |
+| Consumo del CLI en un ciclo | 46 MB de RAM, 0.6 s de CPU |
+| Tarea de Windows | Corre y no abre ninguna ventana |
+
+Corregido durante las pruebas:
+
+- La reconstrucción consultaba la base antes de que terminara de avanzar (`pg_ctl` la da por lista antes).
+- Con la red caída se esperaba al segundo destino antes de guardar en el principal (más de 2 minutos). Ahora el principal va primero.
+- La tarea programada obedecía `TECNM_ROOT`: con dos clones podía respaldar el otro. Ahora usa la carpeta de su clon.
+
+Sin probar: Linux (crontab y permisos), USB real, apagón y un domingo real (el cambio de cadena está en las pruebas
+automáticas).

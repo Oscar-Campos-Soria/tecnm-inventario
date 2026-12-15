@@ -92,6 +92,38 @@ internal static class BackupPanel
         return [.. notes, .. warnings];
     }
 
+    /// <summary>Línea y avisos del respaldo continuo; vacío si está apagado. Solo usa el último estado guardado, no lee las cadenas.</summary>
+    public static IReadOnlyList<Note> ContinuousNotes(BackupPlan p, ContinuousState? s, IReadOnlyList<HistoryEntry> h, DateTimeOffset now)
+    {
+        if (!p.Continuo.Activo) return [];
+        var notes = new List<Note>();
+        if (s?.Hasta is { } until) notes.Add(new Note($"Continuo: guardado hasta {When(until, now)}" + (s.SegundoPendiente is { } why ? $" · segundo pendiente: {why}" : "")));
+        // Dos ciclos perdidos y un margen: un reinicio o un completo largo no alarman.
+        if (s?.Hasta is null || now - s.Hasta > TimeSpan.FromMinutes(15))
+            notes.Add(new Note($"Respaldo continuo atrasado: {(s?.Hasta is { } last ? $"lo último guardado es de {When(last, now)}" : "todavía no guarda nada")}"
+                + (s is { Ok: false, Detalle: { } detail } ? $" ({detail})" : "") + ".", Tone.Warning));
+        else if (!s.Ok) notes.Add(new Note($"Respaldo continuo con problema: {s.Detalle}", Tone.Warning));
+        var log = h.Where(e => e.Job == "continuo").OrderBy(e => e.At).ToList();
+        if (log.LastOrDefault(e => e.Outcome == "error" && e.Detail?.StartsWith("cadena ", StringComparison.Ordinal) == true) is { } cut && now - cut.At < TimeSpan.FromDays(1))
+            notes.Add(new Note($"Hubo un hueco en el respaldo continuo ({When(cut.At, now)}): {cut.Detail}", Tone.Warning));
+        if (log.LastOrDefault(e => e.Detail?.StartsWith("prueba ", StringComparison.Ordinal) == true) is { Outcome: "error" } test)
+            notes.Add(new Note($"Falló la {test.Detail}", Tone.Warning));
+        return notes;
+    }
+
+    public static IReadOnlyList<string> ContinuousLines(ContinuousInfo c, DateTimeOffset now)
+    {
+        List<string> lines =
+        [
+            $"Respaldo continuo: {(c.Activo ? "encendido, cada 5 minutos" : "apagado")}" + (c.Activo && !c.Programado ? " (falta la tarea programada: enciéndelo otra vez)" : ""),
+            $"Conserva: {c.Dias} días · ocupa {BackupDashboard.Size(c.Bytes)}",
+            "Se puede volver a: " + (c.Ventanas.Count == 0 ? "nada todavía" : string.Join("; ", c.Ventanas.Select(w => $"{When(w.Desde, now)} … {When(w.Hasta, now)}"))),
+        ];
+        if (c.Ultimo is { Ok: false } bad) lines.Add($"Último ciclo con error ({When(bad.At, now)}): {bad.Detalle}");
+        if (c.Ultimo?.SegundoPendiente is { } why) lines.Add($"Segundo destino pendiente: {why}");
+        return lines;
+    }
+
     /// <summary>"hoy 02:00", "ayer 02:00", "mañana 02:00", "lun 02:00" (a menos de una semana) o la fecha completa.</summary>
     internal static string When(DateTimeOffset at, DateTimeOffset now)
     {
@@ -146,7 +178,7 @@ internal static class BackupPanel
                 var kept = SalvageDestinations(d.PlanPath);
                 var recommended = BackupPlan.Default with { Destinos = kept };
                 if (!Ui.Confirm($"¿Reemplazarlo por el plan recomendado? Se conservan los destinos principal {kept.Principal} y segundo {kept.Segundo ?? "ninguno"}; "
-                    + "horarios, retención y recursos vuelven a los valores por omisión.", danger: true)) return;
+                    + "horarios, retención y recursos vuelven a los valores por omisión, y el respaldo continuo queda apagado.", danger: true)) return;
                 Save(d, recommended);
                 Ui.Pause();
                 continue;
@@ -154,7 +186,11 @@ internal static class BackupPanel
 
             var resolved = d.LoadBackupPlan();
             var summary = ProgressDisplay.Busy("Leyendo los respaldos…", () =>
-                Summary(resolved, d.BackupHistoryEntries(touchSecond: true, resolved), d.BackupDestinationsStatus(resolved, full: true), DateTimeOffset.Now));
+            {
+                var h = d.BackupHistoryEntries(touchSecond: true, resolved);
+                return Summary(resolved, h, d.BackupDestinationsStatus(resolved, full: true), DateTimeOffset.Now)
+                    .Concat(ContinuousNotes(resolved, d.ContinuousLast(resolved), h, DateTimeOffset.Now)).ToList();
+            });
             var r = plan.Retencion;
             MenuItem[] items =
             [
@@ -168,9 +204,12 @@ internal static class BackupPanel
                 new("5", "Verificación y prueba", "Plan", null, $"{Slot(plan.VerificacionCompleta)} / {Slot(plan.PruebaRestauracion)}"),
                 new("6", "Recursos", "Plan", "backup plan set --prioridad baja|normal|sin-limite --cpu N --posponer N",
                     $"prioridad {plan.Recursos.Prioridad} · CPU {plan.Recursos.CpuUmbralPct} % · posponer hasta {plan.Recursos.PosponerMaxMin} min"),
+                new("C", "Respaldo continuo", "Plan", "backup continuo on|off",
+                    plan.Continuo.Activo ? $"encendido · cada 5 min · {plan.Continuo.Dias} días" : "apagado · permite volver a un minuto exacto"),
                 new("R", "Respaldar ahora", "Acciones", "backup", "Punto ahora, copia al segundo destino y limpieza."),
                 new("H", "Historial", "Acciones", null, "Cada corrida: hecho, sin cambios, pospuesto, copia pendiente o error."),
                 new("T", "Restaurar", "Acciones", "restore --backup PUNTO --yes", "Reemplaza TODOS los datos por los de un punto. Antes saca uno de seguridad.", Danger: true),
+                new("U", "Volver a una fecha y hora", "Acciones", "restore --hasta \"AAAA-MM-DD HH:MM\" --yes", "Con el respaldo continuo: los datos tal como estaban a esa hora.", Danger: true),
                 new("V", "Verificar", "Acciones", "backup verify [--full]", "Revisa los hashes y repara desde el otro destino."),
                 new("X", "Prueba de restauración", "Acciones", "backup test-restore", "Restaura el último punto en un contenedor temporal; producción no se toca."),
                 new("F", "Fijar o soltar un punto", "Acciones", "backup pin|unpin PUNTO", "La limpieza nunca borra un punto fijado."),
@@ -209,6 +248,8 @@ internal static class BackupPanel
                 if (PickDay(current.Dia) is not { } dia || PickHour("Hora", current.Hora) is not { } h) return false;
                 return Save(d, which == "1" ? plan with { VerificacionCompleta = new WeeklySlot(dia, h) } : plan with { PruebaRestauracion = new WeeklySlot(dia, h) });
             case "6": return Resources(d, plan);
+            case "C": return Continuous(d, plan);
+            case "U": Try(() => RestoreMoment(d)); return true;
             case "R":
                 Ui.Title("Respaldo");
                 Try(() => new BackupRunner(d, d.LoadBackupPlan()).RunManual(force: true));
@@ -225,13 +266,49 @@ internal static class BackupPanel
                 var def = BackupPlan.Default;
                 return Ui.Confirm($"Horario {Hour(def.Nocturno.Hora)} {Days(def.Nocturno.Dias)}, retención {def.Retencion.HorasTodo} h/{def.Retencion.Diarios}/{def.Retencion.Semanales}/{def.Retencion.Mensuales}, "
                         + $"verificación {Slot(def.VerificacionCompleta)}, prueba {Slot(def.PruebaRestauracion)}, prioridad {def.Recursos.Prioridad}, CPU {def.Recursos.CpuUmbralPct} %, "
-                        + $"posponer hasta {def.Recursos.PosponerMaxMin} min. Los destinos no cambian. ¿Aplicar?")
-                    && Save(d, def with { Destinos = plan.Destinos, Activo = plan.Activo });
+                        + $"posponer hasta {def.Recursos.PosponerMaxMin} min. Los destinos y el respaldo continuo no cambian. ¿Aplicar?")
+                    && Save(d, def with { Destinos = plan.Destinos, Activo = plan.Activo, Continuo = plan.Continuo });
             case "D":
-                if (plan.Activo && !Ui.Confirm("Mientras estén en pausa no se toman puntos ni se copian. ¿Pausar?", danger: true)) return false;
+                if (plan.Activo && !Ui.Confirm("Mientras estén en pausa no se toman puntos ni se copian (el respaldo continuo se apaga aparte, opción C). ¿Pausar?", danger: true)) return false;
                 return Save(d, plan with { Activo = !plan.Activo });
             default: return false;
         }
+    }
+
+    private static bool Continuous(Deployment d, BackupPlan plan)
+    {
+        var notes = ProgressDisplay.Busy("Leyendo el respaldo continuo…", () => ContinuousLines(d.Continuous(), DateTimeOffset.Now)).Select(l => new Note(l)).ToList();
+        switch (Ui.Choose("Respaldo continuo",
+        [
+            plan.Continuo.Activo
+                ? new MenuItem("1", "Apagar", "Continuo", "backup continuo off", "Deja de guardar cambios; lo ya guardado se conserva.", Danger: true)
+                : new MenuItem("1", "Encender", "Continuo", "backup continuo on", "Guarda los cambios cada 5 minutos. La base no se detiene aunque falle el respaldo."),
+            new MenuItem("2", $"Conservar {plan.Continuo.Dias} días", "Continuo", "backup continuo on --dias N"),
+            new MenuItem("3", "Guardar un ciclo ahora", "Continuo", "backup continuo run"),
+            new MenuItem("0", "Regresar", " "),
+        ], notes, "Continuo"))
+        {
+            case "1" when plan.Continuo.Activo:
+                if (!Ui.Confirm("Sin respaldo continuo solo quedan los puntos (hasta un día de capturas perdidas). ¿Apagarlo?", danger: true)) return false;
+                Try(() => d.ContinuousOff());
+                return true;
+            case "1": Try(() => d.ContinuousOn(null, null)); return true;
+            case "2": return PickNumber("Días que se conservan", plan.Continuo.Dias, "días", 3, 7, 14, 30) is { } days
+                && Save(d, plan with { Continuo = plan.Continuo with { Dias = days } });
+            case "3": Try(() => d.ContinuousCycle()); return true;
+            default: return false;
+        }
+    }
+
+    private static void RestoreMoment(Deployment d)
+    {
+        foreach (var line in ContinuousLines(d.Continuous(), DateTimeOffset.Now)) Ui.Info(line);
+        var text = Ui.Ask("Fecha y hora a la que quieres volver (AAAA-MM-DD HH:MM; Enter = cancelar)").Trim();
+        if (text.Length == 0) return;
+        var at = Deployment.ParseMoment(text, DateTimeOffset.Now);
+        Ui.Warn($"Se reemplazarán TODOS los datos actuales por los que había el {at.ToLocalTime():yyyy-MM-dd HH:mm:ss}. Lo capturado después queda solo en un punto de seguridad.");
+        if (Ui.Ask("Escribe RESTAURAR para confirmar") != "RESTAURAR") { Ui.Warn("Cancelado."); return; }
+        d.RestoreTo(at);
     }
 
     private static bool Save(Deployment d, BackupPlan plan)

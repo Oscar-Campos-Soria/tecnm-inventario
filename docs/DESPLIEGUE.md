@@ -185,3 +185,22 @@ El CLI `tecnm` toma **puntos de recuperación** (base completa + documentos, ver
   destino; `tecnm backup test-restore` prueba el último punto en un contenedor temporal.
 - **Restaurar:** `tecnm restore --backup <punto> --yes` (antes toma un punto de seguridad). Sin el CLI, cada punto
   trae un `LEEME.txt` con el procedimiento manual.
+
+### Respaldo continuo (volver a un minuto exacto)
+
+Viene apagado. Encendido, guarda los cambios cada 5 minutos y permite volver a cualquier minuto de los últimos 7 días.
+Diseño: `specs/respaldos-continuos.design.md`; diagrama: `docs/presentacion/06-respaldos.html`.
+
+1. `tecnm update --yes`, una sola vez: la base se reinicia unos segundos con la configuración nueva.
+2. `tecnm backup continuo on` (o menú **P**, opción **C**): toma un completo y crea la tarea de cada 5 minutos.
+3. `tecnm backup continuo` muestra desde y hasta cuándo se puede volver. `tecnm status` avisa si pasan 15 minutos sin
+   guardar.
+
+- **Volver a una hora:** `tecnm restore --hasta "2026-12-21 11:31" --yes` (menú **P**, opción **U**), en la hora de ese
+  equipo. Antes toma un punto de seguridad. `tecnm backup reconstruir --hasta "…"` solo arma el punto, sin tocar
+  producción.
+- **Si el destino no está,** los cambios esperan junto a la base, hasta 5 GB (`--tope MB`). Al llegar al tope queda un
+  hueco y se empieza otra cadena; la base nunca se detiene por esto.
+- **Sin segundo destino** protege de errores de personas, no de perder el disco.
+- La copia es de todo PostgreSQL, incluidos los hashes de sus contraseñas, y no va cifrada: cuida el acceso al destino.
+- **Apagarlo:** `tecnm backup continuo off`. Lo ya guardado se conserva.

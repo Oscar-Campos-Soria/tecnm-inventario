@@ -17,7 +17,7 @@ internal sealed class PointWriter(BackupDestination dest, IBackupSource src, Doc
     /// <summary>Falla esperada de la corrida: el mensaje va tal cual al historial.</summary>
     private sealed class PointFailedException(string message) : Exception(message);
 
-    private static readonly string CliVersion = typeof(PointWriter).Assembly.GetName().Version?.ToString(3) ?? "";
+    internal static readonly string CliVersion = typeof(PointWriter).Assembly.GetName().Version?.ToString(3) ?? "";
 
     /// <exception cref="BackupBusyException">Otro proceso tiene el destino; quien llama lo anota como omitido.</exception>
     public PointResult TakePoint(string tipo, bool force = false)
