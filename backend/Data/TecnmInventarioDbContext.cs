@@ -1750,6 +1750,7 @@ public partial class TecnmInventarioDbContext : DbContext
             entity.Property(e => e.DeletedAt).HasColumnName("deleted_at");
             entity.Property(e => e.DeletedBy).HasColumnName("deleted_by");
             entity.Property(e => e.Description).HasColumnName("description");
+            entity.Property(e => e.IsActive).HasColumnName("is_active");
             entity.Property(e => e.IsDeleted).HasColumnName("is_deleted");
             entity.Property(e => e.MaintenanceTypeId).HasColumnName("maintenance_type_id");
             entity.Property(e => e.NextMaintenanceAt).HasColumnName("next_maintenance_at");
