@@ -118,6 +118,7 @@ internal static class Menu
                 return Ui.Confirm("El sistema deja de responder mientras reinicia. ¿Continuar?", danger: true) ? Result(d.Restart()) : Outcome.Back;
             case "4": return Logs(d);
             case "5":
+                if (d.ActivityNote() is { } activity) Ui.Info(activity);
                 return Ui.Confirm($"Se respalda, se reconstruyen las imágenes con {d.PendingCommit() ?? "el código actual"} y se reinicia. ¿Continuar?", danger: true)
                     ? Result(d.Update()) : Outcome.Back;
             case "6":

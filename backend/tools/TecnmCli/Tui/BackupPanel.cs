@@ -99,7 +99,7 @@ internal static class BackupPanel
         var notes = new List<Note>();
         if (s?.Hasta is { } until) notes.Add(new Note($"Continuo: guardado hasta {When(until, now)}" + (s.SegundoPendiente is { } why ? $" · segundo pendiente: {why}" : "")));
         // Dos ciclos perdidos y un margen: un reinicio o un completo largo no alarman.
-        if (s?.Hasta is null || now - s.Hasta > TimeSpan.FromMinutes(15))
+        if (s?.Hasta is null || now - s.Hasta > TimeSpan.FromMinutes(Math.Max(15, 2 * p.Continuo.Minutos + 5)))
             notes.Add(new Note($"Respaldo continuo atrasado: {(s?.Hasta is { } last ? $"lo último guardado es de {When(last, now)}" : "todavía no guarda nada")}"
                 + (s is { Ok: false, Detalle: { } detail } ? $" ({detail})" : "") + ".", Tone.Warning));
         else if (!s.Ok) notes.Add(new Note($"Respaldo continuo con problema: {s.Detalle}", Tone.Warning));
@@ -115,10 +115,11 @@ internal static class BackupPanel
     {
         List<string> lines =
         [
-            $"Respaldo continuo: {(c.Activo ? "encendido, cada 5 minutos" : "apagado")}" + (c.Activo && !c.Programado ? " (falta la tarea programada: enciéndelo otra vez)" : ""),
+            $"Respaldo continuo: {(c.Activo ? $"encendido, cada {c.Minutos} min" : "apagado")}" + (c.Activo && !c.Programado ? " (falta la tarea programada: enciéndelo otra vez)" : ""),
             $"Conserva: {c.Dias} días · ocupa {BackupDashboard.Size(c.Bytes)}",
             "Se puede volver a: " + (c.Ventanas.Count == 0 ? "nada todavía" : string.Join("; ", c.Ventanas.Select(w => $"{When(w.Desde, now)} … {When(w.Hasta, now)}"))),
         ];
+        lines.Insert(1, $"Completo: {c.Completo} · diferencial: {(c.Diferencial.Length == 0 ? "ninguno" : c.Diferencial)} (a la hora del punto nocturno)");
         if (c.Ultimo is { Ok: false } bad) lines.Add($"Último ciclo con error ({When(bad.At, now)}): {bad.Detalle}");
         if (c.Ultimo?.SegundoPendiente is { } why) lines.Add($"Segundo destino pendiente: {why}");
         return lines;
@@ -204,8 +205,8 @@ internal static class BackupPanel
                 new("5", "Verificación y prueba", "Plan", null, $"{Slot(plan.VerificacionCompleta)} / {Slot(plan.PruebaRestauracion)}"),
                 new("6", "Recursos", "Plan", "backup plan set --prioridad baja|normal|sin-limite --cpu N --posponer N",
                     $"prioridad {plan.Recursos.Prioridad} · CPU {plan.Recursos.CpuUmbralPct} % · posponer hasta {plan.Recursos.PosponerMaxMin} min"),
-                new("C", "Respaldo continuo", "Plan", "backup continuo on|off",
-                    plan.Continuo.Activo ? $"encendido · cada 5 min · {plan.Continuo.Dias} días" : "apagado · permite volver a un minuto exacto"),
+                new("C", "Respaldo continuo", "Plan", "backup continuo on|off|set",
+                    plan.Continuo.Activo ? $"encendido · cada {plan.Continuo.Minutos} min · {plan.Continuo.Dias} días" : "apagado · permite volver a un minuto exacto"),
                 new("R", "Respaldar ahora", "Acciones", "backup", "Punto ahora, copia al segundo destino y limpieza."),
                 new("H", "Historial", "Acciones", null, "Cada corrida: hecho, sin cambios, pospuesto, copia pendiente o error."),
                 new("T", "Restaurar", "Acciones", "restore --backup PUNTO --yes", "Reemplaza TODOS los datos por los de un punto. Antes saca uno de seguridad.", Danger: true),
@@ -277,14 +278,20 @@ internal static class BackupPanel
 
     private static bool Continuous(Deployment d, BackupPlan plan)
     {
+        var c = plan.Continuo;
+        bool Set(ContinuousPolicy policy) { Try(() => d.ContinuousSet(policy)); return true; }
         var notes = ProgressDisplay.Busy("Leyendo el respaldo continuo…", () => ContinuousLines(d.Continuous(), DateTimeOffset.Now)).Select(l => new Note(l)).ToList();
         switch (Ui.Choose("Respaldo continuo",
         [
             plan.Continuo.Activo
                 ? new MenuItem("1", "Apagar", "Continuo", "backup continuo off", "Deja de guardar cambios; lo ya guardado se conserva.", Danger: true)
-                : new MenuItem("1", "Encender", "Continuo", "backup continuo on", "Guarda los cambios cada 5 minutos. La base no se detiene aunque falle el respaldo."),
-            new MenuItem("2", $"Conservar {plan.Continuo.Dias} días", "Continuo", "backup continuo on --dias N"),
-            new MenuItem("3", "Guardar un ciclo ahora", "Continuo", "backup continuo run"),
+                : new MenuItem("1", "Encender", "Continuo", "backup continuo on", $"Guarda los cambios cada {plan.Continuo.Minutos} min. La base no se detiene aunque falle el respaldo."),
+            new MenuItem("2", "Guardar un ciclo ahora", "Continuo", "backup continuo run"),
+            new MenuItem("3", $"Guardar cada {c.Minutos} min", "Opciones", "backup continuo set --cada MIN", "Es lo más que se pierde si falla el disco de la base. Menos minutos: más archivos."),
+            new MenuItem("4", $"Conservar {c.Dias} días", "Opciones", "backup continuo set --dias N", "Hasta cuántos días atrás se puede volver a cualquier minuto."),
+            new MenuItem("5", $"Completo: {DayLong[Array.IndexOf(BackupPlan.DayOrder, c.Completo)]}", "Opciones", "backup continuo set --completo D", "Copia entera de la base, una vez por semana."),
+            new MenuItem("6", $"Diferencial: {(c.Diferencial.Count == 0 ? "ninguno" : Days(c.Diferencial))}", "Opciones", "backup continuo set --diferencial L,M,X|off", "Solo lo que cambió desde el completo. Sin ellos se guarda menos, pero volver a una hora tarda más."),
+            new MenuItem("7", $"Espera máxima junto a la base: {c.TopeMb / 1024.0:0.#} GB", "Opciones", "backup continuo set --tope MB", "Si el destino no está y se llena, se corta la cadena; la base no se detiene."),
             new MenuItem("0", "Regresar", " "),
         ], notes, "Continuo"))
         {
@@ -292,10 +299,13 @@ internal static class BackupPanel
                 if (!Ui.Confirm("Sin respaldo continuo solo quedan los puntos (hasta un día de capturas perdidas). ¿Apagarlo?", danger: true)) return false;
                 Try(() => d.ContinuousOff());
                 return true;
-            case "1": Try(() => d.ContinuousOn(null, null)); return true;
-            case "2": return PickNumber("Días que se conservan", plan.Continuo.Dias, "días", 3, 7, 14, 30) is { } days
-                && Save(d, plan with { Continuo = plan.Continuo with { Dias = days } });
-            case "3": Try(() => d.ContinuousCycle()); return true;
+            case "1": Try(() => d.ContinuousOn(c)); return true;
+            case "2": Try(() => d.ContinuousCycle()); return true;
+            case "3": return PickNumber("Guardar cada", c.Minutos, "min", ContinuousPolicy.MinutosValidos) is { } minutes && Set(c with { Minutos = minutes });
+            case "4": return PickNumber("Días que se conservan", c.Dias, "días", 3, 7, 14, 30) is { } days && Set(c with { Dias = days });
+            case "5": return PickDay(c.Completo) is { } full && Set(c with { Completo = full });
+            case "6": return PickDays(c.Diferencial, "Noches con diferencial", allowNone: true) is { } nights && Set(c with { Diferencial = nights });
+            case "7": return PickNumber("Espera máxima", c.TopeMb, "MB", 1024, 2048, 5120, 10240, 20480) is { } cap && Set(c with { TopeMb = cap });
             default: return false;
         }
     }
@@ -358,7 +368,7 @@ internal static class BackupPanel
     }
 
     /// <summary>Casillas: cada letra marca o desmarca su día; G guarda (al menos uno). null = regresar.</summary>
-    private static IReadOnlySet<DayOfWeek>? PickDays(IReadOnlySet<DayOfWeek> current)
+    private static IReadOnlySet<DayOfWeek>? PickDays(IReadOnlySet<DayOfWeek> current, string title = "Días del respaldo nocturno", bool allowNone = false)
     {
         var days = current.ToHashSet();
         while (true)
@@ -366,10 +376,10 @@ internal static class BackupPanel
             var items = BackupPlan.DayOrder.Select((d, i) => new MenuItem(BackupPlan.Letters[i].ToString(), $"[{(days.Contains(d) ? "x" : " ")}] {DayLong[i]}", "Días"))
                 .Append(new MenuItem("G", "Guardar", "Listo"))
                 .Append(new MenuItem("0", "Regresar", " ")).ToList();
-            var key = Ui.Choose("Días del respaldo nocturno", items, [new Note("Marca o desmarca con la letra del día; G para guardar.")], "Días");
+            var key = Ui.Choose(title, items, [new Note("Marca o desmarca con la letra del día; G para guardar.")], "Días");
             if (key == "G")
             {
-                if (days.Count > 0) return days;
+                if (days.Count > 0 || allowNone) return days;
                 Ui.Warn("Elige al menos un día.");
                 Ui.Pause();
                 continue;

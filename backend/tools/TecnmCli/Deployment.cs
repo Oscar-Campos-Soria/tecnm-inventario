@@ -465,6 +465,7 @@ internal sealed partial class Deployment(string root)
         AccessGuard(Env);
         CentralLoginGuard(Env);
         if (PendingCommit() is { } commit) Ui.Info($"Código a desplegar: {commit}  (haz git pull antes si hace falta)");
+        if (ActivityNote() is { } note) Ui.Info(note);
         if (!Backup("previo-a-actualizar", force: true)) { Ui.Error("Sin respaldo no se actualiza."); return false; }
         UpgradeLegacySchedule();
         OperationScope.Token.ThrowIfCancellationRequested();
@@ -472,14 +473,19 @@ internal sealed partial class Deployment(string root)
         if (Shell.Stream("docker", Compose("build")) != 0) { Ui.Error("Falló la construcción; producción sigue con la versión anterior."); return false; }
         // Último punto donde cancelar no deja nada a medias.
         OperationScope.Token.ThrowIfCancellationRequested();
-        return Deploy();
+        IReadOnlyList<DocRow> before;
+        try { before = DocumentRows(); }
+        catch (IOException e) { Ui.Error($"No se pudo leer la lista de documentos; producción sigue igual: {e.Message}"); return false; }
+        var deployed = Deploy();
+        return CheckDocuments(before) && deployed;
     }
 
     /// <summary>Con las imágenes ya construidas: primero la base y su esquema, después la API nueva, que así nunca ve un esquema viejo.</summary>
     private bool Deploy()
     {
         if (Shell.Stream("docker", Compose("up", "-d", "db")) != 0 || !WaitDatabase()) return false;
-        Shell.Capture("docker", Compose("stop", "api"));
+        // El mismo plazo que stop_grace_period: el contenedor de una versión anterior todavía tiene el de 10 s.
+        Shell.Capture("docker", Compose("stop", "-t", "40", "api"));
         if (!ApplyScripts())
         {
             // El contenedor sigue siendo el de la versión anterior (aún no se recrea); en una primera instalación no existe.

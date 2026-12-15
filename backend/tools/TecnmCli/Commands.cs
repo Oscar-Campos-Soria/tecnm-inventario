@@ -31,7 +31,8 @@ internal static class Commands
         ("backup verify [--full]", "Verificar los dos destinos (--full relee todos los archivos) y reparar cada uno desde el otro"),
         ("backup test-restore", "Restaurar el último punto en un contenedor temporal y comprobarlo (producción no se toca)"),
         ("backup pin PUNTO | backup unpin PUNTO", "Fijar un punto (la limpieza no lo borra) o soltarlo"),
-        ("backup continuo [status] | on [--dias N] [--tope MB] | off | run", "Respaldo continuo: ver, encender, apagar o guardar un ciclo ahora (encendido, corre solo cada 5 minutos)"),
+        ("backup continuo [status] | on | off | run", "Respaldo continuo: ver, encender, apagar o guardar un ciclo ahora"),
+        ("backup continuo set [--cada MIN] [--dias N] [--completo D] [--diferencial L,M,X|off] [--tope MB]", "Cada cuántos minutos guarda, días que conserva, día del completo y noches con diferencial (también valen con on)"),
         ("backup reconstruir --hasta \"AAAA-MM-DD HH:MM\"", "Armar un punto con los datos de esa hora, sin tocar producción"),
         ("restore --hasta \"AAAA-MM-DD HH:MM\" --yes", "Reemplazar todos los datos por los que había a esa hora (saca un punto de seguridad antes)"),
         ("restore --backup PUNTO --yes", "Reemplazar todos los datos por un punto (saca uno de seguridad antes)"),
@@ -163,21 +164,23 @@ internal static class Commands
                 return new CommandResult(new BackupRunner(d, scheduledPlan).RunScheduled(DateTimeOffset.Now) == ExitCodes.Ok);
             case "backup" when args.Sub == "continuo":
                 NoMoreWords(args, 3);
-                int? Number(string option) => args.Get(option) is not { } v ? null
-                    : int.TryParse(v, out var parsed) ? parsed : throw CliException.Usage($"--{option}: un número.");
                 switch (args.Words.Count > 2 ? args.Words[2] : "status")
                 {
                     case "status":
                         var info = d.Continuous();
                         if (!Ui.Json) foreach (var line in Tui.BackupPanel.ContinuousLines(info, DateTimeOffset.Now)) Ui.Info(line);
                         return new CommandResult(true, info);
-                    case "on": return new CommandResult(d.ContinuousOn(Number("dias"), Number("tope")));
+                    case "on": return new CommandResult(d.ContinuousOn(Deployment.ApplyContinuousArgs(d.LoadSavedPlan().Continuo, args)));
+                    case "set":
+                        if (!ContinuousOptions.Any(args.Has))
+                            throw CliException.Usage($"backup continuo set: indica al menos una opción (--{string.Join(", --", ContinuousOptions)}).");
+                        return new CommandResult(d.ContinuousSet(Deployment.ApplyContinuousArgs(d.LoadSavedPlan().Continuo, args)));
                     case "off": return new CommandResult(d.ContinuousOff());
                     case "run":
                         if (args.Has("scheduled") && OperatingSystem.IsWindows()) LowerOwnPriority();
                         return new CommandResult(d.ContinuousCycle());
                 }
-                throw CliException.Usage("backup continuo: usa status, on, off o run.");
+                throw CliException.Usage("backup continuo: usa status, on, set, off o run.");
             case "backup" when args.Sub == "reconstruir":
                 NoMoreWords(args, 2);
                 var rebuilt = d.Rebuild(Deployment.ParseMoment(args.Require("hasta", "fecha y hora AAAA-MM-DD HH:MM"), DateTimeOffset.Now));
@@ -309,6 +312,7 @@ internal static class Commands
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { }
     }
 
+    private static readonly string[] ContinuousOptions = ["cada", "dias", "completo", "diferencial", "tope"];
     private static readonly string[] PlanOptions =
         ["hora", "dias", "extra", "diarios", "semanales", "mensuales", "principal", "segundo", "cpu", "posponer", "prioridad"];
 

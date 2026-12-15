@@ -3,7 +3,7 @@ using System.Formats.Tar;
 namespace TecnmCli.Backups;
 
 /// <summary>
-/// Una corrida del respaldo continuo (cada 5 minutos): completo el domingo, diferencial las demás noches a la hora del
+/// Una corrida del respaldo continuo (cada plan.Continuo.Minutos): completo y diferencial en sus días, a la hora del
 /// punto nocturno, y siempre un ciclo con el WAL y los documentos nuevos. Todo se publica por .tmp/ y hash; el ciclo se
 /// anota al final, así que un corte a medias solo repite trabajo.
 /// </summary>
@@ -33,7 +33,7 @@ internal sealed class ContinuousRunner(BackupDestination principal, Func<BackupD
         catch (Exception e) when (e is not OperationCanceledException)
         {
             state = new ContinuousState(clock(), false, e.Message, before?.Hasta, before?.SegundoPendiente);
-            if (before?.Detalle != e.Message) Record("error", e.Message, null); // cada 5 minutos: solo cuando cambia
+            if (before?.Detalle != e.Message) Record("error", e.Message, null); // corre a cada rato: solo cuando cambia
         }
         _store.WriteState(state);
         return state;
@@ -58,9 +58,9 @@ internal sealed class ContinuousRunner(BackupDestination principal, Func<BackupD
             var now = clock();
             bool Due(Func<DayOfWeek, bool> days, DateTimeOffset since) =>
                 BackupPlan.LastSlot(plan.Nocturno.Hora, BackupPlan.DayOrder.Where(days).ToHashSet(), now, TimeZoneInfo.Local) is { } at && at > since;
-            var renew = Due(d => d == DayOfWeek.Sunday, current.Bases[0].Fin);
+            var renew = Due(d => d == plan.Continuo.Completo, current.Bases[0].Fin);
             string? problem = null;
-            if (!renew && Due(_ => true, current.Bases[^1].Fin))
+            if (!renew && Due(plan.Continuo.Diferencial.Contains, current.Bases[^1].Fin))
             {
                 try
                 {

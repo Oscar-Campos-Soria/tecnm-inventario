@@ -90,11 +90,11 @@ internal static class BackupSchedule
     public static string WindowsTaskXml(string exe, string root, DateTime today) => TaskXml(exe, "backup run --scheduled", "PT1H", root, today);
 
     /// <summary>
-    /// La de cada 5 minutos corre por conhost --headless para no abrir una ventana en la sesión a cada rato. Eso pierde el
+    /// La del respaldo continuo corre por conhost --headless para no abrir una ventana en la sesión a cada rato. Eso pierde el
     /// código de salida: el resultado queda en continuo/estado.json, que es de donde salen los avisos.
     /// </summary>
-    public static string WindowsContinuousTaskXml(string exe, string root, DateTime today) =>
-        TaskXml("conhost.exe", $"--headless \"{exe}\" backup continuo run --scheduled", "PT5M", root, today);
+    public static string WindowsContinuousTaskXml(string exe, string root, DateTime today, int minutes) =>
+        TaskXml("conhost.exe", $"--headless \"{exe}\" backup continuo run --scheduled", $"PT{minutes}M", root, today);
 
     private static string TaskXml(string command, string arguments, string every, string root, DateTime today) => $"""
         <?xml version="1.0" encoding="UTF-16"?>
@@ -144,13 +144,13 @@ internal static class BackupSchedule
             + $"0 * * * * TECNM_ROOT={CronQuote(root)} nice -n 19 $(command -v ionice >/dev/null && echo ionice -c3) {CronQuote(exe)} backup run --scheduled >> {CronQuote(log)} 2>&1\n";
     }
 
-    /// <summary>Crontab con la línea de cada 5 minutos de ESTE clon; exe null: sin ella. El resto no se toca.</summary>
-    public static string ContinuousCrontab(string current, string? exe, string root, string log)
+    /// <summary>Crontab con la línea del respaldo continuo de ESTE clon; exe null: sin ella. El resto no se toca.</summary>
+    public static string ContinuousCrontab(string current, string? exe, string root, string log, int minutes)
     {
         var keep = current.StartsWith("no crontab", StringComparison.OrdinalIgnoreCase) ? [] : current.Split('\n')
             .Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0 && !HasContinuousCron(l, root));
         return string.Concat(keep.Select(l => l + "\n")) + (exe is null ? ""
-            : $"*/5 * * * * TECNM_ROOT={CronQuote(root)} nice -n 19 {CronQuote(exe)} backup continuo run --scheduled >> {CronQuote(log)} 2>&1\n");
+            : $"{(minutes == 60 ? "0" : $"*/{minutes}")} * * * * TECNM_ROOT={CronQuote(root)} nice -n 19 {CronQuote(exe)} backup continuo run --scheduled >> {CronQuote(log)} 2>&1\n");
     }
 
     public static bool HasContinuousCron(string crontab, string root) => crontab.Split('\n')

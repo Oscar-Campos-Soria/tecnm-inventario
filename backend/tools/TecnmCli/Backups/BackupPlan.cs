@@ -10,8 +10,16 @@ internal record RetentionPolicy(int HorasTodo, int Diarios, int Semanales, int M
 internal record Destinations(string Principal, string? Segundo, int AvisarCopiaAtrasadaDias);
 internal record ResourcePolicy(string Prioridad, int CpuUmbralPct, int PosponerMaxMin);
 
-/// <summary>Respaldo continuo: Dias = a cuánto atrás se puede volver a cualquier minuto; TopeMb = máximo en espera junto a la base.</summary>
-internal record ContinuousPolicy(bool Activo, int Dias, int TopeMb);
+/// <summary>
+/// Respaldo continuo: Dias = a cuánto atrás se puede volver a cualquier minuto; TopeMb = máximo en espera junto a la base;
+/// Minutos = cada cuánto se guardan los cambios; Completo = día del completo; Diferencial = noches con diferencial
+/// (vacío: ninguna; se avanza más WAL al restaurar). La hora de ambos es la del punto nocturno.
+/// </summary>
+internal record ContinuousPolicy(bool Activo, int Dias, int TopeMb, int Minutos, DayOfWeek Completo, IReadOnlySet<DayOfWeek> Diferencial)
+{
+    /// <summary>Divisores de una hora: son los que crontab y el Programador de tareas repiten sin desfase.</summary>
+    public static readonly int[] MinutosValidos = [1, 2, 5, 10, 15, 30, 60];
+}
 
 internal enum BackupJob { Point, Sync, Verify, TestRestore, Collect }
 
@@ -36,7 +44,7 @@ internal record BackupPlan(
         new WeeklySlot(DayOfWeek.Sunday, new TimeOnly(4, 0)),
         new WeeklySlot(DayOfWeek.Sunday, new TimeOnly(4, 30)),
         new ResourcePolicy("baja", 70, 60),
-        new ContinuousPolicy(false, 7, 5120));
+        new ContinuousPolicy(false, 7, 5120, 5, DayOfWeek.Sunday, DayOrder.ToHashSet()));
 
     // ---- JSON ----
 
@@ -71,7 +79,12 @@ internal record BackupPlan(
             {
                 ["prioridad"] = Recursos.Prioridad, ["cpuUmbralPct"] = Recursos.CpuUmbralPct, ["posponerMaxMin"] = Recursos.PosponerMaxMin,
             },
-            ["continuo"] = new JsonObject { ["activo"] = Continuo.Activo, ["dias"] = Continuo.Dias, ["topeMb"] = Continuo.TopeMb },
+            ["continuo"] = new JsonObject
+            {
+                ["activo"] = Continuo.Activo, ["minutos"] = Continuo.Minutos, ["dias"] = Continuo.Dias, ["topeMb"] = Continuo.TopeMb,
+                ["completo"] = D(Continuo.Completo),
+                ["diferencial"] = new JsonArray(DayOrder.Where(Continuo.Diferencial.Contains).Select(d => (JsonNode)D(d)).ToArray()),
+            },
         };
         return node.ToJsonString(Pretty);
     }
@@ -109,7 +122,10 @@ internal record BackupPlan(
             Section(root, "continuo", d.Continuo, o => new ContinuousPolicy(
                 Opt(o, "activo", d.Continuo.Activo, n => n.GetValue<bool>(), "continuo.activo"),
                 Opt(o, "dias", d.Continuo.Dias, n => n.GetValue<int>(), "continuo.dias"),
-                Opt(o, "topeMb", d.Continuo.TopeMb, n => n.GetValue<int>(), "continuo.topeMb"))));
+                Opt(o, "topeMb", d.Continuo.TopeMb, n => n.GetValue<int>(), "continuo.topeMb"),
+                Opt(o, "minutos", d.Continuo.Minutos, n => n.GetValue<int>(), "continuo.minutos"),
+                Opt(o, "completo", d.Continuo.Completo, n => ParseDay(n, "continuo.completo"), "continuo.completo"),
+                Opt(o, "diferencial", d.Continuo.Diferencial, n => n.AsArray().Select(x => ParseDay(x!, "continuo.diferencial")).ToHashSet(), "continuo.diferencial"))));
         if (plan.Validate() is { Count: > 0 } errors) throw Bad("(validación)", string.Join(" ", errors));
         return plan;
     }
@@ -162,6 +178,8 @@ internal record BackupPlan(
         if (Destinos.AvisarCopiaAtrasadaDias < 1) e.Add("El aviso de copia atrasada debe ser de al menos 1 día.");
         if (Continuo.Dias is < 1 or > 60) e.Add("El respaldo continuo debe conservar entre 1 y 60 días.");
         if (Continuo.TopeMb < 512) e.Add("El tope en espera del respaldo continuo debe ser de al menos 512 MB.");
+        if (!ContinuousPolicy.MinutosValidos.Contains(Continuo.Minutos))
+            e.Add($"El respaldo continuo corre cada {string.Join(", ", ContinuousPolicy.MinutosValidos)} minutos; {Continuo.Minutos} no es válido.");
         return e;
     }
 
