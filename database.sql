@@ -794,6 +794,37 @@ CREATE INDEX IF NOT EXISTS ix_network_interfaces_asset      ON network_interface
 CREATE INDEX IF NOT EXISTS ix_audit_log_table_record          ON audit_log(table_name, record_id);
 
 -- ============================================================
+-- 13b. NOTIFICACIONES (scripts/add-notifications.sql)
+-- Fuente de verdad de los avisos por usuario. SignalR solo empuja
+-- { unread } después del commit; el navegador consulta la API.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS notifications (
+  notification_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id         bigint NOT NULL REFERENCES app_users(user_id),
+  type            varchar(40) NOT NULL,
+  title           varchar(160) NOT NULL,
+  body            varchar(500),
+  link            varchar(300),
+  entity_type     varchar(40),
+  entity_id       bigint,
+  dedupe_key      varchar(120),
+  read_at         timestamptz,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  created_by      bigint,
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  updated_by      bigint,
+  is_active       boolean NOT NULL DEFAULT true,
+  is_deleted      boolean NOT NULL DEFAULT false,
+  deleted_at      timestamptz,
+  deleted_by      bigint,
+  version         integer NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS ix_notifications_user_read ON notifications(user_id, read_at);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_notifications_user_dedupe
+  ON notifications(user_id, dedupe_key)
+  WHERE dedupe_key IS NOT NULL AND NOT is_deleted;
+
+-- ============================================================
 -- 14. AUDITORÍA COMPLETA EN TODAS LAS TABLAS
 -- Toda tabla del esquema (salvo audit_log, la bitácora inmutable) lleva:
 --   created_at, created_by, updated_at, updated_by,

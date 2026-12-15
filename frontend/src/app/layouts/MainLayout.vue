@@ -3,6 +3,7 @@ import { AssistantWidget } from '../../modules/assistant'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '../../shared/components/BrandMark.vue'
+import NotificationBell from '../../shared/components/NotificationBell.vue'
 import ThemeToggle from '../../shared/components/ThemeToggle.vue'
 import NavIcon from '../../shared/components/NavIcon.vue'
 import { useAuth } from '../../shared/hooks/useAuth'
@@ -101,6 +102,7 @@ async function handleLogout() {
         TecNM Tickets and Inv
       </span>
       <span class="flex items-center">
+        <NotificationBell on-sidebar />
         <ThemeToggle on-sidebar />
         <button
           type="button"
@@ -201,6 +203,7 @@ async function handleLogout() {
     <div class="flex min-w-0 flex-1 flex-col">
       <!-- Barra superior (escritorio): el selector de tema (quién eres va abajo en el menú); en móvil van en la barra fija y el menú. -->
       <div class="hidden items-center justify-end gap-3 px-10 pt-3 md:flex">
+        <NotificationBell />
         <ThemeToggle />
       </div>
       <!-- pb: el botón del asistente no tapa el final de la página. -->

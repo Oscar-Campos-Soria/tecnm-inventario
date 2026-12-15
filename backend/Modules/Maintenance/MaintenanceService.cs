@@ -5,6 +5,7 @@ using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Deletion;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
+using TecnmInventario.Api.Common.Notifications;
 using TecnmInventario.Api.Common.Pagination;
 using TecnmInventario.Api.Common.Persistence;
 using TecnmInventario.Api.Common.Security;
@@ -29,6 +30,7 @@ public sealed class MaintenanceService
     private readonly IConfiguration _configuration;
     private readonly IValidationRunner _validation;
     private readonly ITransactionRunner _transactions;
+    private readonly INotifier? _notifier;
 
     public MaintenanceService(
         TecnmInventarioDbContext context,
@@ -40,7 +42,8 @@ public sealed class MaintenanceService
         TimeProvider timeProvider,
         IConfiguration configuration,
         IValidationRunner validation,
-        ITransactionRunner transactions)
+        ITransactionRunner transactions,
+        INotifier? notifier = null)
     {
         _context = context;
         _currentUser = currentUser;
@@ -52,6 +55,7 @@ public sealed class MaintenanceService
         _configuration = configuration;
         _validation = validation;
         _transactions = transactions;
+        _notifier = notifier;
     }
 
     // Resolver el incidente es una acción de incidentes: maintenance.manage (que se
@@ -285,7 +289,18 @@ public sealed class MaintenanceService
             },
             cancellationToken);
 
+        var recipients = _notifier is null ? [] : await _notifier.AddAsync(
+            NotificationTypes.MaintenanceCancelled,
+            new NotificationContext(userId, MaintenanceId: record.MaintenanceRecordId, AssetId: record.AssetId),
+            "Mantenimiento cancelado",
+            record.Description ?? $"Mantenimiento #{record.MaintenanceRecordId}",
+            $"/maintenance/{record.MaintenanceRecordId}",
+            cancellationToken,
+            ownTransaction: true);
+
         await transaction.CommitAsync(cancellationToken);
+        if (_notifier is not null && recipients.Count > 0)
+            await _notifier.NudgeAsync(recipients, CancellationToken.None);
 
         return new CancelMaintenanceResponse(
             record.MaintenanceRecordId,
@@ -408,7 +423,18 @@ public sealed class MaintenanceService
             },
             cancellationToken);
 
+        var recipients = _notifier is null ? [] : await _notifier.AddAsync(
+            NotificationTypes.MaintenanceCompleted,
+            new NotificationContext(userId, MaintenanceId: record.MaintenanceRecordId, AssetId: record.AssetId),
+            "Mantenimiento completado",
+            record.Description ?? $"Mantenimiento #{record.MaintenanceRecordId}",
+            $"/maintenance/{record.MaintenanceRecordId}",
+            cancellationToken,
+            ownTransaction: true);
+
         await transaction.CommitAsync(cancellationToken);
+        if (_notifier is not null && recipients.Count > 0)
+            await _notifier.NudgeAsync(recipients, CancellationToken.None);
 
         return new CompleteMaintenanceResponse(
             record.MaintenanceRecordId,
@@ -781,6 +807,15 @@ public sealed class MaintenanceService
                     record.Description,
                     record.Version
                 },
+                cancellationToken);
+
+            if (_notifier is not null)
+            await _notifier.AddAsync(
+                NotificationTypes.MaintenanceScheduled,
+                new NotificationContext(userId, MaintenanceId: record.MaintenanceRecordId, AssetId: record.AssetId),
+                "Mantenimiento programado",
+                record.Description ?? $"Mantenimiento #{record.MaintenanceRecordId}",
+                $"/maintenance/{record.MaintenanceRecordId}",
                 cancellationToken);
 
             return new ScheduleMaintenanceResponse(

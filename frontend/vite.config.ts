@@ -21,6 +21,12 @@ export default defineConfig({
         target: 'http://localhost:5112',
         changeOrigin: false,
       },
+      // SignalR del hub de notificaciones (WebSocket).
+      '/hubs': {
+        target: 'http://localhost:5112',
+        changeOrigin: false,
+        ws: true,
+      },
     },
   },
 })

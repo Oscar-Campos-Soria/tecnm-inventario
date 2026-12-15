@@ -107,12 +107,14 @@ CREATE TEMP TABLE _slc_matrix (role_code text, permission_code text) ON COMMIT D
 INSERT INTO _slc_matrix (role_code, permission_code) VALUES
   ('USUARIO_GENERAL', 'tickets.create'), ('USUARIO_GENERAL', 'locations.view'),
   ('USUARIO_GENERAL', 'assistant.use'), ('USUARIO_GENERAL', 'assistant.tickets.propose'),
+  ('USUARIO_GENERAL', 'notifications.use'),
   ('TECNICO', 'tickets.create'), ('TECNICO', 'tickets.manage'),
   ('TECNICO', 'incidents.view'), ('TECNICO', 'incidents.create'), ('TECNICO', 'incidents.resolve'),
   ('TECNICO', 'maintenance.view'), ('TECNICO', 'maintenance.manage'),
   ('TECNICO', 'assets.view'), ('TECNICO', 'assignments.manage'), ('TECNICO', 'components.manage'), ('TECNICO', 'software.manage'),
   ('TECNICO', 'history.view'), ('TECNICO', 'locations.view'), ('TECNICO', 'users.view'),
-  ('TECNICO', 'assistant.use'), ('TECNICO', 'assistant.tickets.propose');
+  ('TECNICO', 'assistant.use'), ('TECNICO', 'assistant.tickets.propose'),
+  ('TECNICO', 'notifications.use');
 
 INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.role_id, p.permission_id

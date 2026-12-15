@@ -5,6 +5,7 @@ using TecnmInventario.Api.Common.Authorization;
 using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
+using TecnmInventario.Api.Common.Notifications;
 using TecnmInventario.Api.Common.Pdf;
 using TecnmInventario.Api.Common.Persistence;
 using TecnmInventario.Api.Common.Security;
@@ -32,6 +33,7 @@ public class CustodyVouchersService
     private readonly ITransactionHooks _hooks;
     private readonly IValidationRunner _validation;
     private readonly ITransactionRunner _transactions;
+    private readonly INotifier? _notifier;
 
     public CustodyVouchersService(
         TecnmInventarioDbContext context,
@@ -41,7 +43,8 @@ public class CustodyVouchersService
         IFileStorageService fileStorage,
         ITransactionHooks hooks,
         IValidationRunner validation,
-        ITransactionRunner transactions)
+        ITransactionRunner transactions,
+        INotifier? notifier = null)
     {
         _context = context;
         _currentUser = currentUser;
@@ -51,6 +54,7 @@ public class CustodyVouchersService
         _hooks = hooks;
         _validation = validation;
         _transactions = transactions;
+        _notifier = notifier;
     }
 
     public async Task<IReadOnlyList<CustodyVoucherResponse>> GetAssignmentVouchersAsync(
@@ -140,6 +144,16 @@ public class CustodyVouchersService
             var voucher = await CustodyVoucherIssuer.IssueAsync(
                 _context, _auditLog, command.AssetAssignmentId, CustodyVoucherReasonCodes.Asignacion,
                 _currentUser.UserId, cancellationToken);
+
+            if (_notifier is not null)
+            await _notifier.AddAsync(
+                NotificationTypes.VoucherPending,
+                new NotificationContext(_currentUser.UserId, VoucherId: voucher.CustodyVoucherId),
+                "Vale de resguardo pendiente de firma",
+                "Firma tu vale para confirmar el equipo que tienes asignado.",
+                "/my-assets",
+                cancellationToken);
+
             return voucher.CustodyVoucherId;
         }, cancellationToken);
 
@@ -319,6 +333,15 @@ public class CustodyVouchersService
         await _context.Entry(voucher).ReloadAsync(ct); // touch_version subió la versión
 
         await _auditLog.LogAsync("custody_vouchers", voucher.CustodyVoucherId, "UPDATE", before, CustodyVoucherIssuer.Snapshot(voucher), ct);
+
+        if (_notifier is not null)
+        await _notifier.AddAsync(
+            NotificationTypes.VoucherSigned,
+            new NotificationContext(_currentUser.UserId, VoucherId: voucher.CustodyVoucherId),
+            "Vale de resguardo firmado",
+            "El vale de resguardo quedó firmado.",
+            "/my-assets",
+            ct);
     }
 
     private async Task<AssetAssignment> EnsureAssignmentOfAssetAsync(long assetId, long assignmentId, CancellationToken ct)

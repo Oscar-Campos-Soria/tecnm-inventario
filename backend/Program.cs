@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Middleware;
+using TecnmInventario.Api.Common.Notifications;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Common.Storage;
 using TecnmInventario.Api.Data;
@@ -24,6 +25,13 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers(o => o.Filters.Add<TecnmInventario.Api.Common.Idempotency.IdempotencyFilter>());
 builder.Services.AddOpenApi();
+
+// Notificaciones: SignalR del framework compartido + notificador scoped.
+builder.Services.AddSignalR();
+builder.Services.AddScoped<NotificationRecipients>();
+builder.Services.AddScoped<INotifier, Notifier>();
+builder.Services.AddScoped<TecnmInventario.Api.Modules.Notifications.NotificationsSweep>();
+builder.Services.AddHostedService<TecnmInventario.Api.Modules.Notifications.NotificationsSweepService>();
 
 builder.Services.AddDbContext<TecnmInventarioDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
@@ -158,7 +166,7 @@ if (corsOrigins.Length > 0)
     builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
         .WithOrigins(corsOrigins)
         .AllowCredentials()
-        .WithHeaders("Content-Type", AuthCookies.CsrfHeader, "Idempotency-Key")
+        .WithHeaders("Content-Type", AuthCookies.CsrfHeader, "Idempotency-Key", "X-Requested-With", "X-SignalR-User-Agent")
         .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
         .WithExposedHeaders("Content-Disposition")));
 }
@@ -200,6 +208,7 @@ app.UseMiddleware<CsrfMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHub<NotificationsHub>("/hubs/notifications", o => o.CloseOnAuthenticationExpiration = true);
 // Solo Development + Auth:LoginControl:DevStub (el validador de arranque lo impide en cualquier otro entorno).
 if (app.Environment.IsDevelopment() && authOptions.LoginControl.DevStub)
 {

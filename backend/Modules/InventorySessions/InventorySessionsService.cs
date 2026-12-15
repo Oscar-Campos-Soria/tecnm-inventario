@@ -4,6 +4,7 @@ using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
+using TecnmInventario.Api.Common.Notifications;
 using TecnmInventario.Api.Common.Pagination;
 using TecnmInventario.Api.Common.Security;
 using TecnmInventario.Api.Core.Entities;
@@ -19,19 +20,22 @@ public sealed class InventorySessionsService
     private readonly IAuditLogService _auditLog;
     private readonly IValidationRunner _validation;
     private readonly ITransactionRunner _transactions;
+    private readonly INotifier? _notifier;
 
     public InventorySessionsService(
         TecnmInventarioDbContext context,
         ICurrentUserService currentUser,
         IAuditLogService auditLog,
         IValidationRunner validation,
-        ITransactionRunner transactions)
+        ITransactionRunner transactions,
+        INotifier? notifier = null)
     {
         _context = context;
         _currentUser = currentUser;
         _auditLog = auditLog;
         _validation = validation;
         _transactions = transactions;
+        _notifier = notifier;
     }
 
     
@@ -190,6 +194,19 @@ public sealed class InventorySessionsService
                 oldData: new { Status = InventorySessionStatusCodes.Abierta },
                 newData: new { session.Status, session.EndedAt, PendingMarkedNotFound = pending.Count },
                 cancellationToken);
+
+            var differences = await _context.InventoryRecords
+                .CountAsync(r => r.InventorySessionId == session.InventorySessionId && r.Found == false, cancellationToken);
+            if (differences > 0 && _notifier is not null)
+            {
+                await _notifier.AddAsync(
+                    NotificationTypes.InventoryDifferences,
+                    new NotificationContext(userId, InventorySessionId: session.InventorySessionId),
+                    "Diferencias en el levantamiento",
+                    $"{session.Name}: {differences} equipo(s) con diferencia.",
+                    $"/inventory/{session.InventorySessionId}",
+                    cancellationToken);
+            }
 
             return new CloseInventorySessionResponse(session.InventorySessionId, session.Status, pending.Count, session.Version);
     
