@@ -13,7 +13,8 @@ public class CliScreenTests
     private static StatusInfo Status(bool docker = true, bool healthy = true, string? backup = null) => new(
         Installed: true, DockerAvailable: docker, Healthy: healthy, WebUrl: "https://servidor.largo.ejemplo.edu.mx:6010", HealthUrl: "", Containers: [],
         CertificateDaysLeft: 800, LastBackup: backup, AiEnabled: true, AiHealthy: true, BackupScheduled: true,
-        Services: [new("Pantallas", "https://servidor.largo.ejemplo.edu.mx:6010", healthy), new("Base de datos", "red interna de Docker", healthy)]);
+        Services: [new("Pantallas", "https://servidor.largo.ejemplo.edu.mx:6010", healthy), new("Base de datos", "red interna de Docker", healthy)],
+        PlanBackup: new(true, false, "todos los días 03:00 · próximo: mañana 03:00"), ContinuousBackup: new(true, false, "cada 10 min · último: hoy 18:40"));
 
     private static MenuModel Dashboard(StatusInfo? status) => new("Navegación", Menu.Main,
         (width, brief, now) => StatusDashboard.Lines(status, width, brief, now), () => "Estado", App);
@@ -154,6 +155,7 @@ public class CliScreenTests
         var brief = string.Join('\n', Text(StatusDashboard.Lines(Status(), 100, brief: true, Still)));
         Assert.Contains("en línea", brief);
         Assert.Contains("ninguno", brief);
+        Assert.DoesNotContain("Respaldo del plan", brief); // sano: no ocupa espacio en ventanas chicas
         Assert.DoesNotContain("Base de datos", brief);
     }
 

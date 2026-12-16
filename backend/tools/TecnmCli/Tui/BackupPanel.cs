@@ -98,17 +98,37 @@ internal static class BackupPanel
         if (!p.Continuo.Activo) return [];
         var notes = new List<Note>();
         if (s?.Hasta is { } until) notes.Add(new Note($"Continuo: guardado hasta {When(until, now)}" + (s.SegundoPendiente is { } why ? $" · segundo pendiente: {why}" : "")));
-        // Dos ciclos perdidos y un margen: un reinicio o un completo largo no alarman.
-        if (s?.Hasta is null || now - s.Hasta > TimeSpan.FromMinutes(Math.Max(15, 2 * p.Continuo.Minutos + 5)))
+        if (ContinuousLate(p, s, now))
             notes.Add(new Note($"Respaldo continuo atrasado: {(s?.Hasta is { } last ? $"lo último guardado es de {When(last, now)}" : "todavía no guarda nada")}"
                 + (s is { Ok: false, Detalle: { } detail } ? $" ({detail})" : "") + ".", Tone.Warning));
-        else if (!s.Ok) notes.Add(new Note($"Respaldo continuo con problema: {s.Detalle}", Tone.Warning));
+        else if (s is { Ok: false }) notes.Add(new Note($"Respaldo continuo con problema: {s.Detalle}", Tone.Warning));
         var log = h.Where(e => e.Job == "continuo").OrderBy(e => e.At).ToList();
         if (log.LastOrDefault(e => e.Outcome == "error" && e.Detail?.StartsWith("cadena ", StringComparison.Ordinal) == true) is { } cut && now - cut.At < TimeSpan.FromDays(1))
             notes.Add(new Note($"Hubo un hueco en el respaldo continuo ({When(cut.At, now)}): {cut.Detail}", Tone.Warning));
         if (log.LastOrDefault(e => e.Detail?.StartsWith("prueba ", StringComparison.Ordinal) == true) is { Outcome: "error" } test)
             notes.Add(new Note($"Falló la {test.Detail}", Tone.Warning));
         return notes;
+    }
+
+    // Dos ciclos perdidos y un margen: un reinicio o un completo largo no alarman.
+    private static bool ContinuousLate(BackupPlan p, ContinuousState? s, DateTimeOffset now) =>
+        s?.Hasta is not { } until || now - until > TimeSpan.FromMinutes(Math.Max(15, 2 * p.Continuo.Minutos + 5));
+
+    /// <summary>"todos los días 03:00 · próximo: mañana 03:00" para el tablero y "tecnm status".</summary>
+    public static BackupLine PlanLine(BackupPlan p, DateTimeOffset now)
+    {
+        if (!p.Activo) return new(false, true, "en pausa (opción P)");
+        var extra = p.PuntosExtra.Count == 0 ? "" : $" y a diario {string.Join(", ", p.PuntosExtra.Select(Hour))}";
+        return new(true, false, $"{Days(p.Nocturno.Dias)} {Hour(p.Nocturno.Hora)}{extra} · próximo: {NextPoint(p, now)}");
+    }
+
+    /// <summary>"cada 10 min · último: hoy 18:40"; el porqué de un atraso va en los avisos (ContinuousNotes).</summary>
+    public static BackupLine ContinuousLine(BackupPlan p, ContinuousState? s, DateTimeOffset now)
+    {
+        if (!p.Continuo.Activo) return new(false, false, "apagado (opción P)");
+        var late = ContinuousLate(p, s, now);
+        return new(true, late || s is { Ok: false }, $"cada {p.Continuo.Minutos} min · último: {(s?.Hasta is { } until ? When(until, now) : "ninguno")}"
+            + (late ? " · atrasado" : s is { Ok: false } ? " · con error" : ""));
     }
 
     public static IReadOnlyList<string> ContinuousLines(ContinuousInfo c, DateTimeOffset now)
@@ -140,16 +160,21 @@ internal static class BackupPanel
         };
     }
 
-    private static string Next(BackupPlan p, DateTimeOffset now)
+    private static DateTime? NextAt(TimeOnly t, IEnumerable<DayOfWeek> days, DateTimeOffset now)
     {
         var local = now.ToLocalTime().DateTime;
-        DateTime? NextAt(TimeOnly t, IEnumerable<DayOfWeek> days) => Enumerable.Range(0, 8).Select(i => local.Date.AddDays(i) + t.ToTimeSpan())
+        return Enumerable.Range(0, 8).Select(i => local.Date.AddDays(i) + t.ToTimeSpan())
             .Where(x => days.Contains(x.DayOfWeek) && x > local).Cast<DateTime?>().FirstOrDefault();
-        var point = p.PuntosExtra.Select(t => NextAt(t, BackupPlan.DayOrder)).Append(NextAt(p.Nocturno.Hora, p.Nocturno.Dias)).Min();
-        string W(DateTime? x) => x is { } v ? When(new DateTimeOffset(v), now) : "—";
-        return $"{W(point)} · verificación {W(NextAt(p.VerificacionCompleta.Hora, [p.VerificacionCompleta.Dia]))}"
-            + $" · prueba {W(NextAt(p.PruebaRestauracion.Hora, [p.PruebaRestauracion.Dia]))}";
     }
+
+    private static string WhenOrDash(DateTime? x, DateTimeOffset now) => x is { } v ? When(new DateTimeOffset(v), now) : "—";
+
+    private static string NextPoint(BackupPlan p, DateTimeOffset now) =>
+        WhenOrDash(p.PuntosExtra.Select(t => NextAt(t, BackupPlan.DayOrder, now)).Append(NextAt(p.Nocturno.Hora, p.Nocturno.Dias, now)).Min(), now);
+
+    private static string Next(BackupPlan p, DateTimeOffset now) =>
+        $"{NextPoint(p, now)} · verificación {WhenOrDash(NextAt(p.VerificacionCompleta.Hora, [p.VerificacionCompleta.Dia], now), now)}"
+            + $" · prueba {WhenOrDash(NextAt(p.PruebaRestauracion.Hora, [p.PruebaRestauracion.Dia], now), now)}";
 
     private static string Hour(TimeOnly t) => t.ToString("HH:mm", CultureInfo.InvariantCulture);
 

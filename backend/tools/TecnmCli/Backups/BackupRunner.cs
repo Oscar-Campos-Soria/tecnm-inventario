@@ -60,7 +60,7 @@ internal sealed partial class BackupRunner(Deployment d, BackupPlan p)
         {
             BackupDestination? h = null;
             try { h = Destinations().FirstOrDefault(); } catch (Exception x) when (x is not OperationCanceledException) { }
-            Record(h, new HistoryEntry(DateTimeOffset.Now, "corrida", "error", null, e.Message, null, null));
+            Record(h, new HistoryEntry(DateTimeOffset.Now, "corrida", "error", null, HistoryEntry.Why(e), null, null));
             Ui.Error($"La corrida de respaldo falló: {e.Message}");
             return ExitCodes.Failed;
         }
@@ -136,7 +136,7 @@ internal sealed partial class BackupRunner(Deployment d, BackupPlan p)
                 {
                     failed = true;
                     // Sin repositorio todavía no hay dónde anotar: nunca se escribe en una carpeta sin marcador.
-                    Record(Destinations().FirstOrDefault(), new HistoryEntry(now, "punto", "error", null, e.Message, null, null));
+                    Record(Destinations().FirstOrDefault(), new HistoryEntry(now, "punto", "error", null, HistoryEntry.Why(e), null, null));
                     Ui.Error($"No se tomó el punto: {e.Message}");
                 }
                 dests = Destinations(); // el primer punto pudo crear el repositorio
@@ -167,7 +167,7 @@ internal sealed partial class BackupRunner(Deployment d, BackupPlan p)
                     catch (Exception e) when (e is not OperationCanceledException)
                     {
                         failed = true;
-                        Record(x, new HistoryEntry(now, "verify-completa", "error", null, e.Message, null, null));
+                        Record(x, new HistoryEntry(now, "verify-completa", "error", null, HistoryEntry.Why(e), null, null));
                     }
                 }
             }
@@ -312,7 +312,7 @@ internal sealed partial class BackupRunner(Deployment d, BackupPlan p)
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            Record(h, new HistoryEntry(now, job, "error", null, e.Message, Cpu(), null));
+            Record(h, new HistoryEntry(now, job, "error", null, HistoryEntry.Why(e), Cpu(), null));
             Ui.Error($"{job}: {e.Message}");
             return false;
         }

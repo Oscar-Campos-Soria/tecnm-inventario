@@ -32,8 +32,9 @@ internal sealed class ContinuousRunner(BackupDestination principal, Func<BackupD
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            state = new ContinuousState(clock(), false, e.Message, before?.Hasta, before?.SegundoPendiente);
-            if (before?.Detalle != e.Message) Record("error", e.Message, null); // corre a cada rato: solo cuando cambia
+            var why = HistoryEntry.Why(e);
+            state = new ContinuousState(clock(), false, why, before?.Hasta, before?.SegundoPendiente);
+            if (before?.Detalle != why) Record("error", why, null); // corre a cada rato: solo cuando cambia
         }
         _store.WriteState(state);
         return state;
@@ -74,7 +75,7 @@ internal sealed class ContinuousRunner(BackupDestination principal, Func<BackupD
             {
                 // shortcut: si falla se reintenta en cada ciclo; espaciarlo cuando un completo tarde más que un ciclo.
                 try { return (Renew(current, TakeFull(), system), null); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { problem = $"no se pudo tomar el respaldo completo: {e.Message}"; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { problem = $"no se pudo tomar el respaldo completo: {HistoryEntry.Why(e)}"; }
             }
             return (Collect(current), problem);
         }

@@ -371,6 +371,32 @@ public sealed class ContinuousTests : IDisposable
     }
 
     [Fact]
+    public void El_estado_dice_cuando_toca_cada_respaldo_y_no_cada_hora()
+    {
+        var now = new DateTimeOffset(new DateTime(2026, 12, 15, 18, 40, 0, DateTimeKind.Local));
+        var on = BackupPlan.Default with { Continuo = BackupPlan.Default.Continuo with { Activo = true, Minutos = 10 } };
+        var ok = new ContinuousState(now, true, null, now.AddMinutes(-5), null);
+
+        var plan = BackupPanel.PlanLine(on, now);
+        Assert.False(plan.Aviso);
+        Assert.Equal($"todos los días {on.Nocturno.Hora:HH\\:mm} · próximo: mañana {on.Nocturno.Hora:HH\\:mm}", plan.Texto);
+        Assert.True(BackupPanel.PlanLine(on with { Activo = false }, now).Aviso);
+
+        Assert.Equal(new BackupLine(true, false, "cada 10 min · último: hoy 18:35"), BackupPanel.ContinuousLine(on, ok, now));
+        Assert.Equal(new BackupLine(true, true, "cada 10 min · último: hoy 18:35 · con error"), BackupPanel.ContinuousLine(on, ok with { Ok = false }, now));
+        Assert.Equal(new BackupLine(true, true, "cada 10 min · último: hoy 17:40 · atrasado"), BackupPanel.ContinuousLine(on, ok with { Hasta = now.AddHours(-1) }, now));
+        Assert.Equal(new BackupLine(true, true, "cada 10 min · último: ninguno · atrasado"), BackupPanel.ContinuousLine(on, null, now));
+        Assert.Equal(new BackupLine(false, false, "apagado (opción P)"), BackupPanel.ContinuousLine(BackupPlan.Default, null, now));
+    }
+
+    [Fact]
+    public void Un_error_sin_mensaje_queda_con_su_motivo()
+    {
+        Assert.Equal("sin espacio", HistoryEntry.Why(new IOException("sin espacio")));
+        Assert.Equal("IOException sin mensaje (tubería rota)", HistoryEntry.Why(new IOException("", new InvalidOperationException("tubería rota"))));
+    }
+
+    [Fact]
     public void Plan_guarda_lo_continuo_y_un_archivo_anterior_lo_deja_apagado()
     {
         var on = BackupPlan.Default with { Continuo = BackupPlan.Default.Continuo with { Activo = true, Dias = 14, TopeMb = 2048, Minutos = 15, Completo = DayOfWeek.Saturday, Diferencial = new HashSet<DayOfWeek>() } };

@@ -7,6 +7,7 @@ namespace TecnmInventario.Api.Tests.CliBackups;
 
 /// <summary>Todo en un destino temporal y contenedores propios: nunca toca los contenedores ni volúmenes reales.</summary>
 [Trait("Category", "Integration")]
+[Collection("AtomicFilesFault")]
 public sealed class TestRestorerIntegrationTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "tecnm-tr-" + Guid.NewGuid().ToString("N"));

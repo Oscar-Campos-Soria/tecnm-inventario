@@ -188,6 +188,7 @@ internal sealed partial class Deployment(string root)
         var aiEnabled = installed && AiGateway.Enabled(Env);
         var containers = withContainers && installed && docker ? Containers() : [];
         var aiHealthy = aiEnabled && docker && AiHealthy();
+        var plan = installed ? ReadBackupPlan() : null;
         return new StatusInfo(
             Installed: installed,
             DockerAvailable: docker,
@@ -201,7 +202,9 @@ internal sealed partial class Deployment(string root)
             AiHealthy: aiHealthy,
             BackupScheduled: installed && BackupScheduled(),
             Services: BuildServices(installed, containers, aiHealthy),
-            BackupWarnings: installed ? BackupWarnings() : []);
+            BackupWarnings: installed ? BackupWarnings() : [],
+            PlanBackup: plan is null ? null : BackupPanel.PlanLine(plan, DateTimeOffset.Now),
+            ContinuousBackup: plan is null ? null : BackupPanel.ContinuousLine(plan, plan.Continuo.Activo ? ContinuousLast(plan) : null, DateTimeOffset.Now));
     }
 
     private List<ServiceInfo> BuildServices(bool installed, IReadOnlyList<ContainerInfo> containers, bool aiHealthy)
@@ -265,7 +268,8 @@ internal sealed partial class Deployment(string root)
             Ui.Warn(BackupScheduleState() == CronState.Legacy
                 ? "La tarea de respaldo es del formato anterior (solo 02:00): ejecuta tecnm schedule-backup (opción P)."
                 : "Respaldo programado NO instalado: opción P o tecnm schedule-backup.");
-        else if (status.Installed) Ui.Info("Respaldo: programado (la tarea despierta cada hora y sigue el plan)");
+        else if (status.PlanBackup is { } planLine) Ui.Info($"Respaldo del plan: {planLine.Texto}");
+        if (status.ContinuousBackup is { } continuous) Ui.Info($"Respaldo continuo: {continuous.Texto}");
         // Sin punto en 26 h, copia atrasada, prueba fallida o vieja, puntos dañados, limpieza sin terminar (panel: opción P).
         foreach (var warning in status.BackupWarnings ?? []) Ui.Warn($"Respaldos: {warning}");
         Ui.Info($"Asistente IA: {(status.AiEnabled ? (status.AiHealthy ? "listo" : "sin responder") : "apagado")}");
@@ -865,4 +869,7 @@ internal sealed record CertificateInfo(string Subject, string NotAfter, int Days
 
 internal sealed record StatusInfo(bool Installed, bool DockerAvailable, bool Healthy, string WebUrl, string HealthUrl,
     IReadOnlyList<ContainerInfo> Containers, int? CertificateDaysLeft, string? LastBackup, bool AiEnabled, bool AiHealthy, bool BackupScheduled,
-    IReadOnlyList<ServiceInfo> Services, IReadOnlyList<string>? BackupWarnings = null);
+    IReadOnlyList<ServiceInfo> Services, IReadOnlyList<string>? BackupWarnings = null, BackupLine? PlanBackup = null, BackupLine? ContinuousBackup = null);
+
+/// <summary>Un respaldo en el estado: cada cuánto corre y cuándo le toca o cuándo corrió. Aviso: pide atención.</summary>
+internal sealed record BackupLine(bool Activo, bool Aviso, string Texto);

@@ -3,6 +3,7 @@ using TecnmCli.Backups;
 
 namespace TecnmInventario.Api.Tests.CliBackups;
 
+[Collection("AtomicFilesFault")]
 public sealed class BackupRunnerTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "tecnm-runner-" + Guid.NewGuid().ToString("N"));
