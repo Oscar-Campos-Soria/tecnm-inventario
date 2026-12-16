@@ -60,6 +60,9 @@ export interface AskResponse {
   steps: AssistantStep[]
   // Modelo que respondió según el gateway; null si no lo informó.
   model?: string | null
+  // Tokens de esta pregunta (0 si salió de caché). Pueden faltar con un backend viejo.
+  tokens?: number
+  fromCache?: boolean
 }
 
 // GET /api/assistant/briefing (quien atiende tickets).
@@ -83,7 +86,11 @@ export interface ChatMessage {
   text: string
   steps: AssistantStep[]
   failed?: boolean
+  // Aviso amable (p. ej. límite de preguntas por hora, 429); no es un error.
+  notice?: boolean
   model?: string | null
+  tokens?: number
+  fromCache?: boolean
 }
 
 // GET /api/assets/mine (solo los campos que usa el ticket guiado).
