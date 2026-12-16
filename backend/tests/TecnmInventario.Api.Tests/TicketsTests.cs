@@ -222,21 +222,21 @@ public class TicketsTests
     }
 
     [Fact]
-    public async Task Mas_de_tres_tickets_en_24_horas_es_429_salvo_quien_atiende_tickets()
+    public async Task Mas_de_diez_tickets_en_24_horas_es_429_salvo_quien_atiende_tickets()
     {
         var h = new Harness().As(UserAId, "USUARIO_GENERAL");
-        for (var i = 1; i <= 3; i++) await h.Create($"Problema {i}");
+        for (var i = 1; i <= 10; i++) await h.Create($"Problema {i}");
 
-        var ex = await Assert.ThrowsAsync<TooManyRequestsException>(() => h.Create("Problema 4"));
+        var ex = await Assert.ThrowsAsync<TooManyRequestsException>(() => h.Create("Problema 11"));
         Assert.Equal(TicketGuard.LimitMessage, ex.Message);
 
         // Los de hace más de 24 horas ya no cuentan.
         foreach (var t in h.Context.Tickets) t.CreatedAt = DateTime.UtcNow.AddHours(-25);
         h.Context.SaveChanges();
-        await h.Create("Problema 4");
+        await h.Create("Problema 11");
 
         h.As(TechnicianId, "ADMIN_TEC");
-        for (var i = 1; i <= 5; i++) await h.Create($"Levantado por técnico {i}");
+        for (var i = 1; i <= 11; i++) await h.Create($"Levantado por técnico {i}");
     }
 
     [Fact]

@@ -8,5 +8,5 @@ public sealed class TicketOptions
     public int AutoCloseDays { get; set; } = 3;
 
     /// <summary>Tickets que un solicitante sin tickets.manage puede levantar en 24 horas; 0 = sin límite.</summary>
-    public int MaxPerUserPerDay { get; set; } = 3;
+    public int MaxPerUserPerDay { get; set; } = 10;
 }
