@@ -48,6 +48,16 @@ ForwardedHeaders__KnownNetworks__0=<red-del-proxy-en-CIDR>   # alternativa a la 
 - El proxy debe **sobrescribir** esas cabeceras, no concatenar las del cliente.
 - Nunca se limpia la lista de proxies conocidos para "confiar en todo".
 
+### Cambiar la dirección con la que se entra
+
+En una instalación que ya existe (`install --host` solo aplica la primera vez):
+
+1. Elige un nombre DNS o una IP fija, nunca una que el router pueda cambiar. El nombre también debe resolverse
+   **desde el propio servidor**; si no, `tecnm update` termina en error aunque el sistema funcione.
+2. Cambia `PUBLIC_HOST` en `database/.env.prod`.
+3. `tecnm cert renew --yes` y después `tecnm update --yes`: la dirección va en el certificado y en las pantallas compiladas.
+4. Instala la CA en cada equipo (`tecnm cert help`) y registra la URL nueva en LoginControl.
+
 ## 3. HTTPS y HSTS
 
 - La API aplica `UseHttpsRedirection` siempre y `UseHsts()` solo fuera de Development

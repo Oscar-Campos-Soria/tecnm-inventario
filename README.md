@@ -57,7 +57,8 @@ Al terminar entra a **https://localhost:6010**. *(Este camino es para usar o des
 programar, ve a [Desarrollo](#desarrollo): ahí no necesitas esta instalación.)* En un servidor, cambia `localhost` por su IP o nombre
 (`-HostName <IP-o-nombre>` en Windows, `--host <IP-o-nombre>` en Linux). Volver a ejecutar el instalador es seguro.
 
-> El instalador de Linux todavía no se ha probado en un servidor Linux real.
+> El instalador de Linux se probó completo en Ubuntu 24.04 dentro de un contenedor aislado (instalar, respaldar,
+> restaurar, actualizar y volver solo tras reiniciar). Falta probarlo en un servidor físico.
 
 ### Después de instalar: el acceso
 
