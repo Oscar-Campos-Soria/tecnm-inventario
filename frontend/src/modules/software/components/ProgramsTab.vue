@@ -89,7 +89,13 @@ async function remove(s: SoftwareItem): Promise<boolean> {
 
 async function removeEditing() {
   if (!editing.value) return
+  error.value = ''
   if (await remove(editing.value)) open.value = false
+  else {
+    // El motivo (p. ej. "está en uso") se lee en la ventana abierta, no detrás de ella.
+    formError.value = error.value
+    error.value = ''
+  }
 }
 
 const field = 'min-h-[44px] w-full rounded-md border border-border bg-background px-3 text-foreground'

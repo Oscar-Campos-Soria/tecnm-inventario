@@ -49,8 +49,8 @@ onBeforeUnmount(() => [...timers.keys()].forEach(hold))
 </script>
 
 <template>
-  <!-- Arriba a la derecha, bajo la campana: abajo está el botón del asistente. -->
-  <div class="pointer-events-none fixed left-4 right-4 top-16 z-50 flex flex-col items-end gap-2" role="status" aria-live="polite">
+  <!-- Abajo a la izquierda del contenido: arriba tapaba los botones de la página y abajo a la derecha está el asistente. -->
+  <div class="pointer-events-none fixed bottom-20 left-4 right-4 z-50 flex flex-col items-start gap-2 md:bottom-4 md:left-68 md:right-auto md:w-96" role="status" aria-live="polite">
     <TransitionGroup name="alert">
       <div
         v-for="alert in alerts"
@@ -93,7 +93,7 @@ onBeforeUnmount(() => [...timers.keys()].forEach(hold))
 .alert-enter-from,
 .alert-leave-to {
   opacity: 0;
-  transform: translateX(16px);
+  transform: translateX(-16px);
 }
 
 @media (prefers-reduced-motion: reduce) {

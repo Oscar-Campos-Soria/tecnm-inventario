@@ -71,6 +71,7 @@ async function remove(a: AcquisitionSummary | AcquisitionDetail): Promise<boolea
 
 async function removeDetail() {
   if (!detail.value) return
+  error.value = ''
   if (await remove(detail.value)) detail.value = null
 }
 
@@ -225,6 +226,7 @@ const label = 'mb-1 block text-sm font-medium text-foreground'
           can-upload
           can-delete
         />
+        <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
         <div class="flex justify-end border-t border-border pt-3">
           <UiButton variant="danger" :disabled="saving" @click="removeDetail">Eliminar compra</UiButton>
         </div>

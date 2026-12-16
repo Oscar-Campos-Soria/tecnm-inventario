@@ -394,16 +394,6 @@ const selectClass = 'min-h-[44px] w-full cursor-pointer rounded-md border border
               <UiField label="Modelo" :value="detail.modelName" />
               <UiField label="Serie" :value="detail.serialNumber" />
               <UiField label="Hostname" :value="detail.hostname" />
-              <UiField label="Ubicación actual">
-                <RouterLink
-                  v-if="detail.currentLocationId !== null"
-                  :to="`/locations/${detail.currentLocationId}`"
-                  class="text-primary underline-offset-2 hover:underline"
-                >
-                  {{ currentLocationName }}
-                </RouterLink>
-                <template v-else>—</template>
-              </UiField>
             </dl>
             <dl v-if="detail.notes" class="mt-3 border-t border-border pt-3">
               <UiField label="Notas" :value="detail.notes" />
