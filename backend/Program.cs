@@ -204,9 +204,10 @@ if (corsOrigins.Length > 0)
 {
     app.UseCors();
 }
-app.UseRateLimiter();
 app.UseMiddleware<CsrfMiddleware>();
 app.UseAuthentication();
+// Después de autenticar: el límite de altas de ticket es por persona.
+app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
 app.MapHub<NotificationsHub>(NotificationsHub.Path, o => o.CloseOnAuthenticationExpiration = true);
