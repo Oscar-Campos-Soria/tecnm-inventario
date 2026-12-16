@@ -38,6 +38,7 @@ public sealed class MaintenanceEnv : IAsyncDisposable
 
     public PostgresDatabase Db { get; }
     public HttpClient Client { get; }
+    public IServiceProvider Services => _factory.Services;
     public string AdminToken { get; private set; } = "";
     public long AdminId { get; private set; }
     public long TypeId { get; private set; }

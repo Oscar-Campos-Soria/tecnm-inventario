@@ -7,6 +7,7 @@ using TecnmInventario.Api.Common.Audit;
 using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
+using TecnmInventario.Api.Common.Notifications;
 using TecnmInventario.Api.Common.Pagination;
 using TecnmInventario.Api.Common.Pdf;
 using TecnmInventario.Api.Common.Persistence;
@@ -29,6 +30,7 @@ public sealed class AssetsService
     private readonly IAssetStatusChanger _statusChanger;
     private readonly IValidationRunner _validation;
     private readonly ITransactionRunner _transactions;
+    private readonly INotifier? _notifier;
 
     public AssetsService(
         TecnmInventarioDbContext context,
@@ -36,7 +38,8 @@ public sealed class AssetsService
         IAuditLogService auditLog,
         IAssetStatusChanger statusChanger,
         IValidationRunner validation,
-        ITransactionRunner transactions)
+        ITransactionRunner transactions,
+        INotifier? notifier = null)
     {
         _context = context;
         _currentUser = currentUser;
@@ -44,6 +47,7 @@ public sealed class AssetsService
         _statusChanger = statusChanger;
         _validation = validation;
         _transactions = transactions;
+        _notifier = notifier;
     }
 
     // Tickets recientes por equipo en la tarjeta; el resto está en "Tickets".
@@ -138,11 +142,25 @@ public sealed class AssetsService
             cancellationToken);
 
         // Toda asignación nace con su vale de resguardo pendiente de firma.
-        await CustodyVoucherIssuer.IssueAsync(
+        var voucher = await CustodyVoucherIssuer.IssueAsync(
             _context, _auditLog, assignment.AssetAssignmentId, CustodyVoucherReasonCodes.Asignacion,
             _currentUser.UserId, cancellationToken);
 
+        var recipients = _notifier is null ? [] : await _notifier.AddAsync(
+            NotificationTypes.AssetAssigned,
+            new NotificationContext(_currentUser.UserId, AssetId: assignment.AssetId),
+            "Se te asignó un equipo",
+            asset.InventoryCode,
+            $"/assets/{asset.AssetId}",
+            cancellationToken,
+            ownTransaction: true);
+        if (_notifier is not null)
+            await _notifier.AddVoucherPendingAsync(voucher.CustodyVoucherId, _currentUser.UserId, cancellationToken, ownTransaction: true);
+
         await transaction.CommitAsync(cancellationToken);
+        // El vale es de la misma persona: un solo toque lleva el total de los dos avisos.
+        if (_notifier is not null && recipients.Count > 0)
+            await _notifier.NudgeAsync(recipients, CancellationToken.None);
 
         // El trigger touch_version subió version en la BD: releer con
         // AsNoTracking para devolver la versión nueva (el contexto
@@ -247,7 +265,18 @@ public sealed class AssetsService
             newData: new { assignment.ReturnedAt },
             cancellationToken);
 
+        var recipients = _notifier is null ? [] : await _notifier.AddAsync(
+            NotificationTypes.AssetReturned,
+            new NotificationContext(_currentUser.UserId, AssetId: asset.AssetId),
+            "Equipo devuelto",
+            asset.InventoryCode,
+            $"/assets/{asset.AssetId}",
+            cancellationToken,
+            ownTransaction: true);
+
         await transaction.CommitAsync(cancellationToken);
+        if (_notifier is not null && recipients.Count > 0)
+            await _notifier.NudgeAsync(recipients, CancellationToken.None);
 
         // El trigger touch_version subió version en la BD: releer con
         // AsNoTracking para devolver la versión nueva (el contexto

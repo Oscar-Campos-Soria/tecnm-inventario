@@ -126,7 +126,10 @@ const field = 'min-h-[44px] w-full rounded-md border border-border bg-background
     <p v-if="!disposed && !inMaintenance" class="mb-3 text-sm text-muted-foreground">
       Para cambiar componentes, abre un mantenimiento.
     </p>
-    <p v-if="listError" role="alert" class="mb-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ listError }}</p>
+    <div v-if="listError" role="alert" class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+      <span>{{ listError }}</span>
+      <UiButton @click="load">Reintentar</UiButton>
+    </div>
     <UiLoading v-if="!items && !listError">Cargando componentes…</UiLoading>
     <template v-else-if="items">
       <p v-if="current.length === 0" class="text-sm text-muted-foreground">

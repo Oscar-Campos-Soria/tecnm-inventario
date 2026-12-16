@@ -85,9 +85,9 @@ public sealed class SoloLoginControlScriptTests : PostgresTestBase
         Assert.False(await db.ScalarAsync<bool>("SELECT is_deleted FROM inventario.roles WHERE code = 'TECNICO'"));
         Assert.Equal(
             "assets.view,assignments.manage,assistant.tickets.propose,assistant.use,components.manage,history.view,incidents.create,incidents.resolve,"
-            + "incidents.view,locations.view,maintenance.manage,maintenance.view,software.manage,tickets.create,tickets.manage,users.view",
+            + "incidents.view,locations.view,maintenance.manage,maintenance.view,notifications.use,software.manage,tickets.create,tickets.manage,users.view",
             await MatrixAsync(db, "TECNICO"));
-        Assert.Equal("assistant.tickets.propose,assistant.use,locations.view,tickets.create", await MatrixAsync(db, "USUARIO_GENERAL"));
+        Assert.Equal("assistant.tickets.propose,assistant.use,locations.view,notifications.use,tickets.create", await MatrixAsync(db, "USUARIO_GENERAL"));
 
         // role_permissions: solo se quitan las 7 filas sobrantes de TECNICO (5) y USUARIO_GENERAL (2), cada una auditada.
         Assert.Equal(rolePermissionsBefore - 7, await db.CountAsync("role_permissions"));

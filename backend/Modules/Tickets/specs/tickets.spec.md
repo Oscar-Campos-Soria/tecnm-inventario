@@ -81,10 +81,10 @@ Aplica a `POST /api/tickets` (pantalla y tarjeta de Tecsito) y al borrador de `p
   mismo título (sin distinguir mayúsculas ni espacios de los extremos). Un ticket resuelto, cerrado o cancelado no
   bloquea. `proponer_ticket` devuelve `ticket_existente` en vez de borrador y el panel enlaza ese ticket.
 - **Exceso por usuario → 429** (`Retry-After`): quien no tiene `tickets.manage` levanta como máximo
-  `Tickets:MaxPerUserPerDay` (3; 0 = sin límite) tickets en 24 horas.
-- **Exceso por IP → 429**: política `tickets-create`, `Security:RateLimiting:TicketCreatePermitLimit` (20) por
-  `TicketCreateWindowSeconds` (3600). Alto a propósito: en el TecNM un laboratorio completo sale por una sola IP
-  (NAT), así que 2-3 por IP bloquearía a todo el salón; el control fino es por usuario.
+  `Tickets:MaxPerUserPerDay` (10; 0 = sin límite) tickets en 24 horas.
+- **Exceso por persona en una hora → 429**: política `tickets-create`, `Security:RateLimiting:TicketCreatePermitLimit`
+  (20) por `TicketCreateWindowSeconds` (3600). Frena un script, también de quien tiene `tickets.manage`. No es por IP:
+  con NAT o Docker Desktop toda la escuela llega con la misma y se bloqueaba a todos.
 - Las comprobaciones van después del lock del activo y se serializan por solicitante (`pg_advisory_xact_lock`)
   para que dos clics simultáneos no pasen juntos.
 

@@ -13,7 +13,7 @@ SET search_path TO inventario, public;
 -- ============================================================
 
 -- Incrementa version y refresca updated_at en cada UPDATE.
--- Se asigna dinámicamente (sección 18) a TODA tabla con columna "version".
+-- ensure_audit_columns() (sección 14) lo asigna a TODA tabla.
 CREATE OR REPLACE FUNCTION touch_version()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -27,8 +27,8 @@ BEGIN
 END;
 $$;
 
--- Mantiene consistencia entre is_deleted / deleted_at / deleted_by.
--- Se asigna dinámicamente (sección 19) a TODA tabla con columna "is_deleted".
+-- Mantiene consistencia entre is_deleted / deleted_at / deleted_by / is_active:
+-- borrar desactiva y restaurar reactiva. ensure_audit_columns() (sección 14) lo asigna a TODA tabla.
 CREATE OR REPLACE FUNCTION prevent_invalid_soft_delete()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -36,9 +36,13 @@ AS $$
 BEGIN
   IF NEW.is_deleted AND NOT OLD.is_deleted THEN
     NEW.deleted_at := COALESCE(NEW.deleted_at, now());
+    NEW.is_active := false;
   ELSIF NOT NEW.is_deleted THEN
     NEW.deleted_at := NULL;
     NEW.deleted_by := NULL;
+    IF OLD.is_deleted THEN
+      NEW.is_active := true;
+    END IF;
   END IF;
   RETURN NEW;
 END;
@@ -790,54 +794,178 @@ CREATE INDEX IF NOT EXISTS ix_network_interfaces_asset      ON network_interface
 CREATE INDEX IF NOT EXISTS ix_audit_log_table_record          ON audit_log(table_name, record_id);
 
 -- ============================================================
--- 14. FIX 1: version -> trigger dinámico
--- Detecta TODAS las tablas con columna "version" y les aplica
--- touch_version. Ya no depende de una lista escrita a mano.
+-- 13b. NOTIFICACIONES (scripts/add-notifications.sql)
+-- Fuente de verdad de los avisos por usuario. SignalR solo empuja
+-- { unread } después del commit; el navegador consulta la API.
 -- ============================================================
-DO $$
-DECLARE
-  t text;
-BEGIN
-  FOR t IN
-    SELECT c.table_name
-    FROM information_schema.columns c
-    -- Solo tablas: las vistas también exponen la columna y no aceptan triggers de fila
-    -- (al re-ejecutar el script, v_asset_summary ya existe).
-    JOIN information_schema.tables tb
-      ON tb.table_schema = c.table_schema AND tb.table_name = c.table_name AND tb.table_type = 'BASE TABLE'
-    WHERE c.table_schema = 'inventario' AND c.column_name = 'version'
-  LOOP
-    EXECUTE format('DROP TRIGGER IF EXISTS trg_%I_version ON %I', t, t);
-    EXECUTE format(
-      'CREATE TRIGGER trg_%I_version BEFORE UPDATE ON %I
-       FOR EACH ROW EXECUTE FUNCTION touch_version()', t, t);
-  END LOOP;
-END $$;
+CREATE TABLE IF NOT EXISTS notifications (
+  notification_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id         bigint NOT NULL REFERENCES app_users(user_id),
+  type            varchar(40) NOT NULL,
+  title           varchar(160) NOT NULL,
+  body            varchar(500),
+  link            varchar(300),
+  entity_type     varchar(40),
+  entity_id       bigint,
+  dedupe_key      varchar(120),
+  read_at         timestamptz,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  created_by      bigint,
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  updated_by      bigint,
+  is_active       boolean NOT NULL DEFAULT true,
+  is_deleted      boolean NOT NULL DEFAULT false,
+  deleted_at      timestamptz,
+  deleted_by      bigint,
+  version         integer NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS ix_notifications_user_read ON notifications(user_id, read_at);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_notifications_user_dedupe
+  ON notifications(user_id, dedupe_key)
+  WHERE dedupe_key IS NOT NULL AND NOT is_deleted;
 
 -- ============================================================
--- 15. FIX 2: soft delete -> trigger dinámico
--- Detecta TODAS las tablas con columna "is_deleted" (incluye
--- network_interfaces automáticamente) y les aplica el trigger.
+-- 14. AUDITORÍA COMPLETA EN TODAS LAS TABLAS
+-- Toda tabla del esquema (salvo audit_log, la bitácora inmutable) lleva:
+--   created_at, created_by, updated_at, updated_by,
+--   is_active, is_deleted, deleted_at, deleted_by, version.
+-- ensure_audit_columns() agrega a cada tabla las que le falten (también a una
+-- BD anterior y a las tablas que crean los scripts: scripts/add-audit-columns.sql),
+-- rellena una sola vez los datos que ya existían y aplica a TODAS las tablas los
+-- triggers touch_version (version + updated_at), prevent_invalid_soft_delete
+-- (is_deleted <-> deleted_at/deleted_by/is_active) y, donde el autor sale de la
+-- propia fila, fill_created_by. Se llama al final de este archivo; es idempotente.
 -- ============================================================
-DO $$
+
+-- created_by cuando la API no lo manda y el autor está en la propia fila
+-- (TG_ARGV[0] = columna con el usuario: author_id, user_id).
+CREATE OR REPLACE FUNCTION fill_created_by()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.created_by IS NULL THEN
+    NEW.created_by := (to_jsonb(NEW) ->> TG_ARGV[0])::bigint;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+-- acquisition_assets: quien registra la compra registra sus renglones.
+CREATE OR REPLACE FUNCTION fill_created_by_from_acquisition()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.created_by IS NULL THEN
+    SELECT a.created_by INTO NEW.created_by
+    FROM inventario.acquisitions a WHERE a.acquisition_id = NEW.acquisition_id;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION ensure_audit_columns()
+RETURNS void
+LANGUAGE plpgsql
+AS $$
 DECLARE
   t text;
+  missing text[];
 BEGIN
   FOR t IN
-    SELECT c.table_name
-    FROM information_schema.columns c
-    -- Solo tablas: las vistas también exponen la columna y no aceptan triggers de fila
-    -- (al re-ejecutar el script, v_asset_summary ya existe).
-    JOIN information_schema.tables tb
-      ON tb.table_schema = c.table_schema AND tb.table_name = c.table_name AND tb.table_type = 'BASE TABLE'
-    WHERE c.table_schema = 'inventario' AND c.column_name = 'is_deleted'
+    SELECT tb.table_name
+    FROM information_schema.tables tb
+    WHERE tb.table_schema = 'inventario' AND tb.table_type = 'BASE TABLE'
+      AND tb.table_name <> 'audit_log'
+    ORDER BY tb.table_name
   LOOP
-    EXECUTE format('DROP TRIGGER IF EXISTS trg_%I_soft_delete ON %I', t, t);
-    EXECUTE format(
-      'CREATE TRIGGER trg_%I_soft_delete BEFORE UPDATE ON %I
-       FOR EACH ROW EXECUTE FUNCTION prevent_invalid_soft_delete()', t, t);
+    SELECT array_agg(c) INTO missing
+    FROM unnest(ARRAY['created_at','created_by','updated_at','updated_by',
+                      'is_active','is_deleted','deleted_at','deleted_by','version']) AS c
+    WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns ic
+                      WHERE ic.table_schema = 'inventario' AND ic.table_name = t AND ic.column_name = c);
+
+    IF missing IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE inventario.%I
+        ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
+        ADD COLUMN IF NOT EXISTS created_by bigint REFERENCES inventario.app_users(user_id),
+        ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now(),
+        ADD COLUMN IF NOT EXISTS updated_by bigint REFERENCES inventario.app_users(user_id),
+        ADD COLUMN IF NOT EXISTS is_active  boolean NOT NULL DEFAULT true,
+        ADD COLUMN IF NOT EXISTS is_deleted boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS deleted_at timestamptz,
+        ADD COLUMN IF NOT EXISTS deleted_by bigint REFERENCES inventario.app_users(user_id),
+        ADD COLUMN IF NOT EXISTS version    integer NOT NULL DEFAULT 1', t);
+
+      -- Relleno de lo que ya existía, solo la vez que la columna se agrega y sin
+      -- disparar touch_version (no cambia version ni updated_at de nadie).
+      EXECUTE format('ALTER TABLE inventario.%I DISABLE TRIGGER USER', t);
+
+      IF 'created_at' = ANY(missing) THEN
+        CASE t
+          WHEN 'software_license_assignments' THEN UPDATE inventario.software_license_assignments SET created_at = assigned_at;
+          WHEN 'user_external_logins' THEN UPDATE inventario.user_external_logins SET created_at = linked_at;
+          WHEN 'acquisition_assets' THEN
+            UPDATE inventario.acquisition_assets aa SET created_at = a.created_at
+            FROM inventario.acquisitions a WHERE a.acquisition_id = aa.acquisition_id;
+          ELSE NULL;
+        END CASE;
+      END IF;
+
+      IF 'created_by' = ANY(missing) THEN
+        CASE t
+          WHEN 'ticket_comments' THEN UPDATE inventario.ticket_comments SET created_by = author_id;
+          WHEN 'refresh_tokens' THEN UPDATE inventario.refresh_tokens SET created_by = user_id;
+          WHEN 'cli_auth_codes' THEN UPDATE inventario.cli_auth_codes SET created_by = user_id;
+          WHEN 'user_external_logins' THEN UPDATE inventario.user_external_logins SET created_by = user_id;
+          WHEN 'acquisition_assets' THEN
+            UPDATE inventario.acquisition_assets aa SET created_by = a.created_by
+            FROM inventario.acquisitions a WHERE a.acquisition_id = aa.acquisition_id;
+          ELSE NULL;
+        END CASE;
+      END IF;
+
+      -- Sin historial de cambios previo: la última modificación conocida es la creación.
+      IF 'updated_at' = ANY(missing) THEN
+        EXECUTE format('UPDATE inventario.%I SET updated_at = created_at', t);
+      END IF;
+
+      -- Lo ya borrado lógicamente nace inactivo.
+      IF 'is_active' = ANY(missing) THEN
+        EXECUTE format('UPDATE inventario.%I SET is_active = false WHERE is_deleted', t);
+      END IF;
+
+      EXECUTE format('ALTER TABLE inventario.%I ENABLE TRIGGER USER', t);
+    END IF;
+
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_%I_version ON inventario.%I', t, t);
+    EXECUTE format('CREATE TRIGGER trg_%I_version BEFORE UPDATE ON inventario.%I
+                    FOR EACH ROW EXECUTE FUNCTION inventario.touch_version()', t, t);
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_%I_soft_delete ON inventario.%I', t, t);
+    EXECUTE format('CREATE TRIGGER trg_%I_soft_delete BEFORE UPDATE ON inventario.%I
+                    FOR EACH ROW EXECUTE FUNCTION inventario.prevent_invalid_soft_delete()', t, t);
   END LOOP;
-END $$;
+
+  -- Autor en la propia fila: el comentario lo crea su autor; la sesión, el código de la
+  -- CLI y el vínculo con LoginControl, el usuario que entra.
+  DROP TRIGGER IF EXISTS trg_ticket_comments_created_by ON inventario.ticket_comments;
+  CREATE TRIGGER trg_ticket_comments_created_by BEFORE INSERT ON inventario.ticket_comments
+    FOR EACH ROW EXECUTE FUNCTION inventario.fill_created_by('author_id');
+  DROP TRIGGER IF EXISTS trg_refresh_tokens_created_by ON inventario.refresh_tokens;
+  CREATE TRIGGER trg_refresh_tokens_created_by BEFORE INSERT ON inventario.refresh_tokens
+    FOR EACH ROW EXECUTE FUNCTION inventario.fill_created_by('user_id');
+  DROP TRIGGER IF EXISTS trg_cli_auth_codes_created_by ON inventario.cli_auth_codes;
+  CREATE TRIGGER trg_cli_auth_codes_created_by BEFORE INSERT ON inventario.cli_auth_codes
+    FOR EACH ROW EXECUTE FUNCTION inventario.fill_created_by('user_id');
+  DROP TRIGGER IF EXISTS trg_user_external_logins_created_by ON inventario.user_external_logins;
+  CREATE TRIGGER trg_user_external_logins_created_by BEFORE INSERT ON inventario.user_external_logins
+    FOR EACH ROW EXECUTE FUNCTION inventario.fill_created_by('user_id');
+  DROP TRIGGER IF EXISTS trg_acquisition_assets_created_by ON inventario.acquisition_assets;
+  CREATE TRIGGER trg_acquisition_assets_created_by BEFORE INSERT ON inventario.acquisition_assets
+    FOR EACH ROW EXECUTE FUNCTION inventario.fill_created_by_from_acquisition();
+END;
+$$;
 
 -- ============================================================
 -- 16. VISTAS OPERATIVAS
@@ -1032,7 +1160,7 @@ ON CONFLICT (code) DO NOTHING;
 
 -- ------------------------------------------------------------
 -- 2. TICKETS
--- Sin soft-delete: un ticket no se borra, se cancela.
+-- Un ticket no se borra, se cancela (is_deleted solo para un registro creado por error).
 -- Reutiliza incident_priorities (BAJA/MEDIA/ALTA/CRITICA).
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS tickets (
@@ -1067,7 +1195,7 @@ CREATE INDEX IF NOT EXISTS ix_tickets_status ON tickets(status);
 CREATE INDEX IF NOT EXISTS ix_tickets_resolved ON tickets(resolved_at) WHERE status = 'RESUELTO';
 
 -- ------------------------------------------------------------
--- 3. COMENTARIOS (inmutables: sin version ni soft-delete)
+-- 3. COMENTARIOS (la API no los edita; auditoría completa como toda tabla)
 -- is_internal = nota del técnico, nunca visible para el solicitante.
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS ticket_comments (
@@ -1128,3 +1256,6 @@ CREATE TABLE IF NOT EXISTS mail_outbox (
 );
 -- Lo que el proceso busca en cada pasada: pendientes cuyo turno ya llegó.
 CREATE INDEX IF NOT EXISTS ix_mail_outbox_pending ON mail_outbox(next_attempt_at) WHERE sent_at IS NULL;
+
+-- Auditoría completa (sección 14) sobre todas las tablas de este archivo.
+SELECT ensure_audit_columns();

@@ -15,7 +15,7 @@ public sealed class UserRolesIntegrationTests : MaintenanceTestBase
     [
         "assets.view", "assignments.manage", "assistant.tickets.propose", "assistant.use", "components.manage", "history.view",
         "incidents.create", "incidents.resolve", "incidents.view", "locations.view", "maintenance.manage",
-        "maintenance.view", "software.manage", "tickets.create", "tickets.manage", "users.view",
+        "maintenance.view", "notifications.use", "software.manage", "tickets.create", "tickets.manage", "users.view",
     ];
 
     private static Task<HttpResponseMessage> AssignAsync(MaintenanceEnv env, long userId, string role, int expectedVersion, string? token = null)

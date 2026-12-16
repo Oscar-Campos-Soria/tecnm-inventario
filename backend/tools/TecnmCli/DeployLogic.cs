@@ -37,180 +37,74 @@ internal static class SqlScripts
     }
 }
 
-/// <summary>
-/// Nombres y retención de respaldos. Cada fecha tiene su base de datos completa (pg_dump) y, de documentos, un .tar.gz
-/// completo o un diferencial con lo nuevo desde el último completo (su base, que va en el nombre).
-/// </summary>
+/// <summary>Nombres y retención de respaldos (un par base de datos + documentos por fecha).</summary>
 internal static class BackupFiles
 {
     public const int Keep = 14;
     public const string DbPrefix = "tecnm-db-";
     public const string DocsPrefix = "tecnm-docs-";
-    public const string DiffPrefix = "tecnm-docsdif-";
     public const string DbExtension = ".dump";
     public const string DocsExtension = ".tar.gz";
     private const string StampFormat = "yyyyMMdd-HHmmss";
-    private const string DiffSeparator = "-desde-";
 
     public static string Stamp(DateTime now) => now.ToString(StampFormat, CultureInfo.InvariantCulture);
-    public static DateTime? ParseStamp(string? stamp) =>
-        DateTime.TryParseExact(stamp, StampFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
     public static string DbFile(string stamp) => DbPrefix + stamp + DbExtension;
     public static string DocsFile(string stamp) => DocsPrefix + stamp + DocsExtension;
-    public static string DiffFile(string stamp, string baseStamp) => DiffPrefix + stamp + DiffSeparator + baseStamp + DocsExtension;
 
     /// <summary>Fechas de respaldo con base de datos presente, de la más nueva a la más vieja.</summary>
     public static IReadOnlyList<string> Stamps(IEnumerable<string> fileNames) => fileNames
         .Where(f => f.StartsWith(DbPrefix, StringComparison.Ordinal) && f.EndsWith(DbExtension, StringComparison.Ordinal))
         .Select(f => f[DbPrefix.Length..^DbExtension.Length])
-        .Where(s => ParseStamp(s) is not null)
+        .Where(s => DateTime.TryParseExact(s, StampFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
         .OrderByDescending(s => s, StringComparer.Ordinal)
         .ToList();
 
-    /// <summary>(fecha, base) de un diferencial de documentos; null si el nombre no lo es.</summary>
-    public static (string Stamp, string Base)? ParseDiff(string fileName)
-    {
-        if (!fileName.StartsWith(DiffPrefix, StringComparison.Ordinal) || !fileName.EndsWith(DocsExtension, StringComparison.Ordinal)) return null;
-        var parts = fileName[DiffPrefix.Length..^DocsExtension.Length].Split(DiffSeparator);
-        return parts.Length == 2 && ParseStamp(parts[0]) is not null && ParseStamp(parts[1]) is not null ? (parts[0], parts[1]) : null;
-    }
-
-    /// <summary>Base del diferencial de esa fecha, o null si esa fecha no tiene diferencial.</summary>
-    public static string? DiffBase(IEnumerable<string> fileNames, string stamp) =>
-        fileNames.Select(ParseDiff).FirstOrDefault(d => d?.Stamp == stamp)?.Base;
-
-    /// <summary>El respaldo completo de documentos más nuevo: la base de los diferenciales que siguen.</summary>
-    public static string? LastFull(IEnumerable<string> fileNames)
-    {
-        var names = fileNames.ToHashSet();
-        return Stamps(names).FirstOrDefault(s => names.Contains(DocsFile(s)));
-    }
-
-    /// <summary>
-    /// Archivos que sobran al conservar los <see cref="Keep"/> respaldos más nuevos (y <paramref name="protect"/>, el que se
-    /// va a restaurar). Nunca borra el completo del que depende un diferencial que se conserva.
-    /// </summary>
+    /// <summary>Archivos que sobran al conservar solo los <see cref="Keep"/> respaldos más nuevos (y <paramref name="protect"/>, el que se va a restaurar).</summary>
     public static IReadOnlyList<string> ToDelete(IEnumerable<string> fileNames, string? protect = null)
     {
         var names = fileNames.ToList();
-        var keep = Stamps(names).Take(Keep).ToHashSet();
-        if (protect is not null) keep.Add(protect);
-        foreach (var diff in names.Select(ParseDiff).OfType<(string Stamp, string Base)>())
-            if (keep.Contains(diff.Stamp)) keep.Add(diff.Base);
-        string? StampOf(string f) =>
-            ParseDiff(f)?.Stamp
-            ?? (f.StartsWith(DbPrefix, StringComparison.Ordinal) && f.EndsWith(DbExtension, StringComparison.Ordinal) ? f[DbPrefix.Length..^DbExtension.Length]
-            : f.StartsWith(DocsPrefix, StringComparison.Ordinal) && f.EndsWith(DocsExtension, StringComparison.Ordinal) ? f[DocsPrefix.Length..^DocsExtension.Length]
-            : null);
-        return names.Where(f => StampOf(f) is { } s && ParseStamp(s) is not null && !keep.Contains(s)).ToList();
+        var old = Stamps(names).Skip(Keep).Where(s => s != protect).ToHashSet();
+        return names.Where(f => old.Any(s => f == DbFile(s) || f == DocsFile(s))).ToList();
     }
 }
 
-internal enum BackupKind { Completo, Diferencial }
+internal enum CronState { None, Legacy, Hourly }
 
-/// <summary>
-/// Cuándo y cómo se respalda, desde .env.prod: BACKUP_START (HH:mm, la primera del día), BACKUP_EVERY_HOURS (divisor de 24),
-/// BACKUP_TYPE (completo | diferencial) y BACKUP_FULL_DAY (con diferencial, el día del completo). Vacías = 02:00 cada 24 h,
-/// diferencial con el completo el domingo. Con varios sistemas en un servidor, cada uno a otra hora: el pico es de disco.
-/// </summary>
-internal sealed record BackupSettings(TimeOnly Start, int EveryHours, BackupKind Type, DayOfWeek FullDay)
-{
-    public static readonly BackupSettings Default = new(new TimeOnly(2, 0), 24, BackupKind.Diferencial, DayOfWeek.Sunday);
-    public static readonly string[] Keys = ["BACKUP_START", "BACKUP_EVERY_HOURS", "BACKUP_TYPE", "BACKUP_FULL_DAY"];
-    public static readonly int[] ValidHours = [1, 2, 3, 4, 6, 8, 12, 24];
-
-    private static readonly string[] DayNames = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
-
-    private static string Plain(string value) => value.Trim().ToLowerInvariant().Replace('é', 'e').Replace('á', 'a');
-    private static string? Value(IReadOnlyDictionary<string, string> env, string key) =>
-        env.GetValueOrDefault(key) is { Length: > 0 } v && v.Trim().Length > 0 ? v.Trim() : null;
-
-    private static TimeOnly? ParseStart(string? v) =>
-        TimeOnly.TryParseExact(v, ["H:mm", "HH:mm"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
-    private static int? ParseHours(string? v) => int.TryParse(v, out var h) && ValidHours.Contains(h) ? h : null;
-    private static BackupKind? ParseType(string? v) => v is null ? null : Plain(v) switch
-    {
-        "completo" => BackupKind.Completo, "diferencial" => BackupKind.Diferencial, _ => null,
-    };
-    private static DayOfWeek? ParseDay(string? v)
-    {
-        var i = v is null ? -1 : Array.IndexOf(DayNames, Plain(v));
-        return i < 0 ? null : (DayOfWeek)i;
-    }
-
-    /// <summary>Lo que hay en .env.prod; una variable vacía o mal escrita toma su valor por omisión (Problems lo reporta).</summary>
-    public static BackupSettings Read(IReadOnlyDictionary<string, string> env) => new(
-        ParseStart(Value(env, "BACKUP_START")) ?? Default.Start,
-        ParseHours(Value(env, "BACKUP_EVERY_HOURS")) ?? Default.EveryHours,
-        ParseType(Value(env, "BACKUP_TYPE")) ?? Default.Type,
-        ParseDay(Value(env, "BACKUP_FULL_DAY")) ?? Default.FullDay);
-
-    public static IReadOnlyList<string> Problems(IReadOnlyDictionary<string, string> env)
-    {
-        var problems = new List<string>();
-        if (Value(env, "BACKUP_START") is { } s && ParseStart(s) is null) problems.Add("BACKUP_START debe ser una hora HH:mm (por ejemplo 02:00).");
-        if (Value(env, "BACKUP_EVERY_HOURS") is { } h && ParseHours(h) is null)
-            problems.Add($"BACKUP_EVERY_HOURS debe ser {string.Join(", ", ValidHours)} (para repetirse igual cada día).");
-        if (Value(env, "BACKUP_TYPE") is { } t && ParseType(t) is null) problems.Add("BACKUP_TYPE debe ser completo o diferencial.");
-        if (Value(env, "BACKUP_FULL_DAY") is { } d && ParseDay(d) is null) problems.Add("BACKUP_FULL_DAY debe ser un día: lunes … domingo.");
-        return problems;
-    }
-
-    /// <summary>Horas del día en que corre, desde la primera.</summary>
-    public IReadOnlyList<int> Hours => Enumerable.Range(0, 24 / EveryHours).Select(i => (Start.Hour + i * EveryHours) % 24).Order().ToList();
-
-    public string Times => string.Join(", ", Hours.Select(h => $"{h:00}:{Start.Minute:00}"));
-
-    /// <summary>Línea corta para los paneles: "02:00 cada 24 h · diferencial, completo el domingo".</summary>
-    public string Describe() =>
-        $"{Start:HH\\:mm} cada {EveryHours} h · " + (Type == BackupKind.Completo ? "completo" : $"diferencial, completo el {DayNames[(int)FullDay]}");
-
-    /// <summary>Sin respaldo nuevo en un periodo y un margen: la tarea programada no está corriendo.</summary>
-    public TimeSpan MaxAge => TimeSpan.FromHours(EveryHours + 2);
-
-    /// <summary>
-    /// Qué toca ahora. Completo si así se configuró, si no hay completo, si es el día del completo y aún no hay uno de hoy,
-    /// o si el último completo tiene más de 7 días (el servidor estaba apagado ese día).
-    /// </summary>
-    public BackupKind Decide(string? lastFull, DateTime now)
-    {
-        if (Type == BackupKind.Completo || BackupFiles.ParseStamp(lastFull) is not { } last) return BackupKind.Completo;
-        if (now.DayOfWeek == FullDay && last.Date != now.Date) return BackupKind.Completo;
-        return now - last > TimeSpan.FromDays(7) ? BackupKind.Completo : BackupKind.Diferencial;
-    }
-
-    /// <summary>Línea de crontab: minuto, horas separadas por coma, todos los días.</summary>
-    public string CronLine(string exe, string root, string log) =>
-        $"{Start.Minute} {string.Join(',', Hours)} * * * TECNM_ROOT=\"{root}\" \"{exe}\" respaldar >> \"{log}\" 2>&1";
-}
-
-/// <summary>Respaldo programado: la tarea de Windows y el aviso de que no ha corrido.</summary>
+/// <summary>Respaldo programado: la tarea horaria (Windows y crontab) y el aviso de que no ha corrido.</summary>
 internal static class BackupSchedule
 {
-    public static bool IsStale(string? lastStamp, DateTime now, BackupSettings? settings = null) =>
-        BackupFiles.ParseStamp(lastStamp) is not { } last || now - last > (settings ?? BackupSettings.Default).MaxAge;
+    /// <summary>Más de un día y un margen sin respaldo nuevo: la tarea programada no está corriendo.</summary>
+    public static readonly TimeSpan MaxAge = TimeSpan.FromHours(26);
+
+    public static bool IsStale(string? lastStamp, DateTime now) =>
+        lastStamp is null
+        || !DateTime.TryParseExact(lastStamp, "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var last)
+        || now - last > MaxAge;
 
     /// <summary>
     /// Tarea del Programador de tareas. "schtasks /SC DAILY" deja activas "solo con corriente" y sin recuperar la hora
-    /// perdida, así que en una laptop en batería o suspendida a la hora del respaldo nunca corría (resultado 0x800710E0).
-    /// Aquí: corre en batería y, si a esa hora estaba apagada o suspendida, corre en cuanto vuelve (StartWhenAvailable).
-    /// Con menos de 24 h se repite cada BACKUP_EVERY_HOURS durante el día. Usa la sesión del usuario (InteractiveToken)
-    /// porque Docker Desktop vive en esa sesión.
+    /// perdida, así que en una laptop en batería o suspendida a las 02:00 nunca corría (resultado 0x800710E0).
+    /// Aquí: corre en batería y, si a las 02:00 estaba apagada o suspendida, corre en cuanto vuelve (StartWhenAvailable).
+    /// Usa la sesión del usuario (InteractiveToken) porque Docker Desktop vive en esa sesión.
     /// </summary>
-    public static string WindowsTaskXml(string exe, string root, DateTime today, BackupSettings? settings = null)
-    {
-        var s = settings ?? BackupSettings.Default;
-        var repetition = s.EveryHours == 24 ? "" :
-            $"<Repetition><Interval>PT{s.EveryHours}H</Interval><Duration>P1D</Duration><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>";
-        return $"""
+    public static string WindowsTaskXml(string exe, string root, DateTime today) => TaskXml(exe, "backup run --scheduled", "PT1H", root, today);
+
+    /// <summary>
+    /// La del respaldo continuo corre por conhost --headless para no abrir una ventana en la sesión a cada rato. Eso pierde el
+    /// código de salida: el resultado queda en continuo/estado.json, que es de donde salen los avisos.
+    /// </summary>
+    public static string WindowsContinuousTaskXml(string exe, string root, DateTime today, int minutes) =>
+        TaskXml("conhost.exe", $"--headless \"{exe}\" backup continuo run --scheduled", $"PT{minutes}M", root, today);
+
+    private static string TaskXml(string command, string arguments, string every, string root, DateTime today) => $"""
         <?xml version="1.0" encoding="UTF-16"?>
         <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-          <RegistrationInfo><Description>Respaldo de TecNM Inventario (tecnm respaldar): {SecurityElement.Escape(s.Describe())}.</Description></RegistrationInfo>
+          <RegistrationInfo><Description>Respaldo de TecNM Inventario ({SecurityElement.Escape(arguments)}).</Description></RegistrationInfo>
           <Triggers>
             <CalendarTrigger>
-              {repetition}
-              <StartBoundary>{today:yyyy-MM-dd}T{s.Start:HH\:mm}:00</StartBoundary>
+              <StartBoundary>{today:yyyy-MM-dd}T00:00:00</StartBoundary>
               <Enabled>true</Enabled>
+              <Repetition><Interval>{every}</Interval><Duration>P1D</Duration></Repetition>
               <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
             </CalendarTrigger>
           </Triggers>
@@ -224,19 +118,89 @@ internal static class BackupSchedule
             <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
             <AllowStartOnDemand>true</AllowStartOnDemand>
             <Enabled>true</Enabled>
-            <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>
+            <ExecutionTimeLimit>PT4H</ExecutionTimeLimit>
             <RestartOnFailure><Interval>PT15M</Interval><Count>3</Count></RestartOnFailure>
           </Settings>
           <Actions Context="Author">
             <Exec>
-              <Command>{SecurityElement.Escape(exe)}</Command>
-              <Arguments>respaldar</Arguments>
+              <Command>{SecurityElement.Escape(command)}</Command>
+              <Arguments>{SecurityElement.Escape(arguments)}</Arguments>
               <WorkingDirectory>{SecurityElement.Escape(root)}</WorkingDirectory>
             </Exec>
           </Actions>
         </Task>
         """;
+
+    /// <summary>
+    /// Crontab nuevo: quita de ESTE clon (TECNM_ROOT=raíz) la línea diaria de antes (" respaldar") y la horaria si ya
+    /// estaba, y agrega la horaria con prioridad baja. Las líneas de otros clones no se tocan.
+    /// Rutas entre comillas simples y % escapado: en crontab un % sin escapar corta el comando.
+    /// </summary>
+    public static string Crontab(string current, string exe, string root, string log)
+    {
+        var keep = current.StartsWith("no crontab", StringComparison.OrdinalIgnoreCase) ? [] : current.Split('\n')
+            .Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0 && LineState(l, root) == CronState.None);
+        return string.Concat(keep.Select(l => l + "\n"))
+            + $"0 * * * * TECNM_ROOT={CronQuote(root)} nice -n 19 $(command -v ionice >/dev/null && echo ionice -c3) {CronQuote(exe)} backup run --scheduled >> {CronQuote(log)} 2>&1\n";
     }
+
+    /// <summary>Crontab con la línea del respaldo continuo de ESTE clon; exe null: sin ella. El resto no se toca.</summary>
+    public static string ContinuousCrontab(string current, string? exe, string root, string log, int minutes)
+    {
+        var keep = current.StartsWith("no crontab", StringComparison.OrdinalIgnoreCase) ? [] : current.Split('\n')
+            .Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0 && !HasContinuousCron(l, root));
+        return string.Concat(keep.Select(l => l + "\n")) + (exe is null ? ""
+            : $"{(minutes == 60 ? "0" : $"*/{minutes}")} * * * * TECNM_ROOT={CronQuote(root)} nice -n 19 {CronQuote(exe)} backup continuo run --scheduled >> {CronQuote(log)} 2>&1\n");
+    }
+
+    public static bool HasContinuousCron(string crontab, string root) => crontab.Split('\n')
+        .Any(l => l.Contains($"TECNM_ROOT={CronQuote(root)} ", StringComparison.Ordinal) && l.Contains(" backup continuo run --scheduled", StringComparison.Ordinal));
+
+    public static string ContinuousTaskName(string root) => TaskName(root).Replace(SharedTaskName, "TecNM Inventario continuo", StringComparison.Ordinal);
+
+    /// <summary>Nombre del formato anterior, compartido por todos los clones del equipo.</summary>
+    public const string SharedTaskName = "TecNM Inventario respaldo";
+
+    /// <summary>
+    /// Una tarea por clon: "TecNM Inventario respaldo (carpeta abc123)". El hash corto de la ruta completa distingue dos
+    /// clones con el mismo nombre de carpeta; la misma carpeta da siempre el mismo nombre.
+    /// </summary>
+    public static string TaskName(string root)
+    {
+        var full = NormalizeDir(root);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(full.ToLowerInvariant())))[..6];
+        return $"{SharedTaskName} ({full[(full.LastIndexOf('\\') + 1)..]} {hash})";
+    }
+
+    /// <summary>
+    /// ¿La tarea (XML de schtasks /Query /XML) es de este clon? Sí si su WorkingDirectory es la raíz; en el formato más
+    /// viejo, sin WorkingDirectory, si el exe está dentro de la raíz. Ante la duda, no: nunca se borra la de otro clon.
+    /// </summary>
+    public static bool TaskIsFor(string taskXml, string root)
+    {
+        System.Xml.Linq.XDocument doc;
+        try { doc = System.Xml.Linq.XDocument.Parse(taskXml.Trim()); }
+        catch (System.Xml.XmlException) { return false; }
+        string? Value(string name) => doc.Descendants().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim().Trim('"');
+        var mine = NormalizeDir(root);
+        if (Value("WorkingDirectory") is { Length: > 0 } wd) return string.Equals(NormalizeDir(wd), mine, StringComparison.OrdinalIgnoreCase);
+        return Value("Command") is { Length: > 0 } cmd
+            && NormalizeDir(cmd).StartsWith(mine + '\\', StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Solo Windows (Programador de tareas): se compara como texto, sin depender del sistema donde corren las pruebas.
+    private static string NormalizeDir(string path) => path.Trim().Replace('/', '\\').TrimEnd('\\');
+
+    /// <summary>Qué tiene el crontab para este clon: nada, la línea horaria o la diaria del formato anterior.</summary>
+    public static CronState CronStateOf(string crontab, string root) =>
+        crontab.Split('\n').Select(l => LineState(l, root)).DefaultIfEmpty(CronState.None).Max();
+
+    private static CronState LineState(string line, string root) =>
+        line.Contains($"TECNM_ROOT={CronQuote(root)} ", StringComparison.Ordinal) && line.Contains(" backup run --scheduled", StringComparison.Ordinal) ? CronState.Hourly
+        : line.Contains($"TECNM_ROOT=\"{root}\" ", StringComparison.Ordinal) && line.Contains(" respaldar", StringComparison.Ordinal) ? CronState.Legacy
+        : CronState.None;
+
+    private static string CronQuote(string s) => "'" + s.Replace("'", @"'\''").Replace("%", @"\%") + "'";
 }
 
 /// <summary>database/.env.prod: generación con secretos aleatorios y validación.</summary>
@@ -261,11 +225,6 @@ internal static class ProdEnv
         "POSTGRES_DB=tecnm_inventario",
         $"POSTGRES_PASSWORD={Secret(32)}",
         $"JWT_SECRET={Secret(64)}",
-        // Respaldo: primera hora del día, cada cuántas horas, tipo y día del completo (tecnm schedule-backup lo aplica).
-        "BACKUP_START=02:00",
-        "BACKUP_EVERY_HOURS=24",
-        "BACKUP_TYPE=diferencial",
-        "BACKUP_FULL_DAY=domingo",
         "");
 
     // Base64 URL: sin ';', comillas ni '=' que rompan la cadena de conexión o el .env.
@@ -323,6 +282,10 @@ internal static class ProdEnv
         return problems;
     }
 
+    /// <summary>Ya se capturó algún dato de LoginControl: desde ahí el acceso tiene que quedar completo.</summary>
+    public static bool CentralStarted(IReadOnlyDictionary<string, string> env) =>
+        new[] { "LOGINCONTROL_BASE_URL", "LOGINCONTROL_MODULE_ID", "LOGINCONTROL_API_KEY" }.Any(k => !string.IsNullOrWhiteSpace(env.GetValueOrDefault(k)));
+
     /// <summary>Conexión con LoginControl, el único acceso (mismas reglas que SecurityStartupValidator de la API). Vacío = válido.</summary>
     public static IReadOnlyList<string> CentralLoginProblems(IReadOnlyDictionary<string, string> env)
     {
@@ -349,7 +312,6 @@ internal static class ProdEnv
         problems.AddRange(PortRules.Problems(PortRules.Read(env)));
         if (env.TryGetValue("JWT_SECRET", out var jwt) && jwt.Length is > 0 and < MinJwtSecret)
             problems.Add($"JWT_SECRET es débil: mínimo {MinJwtSecret} caracteres.");
-        problems.AddRange(BackupSettings.Problems(env));
         return problems;
     }
 }

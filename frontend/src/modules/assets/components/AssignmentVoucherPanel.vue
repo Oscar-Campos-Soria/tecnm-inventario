@@ -102,7 +102,10 @@ function onScan(e: Event) {
       <span class="text-secondary">Esta asignación no tiene vale de resguardo.</span>
       <UiButton :disabled="busy" @click="issue">Generar vale</UiButton>
     </div>
-    <p v-if="error" role="alert" class="mt-2 text-destructive-ink">{{ error }}</p>
+    <div v-if="error" role="alert" class="mt-2 flex flex-wrap items-center justify-between gap-2 text-destructive-ink">
+      <span>{{ error }}</span>
+      <UiButton :disabled="busy" @click="load">Reintentar</UiButton>
+    </div>
 
     <UiModal :open="signing" title="Firmar vale de resguardo" @close="signing = false">
       <p class="mb-3 text-sm text-secondary">

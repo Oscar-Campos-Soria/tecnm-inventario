@@ -27,6 +27,9 @@ public partial class TecnmInventarioDbContext
 
     public virtual DbSet<TicketCategory> TicketCategories { get; set; }
 
+    // Notificaciones (scripts/add-notifications.sql). Mapeo a mano, fuera del scaffold.
+    public virtual DbSet<Notification> Notifications { get; set; }
+
     // Vistas de línea de tiempo y funciones de bloqueo (scripts/add-timeline-views-and-row-locks.sql).
     public virtual DbSet<AssetTimelineRef> AssetTimelineRefs { get; set; }
 
@@ -185,6 +188,37 @@ public partial class TecnmInventarioDbContext
             entity.HasOne(e => e.ExpectedLocation).WithMany()
                 .HasForeignKey(e => e.ExpectedLocationId)
                 .OnDelete(DeleteBehavior.ClientSetNull);
+        });
+
+        modelBuilder.Entity<Notification>(entity =>
+        {
+            entity.HasKey(e => e.NotificationId);
+            entity.ToTable("notifications", "inventario");
+
+            entity.Property(e => e.NotificationId).UseIdentityAlwaysColumn().HasColumnName("notification_id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.Type).HasMaxLength(40).HasColumnName("type");
+            entity.Property(e => e.Title).HasMaxLength(160).HasColumnName("title");
+            entity.Property(e => e.Body).HasMaxLength(500).HasColumnName("body");
+            entity.Property(e => e.Link).HasMaxLength(300).HasColumnName("link");
+            entity.Property(e => e.EntityType).HasMaxLength(40).HasColumnName("entity_type");
+            entity.Property(e => e.EntityId).HasColumnName("entity_id");
+            entity.Property(e => e.DedupeKey).HasMaxLength(120).HasColumnName("dedupe_key");
+            entity.Property(e => e.ReadAt).HasColumnName("read_at");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").HasColumnName("created_at");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()").HasColumnName("updated_at");
+            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(e => e.IsActive).HasDefaultValue(true).HasColumnName("is_active");
+            entity.Property(e => e.IsDeleted).HasColumnName("is_deleted");
+            entity.Property(e => e.DeletedAt).HasColumnName("deleted_at");
+            entity.Property(e => e.DeletedBy).HasColumnName("deleted_by");
+            entity.Property(e => e.Version).HasDefaultValue(1).HasColumnName("version");
+
+            entity.HasOne(e => e.User).WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("notifications_user_id_fkey");
         });
 
         modelBuilder.Entity<TicketCategory>(entity =>
