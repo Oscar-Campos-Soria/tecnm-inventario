@@ -59,19 +59,25 @@ const sign = (png: string) => voucherAction(() => assetsApi.signVoucher(signing.
 const viewPdf = (v: CustodyVoucher) =>
   voucherAction(() => downloadFile(assetsApi.voucherPdfPath(v.custodyVoucherId)), 'No se pudo descargar el vale.')
 
-onMounted(async () => {
-  void loadVouchers()
+async function load() {
+  loading.value = true
+  error.value = ''
   try {
     assets.value = await assetsApi.mine()
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : 'No se pudieron cargar tus equipos. Recarga la página.'
+    error.value = e instanceof ApiError ? e.message : 'No se pudieron cargar tus equipos.'
   } finally {
     loading.value = false
   }
+}
+
+onMounted(() => {
+  void loadVouchers()
+  void load()
 })
 
 function title(asset: MyAsset): string {
-  return [asset.assetTypeName, asset.manufacturerName, asset.modelName].filter(Boolean).join(' ')
+  return [asset.assetTypeName, asset.manufacturerName, asset.modelName].filter(Boolean).join(' ') || 'Equipo'
 }
 </script>
 
@@ -87,7 +93,10 @@ function title(asset: MyAsset): string {
     </p>
     <p v-if="voucherError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ voucherError }}</p>
 
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
+    <div v-if="error" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+      <span>{{ error }}</span>
+      <UiButton @click="load">Reintentar</UiButton>
+    </div>
 
     <UiLoading v-if="loading">Cargando tus equipos…</UiLoading>
 

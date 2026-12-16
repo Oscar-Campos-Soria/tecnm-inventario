@@ -53,18 +53,25 @@ async function show(a: AcquisitionSummary) {
   }
 }
 
-async function remove(a: AcquisitionSummary) {
-  if (saving.value) return
-  if (!await confirmDialog(`¿Eliminar la compra ${a.purchaseOrder ?? a.invoiceNumber ?? `#${a.acquisitionId}`}?`)) return
+async function remove(a: AcquisitionSummary | AcquisitionDetail): Promise<boolean> {
+  if (saving.value) return false
+  if (!await confirmDialog(`¿Eliminar la compra ${a.purchaseOrder ?? a.invoiceNumber ?? `#${a.acquisitionId}`}?`)) return false
   saving.value = true
   try {
     await procurementApi.deleteAcquisition(a)
     load()
+    return true
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'No se pudo eliminar la compra.'
+    return false
   } finally {
     saving.value = false
   }
+}
+
+async function removeDetail() {
+  if (!detail.value) return
+  if (await remove(detail.value)) detail.value = null
 }
 
 async function openForm() {
@@ -148,7 +155,10 @@ const label = 'mb-1 block text-sm font-medium text-foreground'
 <template>
   <div class="space-y-3">
     <div class="flex justify-end"><UiButton variant="primary" @click="openForm">Nueva compra</UiButton></div>
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
+    <div v-if="error" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+      <span>{{ error }}</span>
+      <UiButton @click="load">Reintentar</UiButton>
+    </div>
     <UiLoading v-if="!result && !error">Cargando compras…</UiLoading>
     <div v-else-if="result" class="overflow-x-auto rounded-lg border border-border bg-card">
       <table class="w-full text-left text-sm">
@@ -178,7 +188,6 @@ const label = 'mb-1 block text-sm font-medium text-foreground'
             <td class="px-4 py-3">
               <div class="flex justify-end gap-2">
                 <UiButton @click="show(a)">Ver</UiButton>
-                <UiButton variant="danger" :disabled="saving" @click="remove(a)">Eliminar</UiButton>
               </div>
             </td>
           </tr>
@@ -216,6 +225,9 @@ const label = 'mb-1 block text-sm font-medium text-foreground'
           can-upload
           can-delete
         />
+        <div class="flex justify-end border-t border-border pt-3">
+          <UiButton variant="danger" :disabled="saving" @click="removeDetail">Eliminar compra</UiButton>
+        </div>
       </div>
     </UiModal>
 

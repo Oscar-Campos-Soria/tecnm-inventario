@@ -134,18 +134,25 @@ async function submit() {
   }
 }
 
-async function remove(l: LicenseSummary) {
-  if (saving.value) return
-  if (!await confirmDialog(`¿Eliminar la licencia de ${l.softwareName}?`)) return
+async function remove(l: LicenseSummary): Promise<boolean> {
+  if (saving.value) return false
+  if (!await confirmDialog(`¿Eliminar la licencia de ${l.softwareName}?`)) return false
   saving.value = true
   try {
     await softwareApi.deleteLicense(l)
     load()
+    return true
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'No se pudo eliminar la licencia.'
+    return false
   } finally {
     saving.value = false
   }
+}
+
+async function removeEditing() {
+  if (!editing.value) return
+  if (await remove(editing.value)) open.value = false
 }
 
 const field = 'min-h-[44px] w-full rounded-md border border-border bg-background px-3 text-foreground'
@@ -167,7 +174,10 @@ const label = 'mb-1 block text-sm font-medium text-foreground'
       </div>
       <UiButton variant="primary" @click="openForm(null)">Nueva licencia</UiButton>
     </div>
-    <p v-if="error" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ error }}</p>
+    <div v-if="error" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+      <span>{{ error }}</span>
+      <UiButton @click="load">Reintentar</UiButton>
+    </div>
     <UiLoading v-if="!result && !error">Cargando licencias…</UiLoading>
     <div v-else-if="result" class="overflow-x-auto rounded-lg border border-border bg-card">
       <table class="w-full text-left text-sm">
@@ -204,7 +214,6 @@ const label = 'mb-1 block text-sm font-medium text-foreground'
               <div class="flex justify-end gap-2">
                 <UiButton @click="detailId = l.licenseId">Equipos</UiButton>
                 <UiButton @click="openForm(l.licenseId)">Editar</UiButton>
-                <UiButton variant="danger" :disabled="saving" @click="remove(l)">Eliminar</UiButton>
               </div>
             </td>
           </tr>
@@ -278,7 +287,8 @@ const label = 'mb-1 block text-sm font-medium text-foreground'
           <textarea :id="ids.notes" v-model="form.notes" rows="2" class="w-full rounded-md border border-border bg-background px-3 py-2 text-foreground" />
         </div>
         <p v-if="formError" role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">{{ formError }}</p>
-        <div class="flex justify-end gap-2">
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <UiButton v-if="editing" variant="danger" class="mr-auto" :disabled="saving" @click="removeEditing">Eliminar licencia</UiButton>
           <UiButton :disabled="saving" @click="open = false">Cancelar</UiButton>
           <UiButton type="submit" variant="primary" :disabled="saving">{{ saving ? 'Guardando…' : 'Guardar licencia' }}</UiButton>
         </div>

@@ -116,9 +116,10 @@ onMounted(load)
       </div>
     </div>
 
-    <p v-if="error" role="alert" class="mb-3 rounded-lg border border-destructive/40 bg-card p-3 text-sm text-destructive-ink">
-      {{ error }}
-    </p>
+    <div v-if="error" role="alert" class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-card p-3 text-sm text-destructive-ink">
+      <span>{{ error }}</span>
+      <button type="button" class="min-h-[44px] cursor-pointer font-medium underline" @click="load">Reintentar</button>
+    </div>
 
     <div v-if="loading" class="py-8 text-center text-sm text-muted-foreground">Cargando…</div>
     <p v-else-if="items.length === 0" class="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
