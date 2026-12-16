@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using TecnmInventario.Api.Common.Security;
 
 namespace TecnmInventario.Api.Modules.Assistant;
 
@@ -29,6 +31,7 @@ public class AssistantController : ControllerBase
         => Ok(await _service.GetCapabilitiesAsync(new GetCapabilitiesQuery(), cancellationToken));
 
     [HttpPost("ask")]
+    [EnableRateLimiting(RateLimitPolicies.AssistantAsk)]
     public async Task<ActionResult<AskAssistantResponse>> Ask(AskAssistantCommand command, CancellationToken cancellationToken)
         => Ok(await _service.AskAssistantAsync(command, cancellationToken));
 

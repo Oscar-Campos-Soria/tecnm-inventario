@@ -15,6 +15,7 @@ public static class RateLimitPolicies
     public const string Login = "auth-login";
     public const string Refresh = "auth-refresh";
     public const string TicketCreate = "tickets-create";
+    public const string AssistantAsk = "assistant-ask";
 }
 
 /// <summary>
@@ -62,6 +63,8 @@ public static class PerimeterSecurityExtensions
                 RateLimitPolicies.Refresh, o => (o.RefreshPermitLimit, o.RefreshWindowSeconds)));
             options.AddPolicy(RateLimitPolicies.TicketCreate, context => FixedWindow(context, UserPartitionKey(context),
                 RateLimitPolicies.TicketCreate, o => (o.TicketCreatePermitLimit, o.TicketCreateWindowSeconds)));
+            options.AddPolicy(RateLimitPolicies.AssistantAsk, context => FixedWindow(context, UserPartitionKey(context),
+                RateLimitPolicies.AssistantAsk, o => (o.AssistantAskPermitLimit, o.AssistantAskWindowSeconds)));
             options.OnRejected = WriteRejectionAsync;
         });
 
@@ -107,7 +110,9 @@ public static class PerimeterSecurityExtensions
         {
             Status = StatusCodes.Status429TooManyRequests,
             Title = "Demasiadas solicitudes",
-            Detail = TooManyRequestsException.DefaultMessage,
+            Detail = response.HttpContext.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == RateLimitPolicies.AssistantAsk
+                ? $"Llegaste al límite de {response.HttpContext.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value.AssistantAskPermitLimit} preguntas por hora. Intenta de nuevo en unos minutos."
+                : TooManyRequestsException.DefaultMessage,
             Instance = context.HttpContext.Request.Path
         }, options: null, contentType: "application/problem+json", cancellationToken);
     }

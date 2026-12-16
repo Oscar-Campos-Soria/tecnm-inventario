@@ -27,6 +27,11 @@ public sealed class RateLimitingOptions
 
     public int TicketCreateWindowSeconds { get; set; } = 3600;
 
+    /// <summary>Preguntas a Tecsito (POST /api/assistant/ask) por persona y ventana; las de caché también cuentan.</summary>
+    public int AssistantAskPermitLimit { get; set; } = 30;
+
+    public int AssistantAskWindowSeconds { get; set; } = 3600;
+
     /// <summary>Fallos de login permitidos por identificador dentro de la ventana.</summary>
     public int AccountMaxFailures { get; set; } = 5;
 

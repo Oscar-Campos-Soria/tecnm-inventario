@@ -65,6 +65,7 @@
     <Content Include="..\..\..\scripts\add-timeline-views-and-row-locks.sql" Link="Sql\add-timeline-views-and-row-locks.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\add-tecnico-role.sql" Link="Sql\add-tecnico-role.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\add-notifications.sql" Link="Sql\add-notifications.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\scripts\add-assistant-usage.sql" Link="Sql\add-assistant-usage.sql" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\scripts\solo-logincontrol.sql" Link="Sql\solo-logincontrol.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

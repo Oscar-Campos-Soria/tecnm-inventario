@@ -289,7 +289,7 @@ public class BulkImportAiTests
         public string LastSystem { get; private set; } = "";
         public Task<bool> IsAvailableAsync(CancellationToken ct) => Task.FromResult(true);
 
-        public Task<JsonNode> CompleteJsonAsync(string system, string user, JsonObject schema, CancellationToken ct, int? maxTokens = null)
+        public Task<JsonNode> CompleteJsonAsync(string system, string user, JsonObject schema, CancellationToken ct, int? maxTokens = null, Action<int>? onTokens = null)
         {
             LastSystem = system;
             return Task.FromResult(JsonNode.Parse(json)!);

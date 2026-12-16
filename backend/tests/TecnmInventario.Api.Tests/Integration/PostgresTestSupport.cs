@@ -171,6 +171,7 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
         "add-assignments-permission.sql",
         "add-tecnico-role.sql",
         "add-notifications.sql",
+        "add-assistant-usage.sql",
         "solo-logincontrol.sql"
     };
 

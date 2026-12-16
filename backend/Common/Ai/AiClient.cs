@@ -50,8 +50,8 @@ public interface IAiClient
     /// <summary>¿Configurado y respondiendo? (cacheado 30 s).</summary>
     Task<bool> IsAvailableAsync(CancellationToken ct);
 
-    /// <summary>Respuesta JSON forzada por <paramref name="schema"/> (response_format json_schema).</summary>
-    Task<JsonNode> CompleteJsonAsync(string system, string user, JsonObject schema, CancellationToken ct, int? maxTokens = null);
+    /// <summary>Respuesta JSON forzada por <paramref name="schema"/> (response_format json_schema). onTokens recibe los tokens gastados (para sumarlos).</summary>
+    Task<JsonNode> CompleteJsonAsync(string system, string user, JsonObject schema, CancellationToken ct, int? maxTokens = null, Action<int>? onTokens = null);
 
     /// <summary>Texto de una imagen (oficio escaneado, foto).</summary>
     Task<string> TranscribeAsync(byte[] image, string mimeType, CancellationToken ct);
@@ -141,7 +141,7 @@ public sealed class AiClient : IAiClient
         return healthy;
     }
 
-    public async Task<JsonNode> CompleteJsonAsync(string system, string user, JsonObject schema, CancellationToken ct, int? maxTokens = null)
+    public async Task<JsonNode> CompleteJsonAsync(string system, string user, JsonObject schema, CancellationToken ct, int? maxTokens = null, Action<int>? onTokens = null)
     {
         var body = new JsonObject
         {
@@ -158,7 +158,9 @@ public sealed class AiClient : IAiClient
             ["temperature"] = 0,
         };
         if (maxTokens is { } max) body["max_tokens"] = max;
-        var content = (await SendAsync(body, ct)).Message["content"]?.GetValue<string>()
+        var sent = await SendAsync(body, ct);
+        onTokens?.Invoke(sent.Tokens);
+        var content = sent.Message["content"]?.GetValue<string>()
             ?? throw new AiUnavailableException("Respuesta inesperada del asistente IA.");
         try
         {

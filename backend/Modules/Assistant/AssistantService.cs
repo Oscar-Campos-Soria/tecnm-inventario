@@ -9,6 +9,7 @@ using TecnmInventario.Api.Common.Behaviors;
 using TecnmInventario.Api.Common.Domain;
 using TecnmInventario.Api.Common.Errors;
 using TecnmInventario.Api.Common.Security;
+using TecnmInventario.Api.Core.Entities;
 using TecnmInventario.Api.Data;
 using TecnmInventario.Api.Modules.Tickets;
 
@@ -69,6 +70,7 @@ public sealed partial class AssistantService
         if (!await _ai.IsAvailableAsync(cancellationToken))
             throw new BusinessRuleViolationException("El asistente IA no está disponible en este momento.");
 
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         var conversation = _conversations.GetOrStart(userId, command.ConversationId);
         // Una pregunta a la vez por conversación: la siguiente depende de la memoria de la anterior.
         await conversation.Lock.WaitAsync(cancellationToken);
@@ -82,14 +84,16 @@ public sealed partial class AssistantService
                 conversation.Add(new ConversationTurn(question, hit.Work.Select(w => (JsonObject)w.DeepClone()).ToList(), hit.Answer));
                 conversation.LastModel = hit.Model;
                 _logger.LogInformation("Asistente: pregunta rol={Role} desde caché", role);
-                return new AskAssistantResponse(conversation.Id, hit.Answer, hit.Steps, hit.Model);
+                await RecordUsageAsync(userId, role, hit.Model, hit.Steps, 0, 0, watch.ElapsedMilliseconds, fromCache: true, cancellationToken);
+                return new AskAssistantResponse(conversation.Id, hit.Answer, hit.Steps, hit.Model, 0, true);
             }
 
-            var (answer, steps) = await _orchestrator.AskAsync(conversation, role, question, cancellationToken);
+            var (answer, steps, tokens, rounds, ms) = await _orchestrator.AskAsync(conversation, role, question, cancellationToken);
             // Un borrador (ticket o incidente) no se repite (se crearía dos veces) ni se guarda una respuesta con errores.
             if (key is not null && steps.All(s => s.Error is null && s.Tool is not ("proponer_ticket" or "proponer_incidente")))
                 _cache.Set(key, new CachedAnswer(answer, steps, conversation.Turns[^1].Work.Select(w => (JsonObject)w.DeepClone()).ToList(), conversation.LastModel), CacheFor);
-            return new AskAssistantResponse(conversation.Id, answer, steps, conversation.LastModel);
+            await RecordUsageAsync(userId, role, conversation.LastModel, steps, tokens, rounds, ms, fromCache: false, cancellationToken);
+            return new AskAssistantResponse(conversation.Id, answer, steps, conversation.LastModel, tokens);
         }
         catch (AiUnavailableException ex)
         {
@@ -98,6 +102,26 @@ public sealed partial class AssistantService
         finally
         {
             conversation.Lock.Release();
+        }
+    }
+
+    /// <summary>Una fila por pregunta (sin su texto). Si falla, solo se avisa: la respuesta ya está lista.</summary>
+    private async Task RecordUsageAsync(long userId, string role, string? model, IReadOnlyList<AssistantStep> steps,
+        int tokens, int rounds, long ms, bool fromCache, CancellationToken ct)
+    {
+        try
+        {
+            _context.AssistantUsages.Add(new AssistantUsage
+            {
+                UserId = userId, RoleCode = role, Tokens = tokens, Model = model is { Length: > 120 } ? model[..120] : model,
+                Tools = string.Join(",", steps.Select(s => s.Tool).Distinct()) is { Length: > 0 } t ? (t.Length > 300 ? t[..300] : t) : null,
+                Rounds = rounds, DurationMs = (int)Math.Min(ms, int.MaxValue), FromCache = fromCache, HadError = steps.Any(s => s.Error is not null),
+            });
+            await _context.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Asistente: no se pudo registrar el uso");
         }
     }
 

@@ -3,8 +3,8 @@ namespace TecnmInventario.Api.Modules.Assistant;
 /// <summary>Pregunta al asistente. Solo lee (herramientas = queries existentes); no escribe en la BD.</summary>
 public sealed record AskAssistantCommand(Guid? ConversationId, string Question);
 
-/// <summary>Model: el que atendió esta respuesta según el gateway (null si no lo informó).</summary>
-public sealed record AskAssistantResponse(Guid ConversationId, string Answer, IReadOnlyList<AssistantStep> Steps, string? Model = null);
+/// <summary>Model: el que atendió esta respuesta según el gateway (null si no lo informó). Tokens: total de la pregunta con el router; 0 si salió de caché.</summary>
+public sealed record AskAssistantResponse(Guid ConversationId, string Answer, IReadOnlyList<AssistantStep> Steps, string? Model = null, int Tokens = 0, bool FromCache = false);
 
 /// <summary>Borra la memoria de una conversación (botón "nueva conversación"). Solo la del propio usuario.</summary>
 public sealed record EndConversationCommand(Guid ConversationId);

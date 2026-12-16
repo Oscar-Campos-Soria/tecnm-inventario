@@ -178,6 +178,21 @@ public class AssistantTests
     }
 
     [Fact]
+    public async Task Los_tokens_de_la_pregunta_incluyen_la_llamada_del_router()
+    {
+        var assets = new CountingTool("buscar_activos", null);
+        var reply = new AiChatReply("Hay 3.", [], new JsonObject { ["role"] = "assistant", ["content"] = "Hay 3." }, Tokens: 100);
+        var ai = new ScriptedAi([Route("consulta", ["buscar_activos"])], new AiChatReply(null, [Call("buscar_activos", "{}")],
+            new JsonObject { ["role"] = "assistant", ["content"] = null }, Tokens: 60), reply) { RouterTokens = 40 };
+        var orchestrator = new AssistantOrchestrator(ai, [assets], new RolePermissions(), null!, TestDb.Create(), TimeProvider.System,
+            NullLogger<AssistantOrchestrator>.Instance);
+
+        var result = await orchestrator.AskAsync(new Conversation(1, DateTime.UtcNow), "ADMIN", "cuántas laptops", CancellationToken.None);
+
+        Assert.Equal(200, result.Tokens); // router 40 + herramienta 60 + respuesta 100
+    }
+
+    [Fact]
     public async Task Sin_permiso_lo_dice_el_codigo_sin_ejecutar_ni_llamar_al_ejecutor()
     {
         var db = TestDb.Create();
@@ -413,6 +428,7 @@ public class AssistantTests
         public List<JsonArray> MessagesSeen { get; } = [];
         public List<string[]?> ToolNamesSeen { get; } = [];
         public List<bool> RequireToolSeen { get; } = [];
+        public int RouterTokens { get; set; }
         public List<string> RouterPrompts { get; } = [];
         public List<string[]> RouterToolEnums { get; } = [];
         public List<string[]> RouterAreaEnums { get; } = [];
@@ -427,10 +443,11 @@ public class AssistantTests
 
         public Task<bool> IsAvailableAsync(CancellationToken ct) => Task.FromResult(true);
 
-        public Task<JsonNode> CompleteJsonAsync(string system, string user, JsonObject schema, CancellationToken ct, int? maxTokens = null)
+        public Task<JsonNode> CompleteJsonAsync(string system, string user, JsonObject schema, CancellationToken ct, int? maxTokens = null, Action<int>? onTokens = null)
         {
             if (_nextRoute >= routes.Length) throw new NotSupportedException();
             RouterPrompts.Add(user);
+            onTokens?.Invoke(RouterTokens);
             var options = schema["anyOf"]!.AsArray();
             RouterToolEnums.Add(options.Select(o => o!["properties"]!["herramientas"]?["items"]?["enum"]).OfType<JsonNode>()
                 .SelectMany(e => e.AsArray().Select(n => (string)n!)).ToArray());
