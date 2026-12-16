@@ -3,6 +3,7 @@ import { AssistantWidget } from '../../modules/assistant'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '../../shared/components/BrandMark.vue'
+import NotificationAlerts from '../../shared/components/NotificationAlerts.vue'
 import NotificationBell from '../../shared/components/NotificationBell.vue'
 import ThemeToggle from '../../shared/components/ThemeToggle.vue'
 import NavIcon from '../../shared/components/NavIcon.vue'
@@ -213,6 +214,8 @@ async function handleLogout() {
         </div>
       </main>
     </div>
+
+    <NotificationAlerts />
 
     <!-- Asistente IA: solo si el rol lo permite; el componente se oculta solo si el modelo no responde. -->
     <AssistantWidget v-if="hasPermission('assistant.use')" />

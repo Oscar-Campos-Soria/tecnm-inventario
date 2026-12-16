@@ -69,24 +69,70 @@ interface ReadableStorage {
 
 /** Preferencia de sonido del navegador; apagado por omisión. */
 export function soundEnabled(storage: Pick<ReadableStorage, 'getItem'>): boolean {
-  try {
-    return storage.getItem(SOUND_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
+  return readFlag(storage, SOUND_STORAGE_KEY)
 }
 
 export function setSoundEnabled(storage: Pick<ReadableStorage, 'setItem'>, enabled: boolean): void {
-  try {
-    storage.setItem(SOUND_STORAGE_KEY, enabled ? '1' : '0')
-  } catch {
-    // Almacenamiento no disponible (modo privado): la preferencia no persiste.
-  }
+  writeFlag(storage, SOUND_STORAGE_KEY, enabled)
 }
 
 /** Solo suena si la preferencia está activa y el contador de no leídos subió. */
 export function shouldPlaySound(previousUnread: number, nextUnread: number, enabled: boolean): boolean {
   return enabled && nextUnread > previousUnread
+}
+
+export const DESKTOP_STORAGE_KEY = 'tecnm.notificaciones.escritorio'
+/** Último aviso que alguna pestaña a la vista ya mostró. */
+export const SHOWN_STORAGE_KEY = 'tecnm.notificaciones.mostrado'
+
+export function readFlag(storage: Pick<ReadableStorage, 'getItem'>, key: string): boolean {
+  try {
+    return storage.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function writeFlag(storage: Pick<ReadableStorage, 'setItem'>, key: string, enabled: boolean): void {
+  try {
+    storage.setItem(key, enabled ? '1' : '0')
+  } catch {
+    // Almacenamiento no disponible (modo privado): la preferencia no persiste.
+  }
+}
+
+export interface AlertView {
+  key: string
+  /** Aviso que se marca leído al abrirlo; null si resume varios. */
+  id: number | null
+  title: string
+  body: string | null
+  link: string | null
+}
+
+interface AlertSource {
+  id: number
+  title: string
+  body: string | null
+  link: string | null
+}
+
+/**
+ * Los que llegaron después del último conocido; null = primera consulta, nada es nuevo.
+ * shortcut: un aviso confirmado tarde con un id menor no sale en recuadro (sí en la campana); comparar ids vistos si llega a notarse.
+ */
+export function newNotifications<T extends { id: number }>(unread: readonly T[], lastId: number | null): T[] {
+  return lastId === null ? [] : unread.filter((item) => item.id > lastId)
+}
+
+/** Uno solo: ese aviso. Varios a la vez: un resumen que lleva al historial. */
+export function alertFor(fresh: readonly AlertSource[]): AlertView | null {
+  if (fresh.length === 0) return null
+  const key = `aviso-${Math.max(...fresh.map((i) => i.id))}`
+  const [only] = fresh
+  return fresh.length === 1 && only
+    ? { key, id: only.id, title: only.title, body: only.body, link: only.link }
+    : { key, id: null, title: `Tienes ${fresh.length} avisos nuevos`, body: null, link: '/notificaciones' }
 }
 
 /** Tamaño de página del historial. */

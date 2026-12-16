@@ -5,6 +5,7 @@
 import { ref } from 'vue'
 import { notificationsApi } from '../api/notifications'
 import { setSoundEnabled, shouldPlaySound, soundEnabled } from './notificationsLogic'
+import { checkNewNotifications, refreshDesktopState, resetAlerts } from './notificationAlerts'
 import { disconnectNotificationsRealtime, startNotificationsRealtime } from './notificationsHub'
 
 const unread = ref(0)
@@ -41,6 +42,12 @@ function applyUnread(count: number) {
   if (shouldPlaySound(previous, next, soundOn.value)) playBeep()
 }
 
+/** Contador que manda el servidor: además de la campana, anuncia lo que sea nuevo. */
+function onServerUnread(count: number) {
+  applyUnread(count)
+  void checkNewNotifications()
+}
+
 async function refreshCount() {
   try {
     const response = await notificationsApi.unreadCount()
@@ -58,11 +65,13 @@ function toggleSound() {
 /** Se llama al montar cada campana; la conexión se crea con la primera y se comparte. */
 export function acquireNotifications(): void {
   soundOn.value = soundEnabled(localStorage)
+  refreshDesktopState()
   subscribers++
   if (!realtime) {
     realtime = true
+    void checkNewNotifications() // Anota lo que ya había: eso no se anuncia.
     void refreshCount()
-    startNotificationsRealtime(applyUnread, () =>
+    startNotificationsRealtime(onServerUnread, () =>
       notificationsApi
         .unreadCount()
         .then((response) => response.unread),
@@ -75,6 +84,7 @@ export function releaseNotifications(): void {
   subscribers = Math.max(0, subscribers - 1)
   if (subscribers === 0 && realtime) {
     realtime = false
+    resetAlerts()
     void disconnectNotificationsRealtime().catch(() => {})
   }
 }
@@ -84,6 +94,7 @@ export async function resetNotifications(): Promise<void> {
   subscribers = 0
   realtime = false
   unread.value = 0
+  resetAlerts()
   await disconnectNotificationsRealtime().catch(() => {})
 }
 

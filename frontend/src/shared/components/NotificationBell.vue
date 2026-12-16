@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { notificationsApi } from '../api/notifications'
 import type { NotificationItem } from '../api/notifications'
 import { groupNotifications } from '../realtime/notificationsLogic'
+import { toggleDesktop, useNotificationAlerts } from '../realtime/notificationAlerts'
 import {
   acquireNotifications,
   releaseNotifications,
@@ -12,6 +13,8 @@ import {
 withDefaults(defineProps<{ onSidebar?: boolean }>(), { onSidebar: false })
 
 const { unread, soundOn, setUnread, refreshCount, toggleSound } = useNotificationsState()
+
+const { desktop } = useNotificationAlerts()
 
 const open = ref(false)
 const loading = ref(false)
@@ -53,6 +56,12 @@ async function markRead(item: NotificationItem) {
   } finally {
     saving.value = false
   }
+}
+
+// Abrir un aviso cuenta como leerlo.
+function openItem(item: NotificationItem) {
+  open.value = false
+  void markRead(item)
 }
 
 async function markAllRead() {
@@ -144,6 +153,21 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <div v-if="desktop !== 'unsupported'" class="mb-2 rounded-lg bg-muted px-2 py-1.5 text-xs">
+        <p v-if="desktop === 'blocked'" class="text-muted-foreground">
+          Los avisos de Windows están bloqueados en este navegador. Permítelos en el candado de la barra de direcciones.
+        </p>
+        <button
+          v-else
+          type="button"
+          class="min-h-[36px] w-full cursor-pointer rounded-md text-left text-primary hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+          :aria-pressed="desktop === 'on'"
+          @click="toggleDesktop"
+        >
+          {{ desktop === 'on' ? 'Avisos de Windows activados. Desactivar' : 'Activar avisos de Windows en este equipo' }}
+        </button>
+      </div>
+
       <p v-if="loading" class="py-4 text-center text-sm text-muted-foreground">Cargando…</p>
       <p v-else-if="items.length === 0" class="py-4 text-center text-sm text-muted-foreground">
         No tienes avisos sin leer.
@@ -161,7 +185,7 @@ onBeforeUnmount(() => {
                     v-if="item.link"
                     :to="item.link"
                     class="block truncate text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-accent"
-                    @click="open = false"
+                    @click="openItem(item)"
                   >
                     {{ item.title }}
                   </RouterLink>

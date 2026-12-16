@@ -1,7 +1,7 @@
 // Tests de la lógica pura de notificaciones (node --test). Ejecutar desde frontend/: npm test
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groupNotifications, groupTitle, shouldPlaySound } from './notificationsLogic.ts'
+import { alertFor, groupNotifications, groupTitle, newNotifications, shouldPlaySound } from './notificationsLogic.ts'
 
 describe('groupNotifications', () => {
   test('agrupa por tipo conservando el orden y suma los no leídos', () => {
@@ -35,6 +35,23 @@ describe('groupTitle', () => {
   test('títulos conocidos en español', () => {
     assert.equal(groupTitle('ticket.assigned'), 'Tickets asignados')
     assert.equal(groupTitle('tipo.desconocido'), 'Avisos')
+  })
+})
+
+describe('avisos emergentes', () => {
+  const item = (id: number) => ({ id, title: `t${id}`, body: 'detalle', link: `/tickets/${id}` })
+
+  test('lo que ya había al entrar no se anuncia; después, solo lo posterior', () => {
+    assert.deepEqual(newNotifications([item(5), item(4)], null), [])
+    assert.deepEqual(newNotifications([item(6), item(5)], 5).map((i) => i.id), [6])
+    assert.deepEqual(newNotifications([item(1)], 0).map((i) => i.id), [1])
+  })
+
+  test('uno lleva a su pantalla; varios se resumen y llevan al historial sin marcar ninguno', () => {
+    assert.equal(alertFor([]), null)
+    assert.deepEqual(alertFor([item(7)]), { key: 'aviso-7', id: 7, title: 't7', body: 'detalle', link: '/tickets/7' })
+    const many = alertFor([item(9), item(8)])
+    assert.deepEqual([many?.id, many?.title, many?.link], [null, 'Tienes 2 avisos nuevos', '/notificaciones'])
   })
 })
 

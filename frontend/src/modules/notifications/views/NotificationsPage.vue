@@ -143,6 +143,7 @@ onMounted(load)
                   v-if="item.link"
                   :to="item.link"
                   class="font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                  @click="markRead(item)"
                 >
                   {{ item.title }}
                 </RouterLink>
