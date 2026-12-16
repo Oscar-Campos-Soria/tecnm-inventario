@@ -2,6 +2,7 @@
 import UiBasePage from '../../../shared/components/UiBasePage.vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ApiError } from '../../../shared/api/http'
+import { onAssetChanged } from '../../../shared/api/realtime'
 import UiLoading from '../../../shared/components/UiLoading.vue'
 import { formatDateTime, formatNumber } from '../../../shared/utils/format'
 import { ticketNumber } from '../../tickets'
@@ -20,6 +21,7 @@ const updatedAt = ref(0)
 const now = ref(Date.now())
 let refreshTimer: number | undefined
 let clockTimer: number | undefined
+let stopRealtime: (() => void) | undefined
 
 async function load() {
   if (loading.value) return
@@ -45,11 +47,14 @@ onMounted(() => {
   refreshTimer = window.setInterval(() => { if (!document.hidden) void load() }, REFRESH_MS)
   clockTimer = window.setInterval(() => (now.value = Date.now()), 10_000)
   document.addEventListener('visibilitychange', onVisibility)
+  // Tiempo real: un movimiento o asignación recarga el panel al momento.
+  stopRealtime = onAssetChanged(() => { if (!document.hidden) void load() })
 })
 onUnmounted(() => {
   window.clearInterval(refreshTimer)
   window.clearInterval(clockTimer)
   document.removeEventListener('visibilitychange', onVisibility)
+  stopRealtime?.()
 })
 
 const count = (code: string) => summary.value?.assetsByStatus.find((s) => s.code === code)?.count ?? 0

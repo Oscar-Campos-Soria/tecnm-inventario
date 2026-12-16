@@ -15,7 +15,7 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:5112',
         changeOrigin: false,
-        ws: true, // SignalR: /api/hubs/notifications
+        ws: true, // SignalR (/api/hubs/*)
       },
       // Receptor de LoginControl: debe llegar al backend en el origen de la SPA (cookies y Referrer-Policy).
       '/auth/remote-login': {

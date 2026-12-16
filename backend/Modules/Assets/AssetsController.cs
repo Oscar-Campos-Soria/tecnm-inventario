@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using TecnmInventario.Api.Common.Realtime;
 using TecnmInventario.Api.Common.Pagination;
 using TecnmInventario.Api.Modules.Assets;
 using TecnmInventario.Api.Modules.Warranties;
@@ -15,13 +17,20 @@ public class AssetsController : ControllerBase
     private readonly AssetsService _service;
     private readonly WarrantiesService _warranties;
     private readonly IncidentsService _incidents;
+    private readonly IHubContext<InventoryHub> _hub;
 
-    public AssetsController(AssetsService service, WarrantiesService warranties, IncidentsService incidents)
+    public AssetsController(AssetsService service, WarrantiesService warranties, IncidentsService incidents,
+        IHubContext<InventoryHub> hub)
     {
         _service = service;
         _warranties = warranties;
         _incidents = incidents;
+        _hub = hub;
     }
+
+    // Después del commit: avisa a las pantallas abiertas (CancellationToken.None, el cambio ya está guardado).
+    private Task NotifyAssetChanged(long assetId)
+        => _hub.Clients.All.SendAsync(InventoryHub.AssetChanged, assetId, CancellationToken.None);
 
     // Equipos asignados al usuario que pregunta. Sin assets.view: cada quien ve solo lo suyo.
     [HttpGet("mine")]
@@ -151,6 +160,7 @@ public class AssetsController : ControllerBase
             assetId, expectedVersion, body.ToLocationId, body.MovementReasonId, body.MovedAt, body.Notes);
 
         var result = await _service.CreateAssetMovementAsync(command, cancellationToken);
+        await NotifyAssetChanged(result.AssetId);
         return CreatedAtAction(nameof(GetAssetById), new { assetId = result.AssetId }, result);
     }
 
@@ -182,6 +192,7 @@ public class AssetsController : ControllerBase
             body.LocationId, body.AssignedAt, body.Notes);
 
         var result = await _service.CreateAssetAssignmentAsync(command, cancellationToken);
+        await NotifyAssetChanged(result.AssetId);
         return CreatedAtAction(nameof(GetAssetById), new { assetId = result.AssetId }, result);
     }
 
@@ -206,6 +217,7 @@ public class AssetsController : ControllerBase
     {
         var command = new EndAssetAssignmentCommand(assetId, expectedVersion, assignmentId);
         var result = await _service.EndAssetAssignmentAsync(command, cancellationToken);
+        await NotifyAssetChanged(assetId);
         return Ok(result);
     }
 }

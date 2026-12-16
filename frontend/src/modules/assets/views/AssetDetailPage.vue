@@ -3,6 +3,7 @@ import UiBasePage from '../../../shared/components/UiBasePage.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError } from '../../../shared/api/http'
+import { onAssetChanged } from '../../../shared/api/realtime'
 import UiField from '../../../shared/components/UiField.vue'
 import UiButton from '../../../shared/components/UiButton.vue'
 import AssetDirectoryLookup from '../components/AssetDirectoryLookup.vue'
@@ -169,6 +170,15 @@ watch(
   { immediate: true },
 )
 onBeforeUnmount(() => clearTimeout(userTimer))
+
+// Tiempo real: si otra persona mueve, asigna o devuelve ESTE equipo, se recarga la ficha.
+const stopRealtime = onAssetChanged((assetId) => {
+  if (assetId !== numericId.value || state.value !== 'ready') return
+  loadDetail().catch(() => {})
+  loadMovements().catch(() => {})
+  loadAssignments().catch(() => {})
+})
+onBeforeUnmount(stopRealtime)
 
 // Persona dada de alta/elegida desde LoginControl: se agrega a la lista y se selecciona.
 function selectDirectoryUser(p: { userId: number; fullName: string }) {

@@ -212,6 +212,7 @@ app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
 app.MapHub<NotificationsHub>(NotificationsHub.Path, o => o.CloseOnAuthenticationExpiration = true);
+app.MapHub<TecnmInventario.Api.Common.Realtime.InventoryHub>(TecnmInventario.Api.Common.Realtime.InventoryHub.Path);
 // Solo Development + Auth:LoginControl:DevStub (el validador de arranque lo impide en cualquier otro entorno).
 if (app.Environment.IsDevelopment() && authOptions.LoginControl.DevStub)
 {
