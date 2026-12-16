@@ -69,21 +69,21 @@ const attention = computed<Attention[]>(() => {
   return [
     {
       label: 'Incidentes abiertos',
-      detail: open.length ? `Prioridad: ${open.map((p) => `${p.count} ${p.name.toLowerCase()}`).join(', ')}` : 'Ninguno pendiente',
+      detail: open.length ? `Prioridad: ${open.map((p) => `${formatNumber(p.count)} ${p.name.toLowerCase()}`).join(', ')}` : 'Ninguno pendiente',
       count: openCount,
       to: hasPermission('incidents.view') ? '/incidents' : null,
       level: level(open.some((p) => p.code === 'ALTA' || p.code === 'CRITICA'), openCount),
     },
     {
       label: 'Mantenimientos vencidos',
-      detail: `${s.preventiveDueSoon} más vencen en ${s.windowDays} días`,
+      detail: `${formatNumber(s.preventiveDueSoon)} más vencen en ${s.windowDays} días`,
       count: s.preventiveOverdue,
       to: hasPermission('maintenance.view') ? '/maintenance' : null,
       level: level(s.preventiveOverdue > 0, s.preventiveDueSoon),
     },
     {
       label: 'Licencias por vencer',
-      detail: s.licensesExpired ? `${s.licensesExpired} ya vencidas` : `En los próximos ${s.windowDays} días`,
+      detail: s.licensesExpired ? `${formatNumber(s.licensesExpired)} ya vencidas` : `En los próximos ${s.windowDays} días`,
       count: s.licensesExpiringSoon,
       to: hasPermission('software.manage') ? '/software?vencen=1' : null,
       level: level(s.licensesExpired > 0, s.licensesExpiringSoon),
